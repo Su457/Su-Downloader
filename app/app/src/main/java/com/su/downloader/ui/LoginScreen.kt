@@ -181,6 +181,33 @@ private fun PrivacyNote(modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * 配置登录用 WebView:
+ * 1. 桌面 UA(完整渲染站点页面,解决"只显示部分视频");
+ * 2. 拦截 bilibili:// 等非 http(s) 深链,避免"网页无法打开";
+ * 3. window.open / target=_blank 直接在当前 WebView 内导航(不启用多窗口,
+ *    WebViewTransport 是隐藏 API,且同视图导航兼容性最好)。
+ */
+private fun configureLoginWebView(view: WebView, onUrlChanged: (String) -> Unit) {
+    view.settings.javaScriptEnabled = true
+    view.settings.domStorageEnabled = true
+    view.settings.userAgentString = com.su.downloader.SuApp.DESKTOP_UA
+    view.settings.javaScriptCanOpenWindowsAutomatically = true
+    CookieManager.getInstance().setAcceptCookie(true)
+    CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+
+    view.webViewClient = object : WebViewClient() {
+        override fun shouldOverrideUrlLoading(v: WebView, request: android.webkit.WebResourceRequest): Boolean {
+            val scheme = request.url.scheme
+            return scheme != "http" && scheme != "https"
+        }
+
+        override fun onPageFinished(v: WebView, url: String) {
+            if (url.startsWith("http")) onUrlChanged(url)
+        }
+    }
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit) {
@@ -211,16 +238,16 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
         }
     }
 
-    // 轮询检测登录成功:页面跳转是 SPA 时 onPageFinished 不可靠
+    // 轮询检测登录成功:进入立即查一次(已是登录态则直接保存返回),之后每 1.5 秒复查
     LaunchedEffect(target) {
         while (isActive && !saved) {
-            kotlinx.coroutines.delay(1500)
             if (authKey != null) {
                 val cookies = CookieManager.getInstance().getCookie(target.second)
                 if (cookies != null && cookies.contains("$authKey=")) {
                     trySave(manual = false)
                 }
             }
+            kotlinx.coroutines.delay(1500)
         }
     }
 
@@ -270,19 +297,8 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
         Box(Modifier.weight(1f)) {
             AndroidView(
                 factory = { ctx ->
-                    WebView(ctx).apply {
-                        settings.javaScriptEnabled = true
-                        settings.domStorageEnabled = true
-                        CookieManager.getInstance().setAcceptCookie(true)
-                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                        webViewClient = object : WebViewClient() {
-                            override fun onPageFinished(view: WebView, url: String) {
-                                // 登录检测交给轮询;这里只更新地址条显示
-                                if (url.startsWith("http")) currentUrl = url
-                            }
-                        }
-                        loadUrl(target.second)
-                    }
+                    WebView(ctx).apply { configureLoginWebView(this) { url -> currentUrl = url } }
+                        .also { it.loadUrl(target.second) }
                 },
                 modifier = Modifier.fillMaxSize(),
             )

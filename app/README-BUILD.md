@@ -33,6 +33,12 @@
 
 工具链全部便携化放在 `tools/` 内(JDK 21 / Android SDK / Gradle 9.7.1),不污染系统:
 
+**一键封装(推荐)**:双击 `封装.bat` 即可——自动设置环境、构建签名正式包并复制到
+`dist\SuDownloader-v1.0.apk`,看到 `[DONE]` 提示后在 dist 取包。
+可右键"发送到 → 桌面快捷方式"方便使用。中途不要关闭黑色窗口。
+
+命令行方式(等效):
+
 ```bat
 cd /d "D:\02_Project\Codex-project\Su Downloader\app"
 build.bat assembleDebug    :: 调试包

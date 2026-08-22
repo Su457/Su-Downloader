@@ -228,8 +228,12 @@ fun TaskCard(task: DownloadTask) {
                         .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
                 ) {
                     if (task.thumbnail.isNotBlank()) {
+                        // remember 住请求对象:进度频繁刷新时避免重复触发图片加载
+                        val thumbModel = androidx.compose.runtime.remember(task.thumbnail) {
+                            com.su.downloader.ui.components.imageRequestOf(context, task.thumbnail)
+                        }
                         AsyncImage(
-                            model = task.thumbnail,
+                            model = thumbModel,
                             contentDescription = null,
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize(),

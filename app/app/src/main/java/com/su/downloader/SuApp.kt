@@ -77,6 +77,10 @@ class SuApp : Application() {
         const val CHANNEL_PROGRESS = "su_download_progress"
         const val CHANNEL_DONE = "su_download_done"
 
+        /** 桌面版浏览器 UA:登录页完整渲染 + 图床正常加载 */
+        const val DESKTOP_UA =
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+
         lateinit var instance: SuApp
             private set
 

@@ -55,6 +55,18 @@ class QueueManager(
     private val timeoutKills = ConcurrentHashMap.newKeySet<String>()
     private val lastProgressAt = ConcurrentHashMap<String, Long>()
     private val lastLineAt = ConcurrentHashMap<String, Long>()
+
+    /**
+     * 分流下载的阶段聚合:视频流下完再下音频流时,单流进度会从 100% 跳回 0%。
+     * 记录已完成阶段的字节数,把当前阶段折算进来,得到只升不降的总进度(对齐 Win 版观感)。
+     */
+    private class PhaseTracker {
+        var completedBytes = 0L
+        var lastPercent = 0f
+        var phaseTotal = 0L
+    }
+
+    private val phaseTrackers = ConcurrentHashMap<String, PhaseTracker>()
     private var persistJob: Job? = null
 
     init {
@@ -88,8 +100,9 @@ class QueueManager(
         scope.launch {
             val t = task(taskId) ?: return@launch
             if (t.status == TaskStatus.STARTING || t.status == TaskStatus.DOWNLOADING) {
+                // 只置意图并杀进程,状态保持"下载中"直到进程退出落为"已暂停",
+                // 避免用户点暂停却看到"正在取消"的误导
                 pauseIntents.add(taskId)
-                updateRaw(taskId) { it.copy(status = TaskStatus.CANCELLING) }
                 runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
                 persistSoon()
             }
@@ -366,6 +379,7 @@ class QueueManager(
                 timeoutKills.remove(taskId)
                 lastProgressAt.remove(taskId)
                 lastLineAt.remove(taskId)
+                phaseTrackers.remove(taskId)
                 activeJobs.remove(taskId)
                 if (removeAfterStop.remove(taskId)) {
                     _tasks.value = _tasks.value.filterNot { it.taskId == taskId }
@@ -378,23 +392,56 @@ class QueueManager(
         activeJobs[taskId] = job
     }
 
-    /** 进度落库(仅由 qDispatcher 调用) */
+    /** 进度落库(仅由 qDispatcher 调用);多阶段(视频流/音频流/分段)按字节聚合 */
     private fun handleProgress(taskId: String, progress: Float, etaSec: Long, line: String) {
         if (pauseIntents.contains(taskId) || cancelIntents.contains(taskId)) return
         val current = _tasks.value.firstOrNull { it.taskId == taskId } ?: return
-        val parsed = YdlEngine.parseProgressLine(line)
-        val updated = if (YdlEngine.isProcessingLine(line)) {
-            current.copy(status = TaskStatus.PROCESSING, progress = 100f, speed = 0L, eta = -1)
-        } else if (parsed != null) {
-            current.copy(
+        if (YdlEngine.isProcessingLine(line)) {
+            updateRaw(taskId) {
+                it.copy(status = TaskStatus.PROCESSING, progress = 100f, speed = 0L, eta = -1)
+            }
+            return
+        }
+        val parsed = YdlEngine.parseProgressLine(line) ?: return
+        val tr = phaseTrackers.getOrPut(taskId) { PhaseTracker() }
+
+        // 百分比骤降 → 进入了新的下载阶段(上一阶段视作完成)
+        if (progress < tr.lastPercent - 5f && tr.phaseTotal > 0) {
+            tr.completedBytes += tr.phaseTotal
+            tr.phaseTotal = 0L
+        }
+        tr.lastPercent = progress
+        if (parsed.totalBytes > 0) tr.phaseTotal = parsed.totalBytes
+
+        val phaseDownloaded = (tr.phaseTotal * progress / 100.0).toLong()
+        val aggregateDownloaded = tr.completedBytes + phaseDownloaded
+        val aggregateTotal = tr.completedBytes + tr.phaseTotal
+        val speed = if (parsed.speed > 0) parsed.speed else current.speed
+        val aggregateEta = if (aggregateTotal > aggregateDownloaded && speed > 0) {
+            ((aggregateTotal - aggregateDownloaded) / speed).toInt()
+        } else if (etaSec >= 0) etaSec.toInt() else -1
+        val aggregateProgress = if (aggregateTotal > 0) {
+            (aggregateDownloaded * 100.0 / aggregateTotal).toFloat().coerceIn(0f, 100f)
+        } else progress.coerceIn(0f, 100f)
+
+        // 值没有实质变化就跳过,减少无意义的列表重组(滚动/封面不抖)
+        val progressJump = kotlin.math.abs(aggregateProgress - current.progress)
+        if (current.status == TaskStatus.DOWNLOADING &&
+            progressJump < 0.15f &&
+            speed == current.speed &&
+            aggregateEta == current.eta &&
+            aggregateTotal == current.totalBytes
+        ) return
+
+        updateRaw(taskId) {
+            it.copy(
                 status = TaskStatus.DOWNLOADING,
-                progress = progress.coerceIn(0f, 100f),
-                eta = if (etaSec >= 0) etaSec.toInt() else -1,
-                downloadedBytes = parsed.downloadedBytes,
-                totalBytes = if (parsed.totalBytes > 0) parsed.totalBytes else current.totalBytes,
-                speed = parsed.speed,
+                progress = aggregateProgress,
+                eta = aggregateEta,
+                downloadedBytes = aggregateDownloaded,
+                totalBytes = aggregateTotal,
+                speed = speed,
             )
-        } else return
-        updateRaw(taskId) { updated }
+        }
     }
 }

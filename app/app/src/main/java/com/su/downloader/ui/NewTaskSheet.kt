@@ -81,16 +81,23 @@ private object ParseSession {
     var job: kotlinx.coroutines.Job? = null
 
     fun reset() {
-        cancelParse()
+        stopPrevious()
+        autoDownloadNext = false
         url = ""
         parsed = null
     }
 
-    fun cancelParse() {
+    /** 停掉正在进行的解析;不清除 autoDownloadNext(用户点了"解析并自动下载"后重开解析不受影响) */
+    fun stopPrevious() {
         job?.cancel()
         com.su.downloader.engine.YdlEngine.cancelParseProcess()
         parsing = false
         parseError = null
+    }
+
+    /** 用户主动停止:连自动下载意图一起取消 */
+    fun cancelParse() {
+        stopPrevious()
         autoDownloadNext = false
     }
 }
@@ -158,8 +165,8 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
 
     fun doParse() {
         if (session.url.isBlank() || session.parsing) return
-        // 先停掉上一次解析(含后台仍在跑的进程)
-        session.cancelParse()
+        // 先停掉上一次解析(含后台仍在跑的进程);保留 autoDownloadNext 标志
+        session.stopPrevious()
         // 从噪声文本中自动提取链接(对齐桌面版 extract_media_url)
         val cleaned = YdlEngine.extractMediaUrl(session.url)
         session.url = cleaned
@@ -320,8 +327,11 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                                 .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
                         ) {
                             if (info.thumbnail.isNotBlank()) {
+                                val coverModel = androidx.compose.runtime.remember(info.thumbnail) {
+                                    com.su.downloader.ui.components.imageRequestOf(context, info.thumbnail)
+                                }
                                 AsyncImage(
-                                    model = info.thumbnail,
+                                    model = coverModel,
                                     contentDescription = null,
                                     contentScale = ContentScale.Crop,
                                     modifier = Modifier.fillMaxSize(),

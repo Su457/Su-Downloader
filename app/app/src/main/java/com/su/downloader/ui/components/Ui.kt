@@ -31,6 +31,24 @@ import androidx.compose.ui.unit.sp
 import com.su.downloader.ui.theme.LocalIsDark
 import com.su.downloader.ui.theme.StatusColors
 
+/**
+ * 构造带 Referer / UA 的图片请求,绕过 B 站图床等防盗链;
+ * 配合清单里的 usesCleartextTraffic 解决封面不显示。
+ */
+fun imageRequestOf(context: android.content.Context, url: String): coil.request.ImageRequest {
+    val referer = when {
+        url.contains("hdslb.com", true) -> "https://www.bilibili.com/"
+        url.contains("ytimg.com", true) -> "https://www.youtube.com/"
+        url.contains("douyinpic", true) || url.contains("douyinstatic", true) -> "https://www.douyin.com/"
+        else -> ""
+    }
+    val builder = coil.request.ImageRequest.Builder(context)
+        .data(url)
+        .setHeader("User-Agent", com.su.downloader.SuApp.DESKTOP_UA)
+    if (referer.isNotEmpty()) builder.setHeader("Referer", referer)
+    return builder.build()
+}
+
 /** 玻璃卡片:深色模式 = 半透白叠加;浅色模式 = 白卡细描边 */
 @Composable
 fun GlassCard(
