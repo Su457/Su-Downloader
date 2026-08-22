@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.PauseCircle
@@ -223,8 +224,8 @@ fun TaskCard(task: DownloadTask) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(
                     Modifier
-                        .size(width = 106.dp, height = 62.dp)
-                        .clip(RoundedCornerShape(11.dp))
+                        .size(width = 116.dp, height = 74.dp)
+                        .clip(RoundedCornerShape(13.dp))
                         .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
                 ) {
                     if (task.thumbnail.isNotBlank()) {
@@ -239,8 +240,27 @@ fun TaskCard(task: DownloadTask) {
                             modifier = Modifier.fillMaxSize(),
                         )
                     }
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(30.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0x8F0A0F1E)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
                 }
-                Column(Modifier.padding(start = 12.dp)) {
+                Column(
+                    Modifier
+                        .weight(1f)
+                        .padding(start = 12.dp),
+                ) {
                     Text(
                         task.title,
                         fontSize = 14.sp, fontWeight = FontWeight.Bold,
@@ -274,7 +294,10 @@ fun TaskCard(task: DownloadTask) {
             )
 
             // 操作按钮可见性与桌面版一致
-            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(
+                Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(9.dp),
+            ) {
                 val showPause = task.status in TaskStatus.ACTIVE && task.status != TaskStatus.PROCESSING
                 val showCancel = task.status in TaskStatus.ACTIVE || task.status == TaskStatus.QUEUED
                 val showRetry = task.status in setOf(TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.COMPLETED)
@@ -284,20 +307,31 @@ fun TaskCard(task: DownloadTask) {
                 if (showPause) TaskActionButton(
                     if (task.status == TaskStatus.PAUSED) "继续" else "暂停",
                     Icons.Outlined.PlayCircle.takeIf { task.status == TaskStatus.PAUSED } ?: Icons.Outlined.PauseCircle,
+                    modifier = Modifier.weight(1f),
                 ) {
                     if (task.status == TaskStatus.PAUSED) SuApp.queueManager.resume(task.taskId)
                     else SuApp.queueManager.pause(task.taskId)
                 }
-                if (showCancel) TaskActionButton("取消", Icons.Outlined.Close) {
+                if (showCancel) TaskActionButton("取消", Icons.Outlined.Close, modifier = Modifier.weight(1f)) {
                     SuApp.queueManager.cancel(task.taskId)
                 }
-                if (showRetry) TaskActionButton("重新下载", Icons.Outlined.Refresh, primary = true) {
+                if (showRetry) TaskActionButton(
+                    "重新下载",
+                    Icons.Outlined.Refresh,
+                    modifier = Modifier.weight(1f),
+                    primary = true,
+                ) {
                     SuApp.queueManager.retry(task.taskId)
                 }
-                if (showOpen) TaskActionButton("打开", Icons.Outlined.FolderOpen) {
+                if (showOpen) TaskActionButton("打开", Icons.Outlined.FolderOpen, modifier = Modifier.weight(1f)) {
                     com.su.downloader.ui.components.openFileSafe(context, task.resultPath)
                 }
-                if (showDelete) TaskActionButton("删除", Icons.Outlined.Delete, danger = true) {
+                if (showDelete) TaskActionButton(
+                    "删除",
+                    Icons.Outlined.Delete,
+                    modifier = Modifier.weight(1f),
+                    danger = true,
+                ) {
                     SuApp.queueManager.remove(task.taskId)
                 }
             }
@@ -309,6 +343,7 @@ fun TaskCard(task: DownloadTask) {
 private fun TaskActionButton(
     label: String,
     icon: androidx.compose.ui.graphics.vector.ImageVector,
+    modifier: Modifier = Modifier,
     primary: Boolean = false,
     danger: Boolean = false,
     onClick: () -> Unit,
@@ -321,7 +356,8 @@ private fun TaskActionButton(
         else -> scheme.onSurface
     }
     Row(
-        Modifier
+        modifier
+            .height(44.dp)
             .clip(shape)
             .background(
                 when {
@@ -330,10 +366,9 @@ private fun TaskActionButton(
                     else -> scheme.onSurface.copy(alpha = 0.06f)
                 },
             )
-            .clickable { onClick() }
-            .padding(horizontal = 13.dp, vertical = 8.dp),
+            .clickable { onClick() },
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
     ) {
         Icon(icon, null, tint = contentColor, modifier = Modifier.size(14.dp))
         Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = contentColor)

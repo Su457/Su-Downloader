@@ -10,16 +10,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FolderOpen
@@ -34,13 +34,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,6 +50,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -99,6 +100,15 @@ private object ParseSession {
     fun cancelParse() {
         stopPrevious()
         autoDownloadNext = false
+    }
+
+    /** 修改链接后收起旧解析结果，重新进入解析流程。 */
+    fun replaceUrl(value: String) {
+        if (value != url && parsed != null) {
+            parsed = null
+            parseError = null
+        }
+        url = value
     }
 }
 
@@ -207,270 +217,430 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         }
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val contentOptions = remember { DownloadType.entries.map { it.name to it.label } }
+    val qualityOptions = remember {
+        AppConfig.QUALITY_CHOICES.map { it to (AppConfig.QUALITY_LABELS[it] ?: it) }
+    }
+    val formatOptions = remember(contentType) {
+        (if (contentType == DownloadType.AUDIO || contentType == DownloadType.MP3)
+            listOf("mp3", "flac") else listOf("mp4", "mkv", "webm"))
+            .map { it to it.uppercase() }
+    }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+    ) {
+        LazyColumn(
             Modifier
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 30.dp),
+                .fillMaxSize()
+                .imePadding(),
+            contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                start = 20.dp,
+                end = 20.dp,
+                bottom = 30.dp,
+            ),
             verticalArrangement = Arrangement.spacedBy(13.dp),
         ) {
-            // 标题 + 关闭(对齐设计稿)
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("新建下载任务", fontSize = 17.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
-                Box(Modifier.weight(1f))
-                GlassIconButton(icon = {
-                    Icon(Icons.Outlined.Close, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
-                }) { onDismiss() }
+            item(key = "header") { TaskSheetHeader(onDismiss) }
+
+            item(key = "link") { TaskLinkInput(context) }
+
+            if (session.parsed == null) {
+                item(key = "parse-actions") { TaskParseActions(onParse = { doParse() }) }
             }
 
-            // 全宽链接输入框:粘贴按钮在框内右侧,支持长链接换行显示
-            OutlinedTextField(
-                value = session.url,
-                onValueChange = { session.url = it },
-                placeholder = { Text("粘贴视频链接,支持 yt-dlp 站点", fontSize = 13.sp) },
-                leadingIcon = { Icon(Icons.Outlined.Link, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) },
-                trailingIcon = {
-                    Text(
-                        "粘贴",
-                        color = MaterialTheme.colorScheme.primary,
-                        fontSize = 13.sp, fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .clickable {
-                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                cm.primaryClip?.getItemAt(0)?.text?.let { session.url = it.toString().trim() }
-                            }
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
+            session.parseError?.let { error ->
+                item(key = "parse-error") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.09f))
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                    ) {
+                        Text(error, color = Color(0xFFFF919C), fontSize = 12.sp, lineHeight = 17.sp)
+                    }
+                }
+            }
+
+            session.parsed?.let { info ->
+                item(key = "preview") { ParsedVideoCard(info, context) }
+
+                // 文件名(对齐桌面版:可自定义,支持 %(title)s 等命名模板)
+                item(key = "filename") {
+                    TaskFilenameInput(
+                        value = customName,
+                        onValueChange = { customName = it },
                     )
-                },
-                singleLine = false,
-                maxLines = 2,
-                shape = RoundedCornerShape(13.dp),
-                colors = glassTextFieldColors(),
-                modifier = Modifier.fillMaxWidth(),
-            )
+                }
 
-            // 解析按钮 + 旁侧小按钮(解析并自动下载;解析中变为停止解析)
-            val parseEnabled = session.url.isNotBlank() && !session.parsing
-            val parseBg = if (parseEnabled) {
-                Modifier.background(Brush.horizontalGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
-            } else {
-                Modifier.background(Color(0xFF6878F3).copy(alpha = 0.35f))
-            }
-            val smallBg = if (session.parsing) {
-                Modifier.background(Color(0xFFFF6E7D).copy(alpha = 0.18f))
-            } else {
-                Modifier.background(Brush.linearGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
-            }
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                Box(
-                    Modifier
-                        .weight(1f)
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .then(parseBg)
-                        .clickable(enabled = parseEnabled) { doParse() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (session.parsing) {
-                            CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
-                            Text("正在解析…(可关闭本窗口)", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
-                        } else {
-                            Icon(Icons.Outlined.Search, null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Text("解析链接", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                item(key = "content-type") {
+                    ChipGroup("下载内容", contentOptions, contentType.name) {
+                        contentTypeSel = DownloadType.from(it)
+                    }
+                }
+                item(key = "quality") {
+                    ChipGroup("画质", qualityOptions, quality) { quality = it }
+                }
+                item(key = "format") {
+                    ChipGroup("格式", formatOptions, format) { format = it }
+                }
+
+                // 保存位置(对齐桌面版"单任务目录":点击可改)
+                item(key = "save-location") {
+                    GlassCard {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clickable { editDir = true }
+                                .padding(horizontal = 14.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.FolderOpen,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(17.dp),
+                            )
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(start = 10.dp),
+                            ) {
+                                Text(
+                                    "保存位置",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    if (config.autoClassify) "$baseDir/${SiteDirectories.forSite(info.site)}" else baseDir,
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.padding(top = 3.dp),
+                                )
+                            }
+                            Text("修改", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                         }
                     }
                 }
+
+                item(key = "start") {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(52.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Brush.horizontalGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
+                            .clickable { startDownload(info) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                Icons.Outlined.FileDownload,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(19.dp),
+                            )
+                            Text("开始下载", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (editDir) {
+        var dirText by remember { mutableStateOf(baseDir) }
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { editDir = false },
+            title = { Text("保存目录") },
+            text = {
+                Column {
+                    Text(
+                        "相对路径,位于下载根目录下;站点自动分类会在其后追加站点子文件夹",
+                        fontSize = 11.5.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(bottom = 10.dp),
+                    )
+                    OutlinedTextField(
+                        value = dirText,
+                        onValueChange = { dirText = it.trimStart('/') },
+                        singleLine = true,
+                        shape = RoundedCornerShape(11.dp),
+                        colors = glassTextFieldColors(),
+                    )
+                }
+            },
+            confirmButton = {
+                androidx.compose.material3.TextButton(onClick = {
+                    baseDir = dirText.trim().ifBlank { config.defaultDirectory }
+                    editDir = false
+                }) { Text("确定") }
+            },
+            dismissButton = {
+                androidx.compose.material3.TextButton(onClick = { editDir = false }) { Text("取消") }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TaskSheetHeader(onDismiss: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "新建下载任务",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                "粘贴链接，解析后选择下载选项",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        GlassIconButton(icon = {
+            Icon(Icons.Outlined.Close, contentDescription = "关闭", tint = MaterialTheme.colorScheme.onSurfaceVariant)
+        }) { onDismiss() }
+    }
+}
+
+/** 链接输入独立重组，输入长链接时不让后面的长表单一起刷新。 */
+@Composable
+private fun TaskLinkInput(context: Context) {
+    val session = ParseSession
+    OutlinedTextField(
+        value = session.url,
+        onValueChange = { session.replaceUrl(it) },
+        label = { Text("视频链接", fontSize = 12.sp) },
+        placeholder = { Text("粘贴视频链接，支持 yt-dlp 站点", fontSize = 13.sp) },
+        leadingIcon = {
+            Icon(
+                Icons.Outlined.Link,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.size(20.dp),
+            )
+        },
+        trailingIcon = {
+            Text(
+                "粘贴",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable {
+                        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                        cm.primaryClip?.getItemAt(0)?.text?.let { session.replaceUrl(it.toString().trim()) }
+                    }
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+            )
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(15.dp),
+        colors = glassTextFieldColors(),
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+/** 解析状态独立重组；按钮形式与原版保持一致。 */
+@Composable
+private fun TaskParseActions(onParse: () -> Unit) {
+    val session = ParseSession
+    val parseEnabled = session.url.isNotBlank() && !session.parsing
+    val gradient = remember {
+        Brush.horizontalGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5)))
+    }
+    val parseBackground = if (parseEnabled) {
+        Modifier.background(gradient)
+    } else {
+        Modifier.background(Color(0xFF6878F3).copy(alpha = 0.35f))
+    }
+    val quickBackground = if (session.parsing) {
+        Modifier.background(Color(0xFFFF6E7D).copy(alpha = 0.18f))
+    } else {
+        Modifier.background(gradient)
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .height(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(parseBackground)
+                    .clickable(enabled = parseEnabled) { onParse() },
+                contentAlignment = Alignment.Center,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (session.parsing) {
+                        CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Color.White)
+                        Text("正在解析…", color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.Bold)
+                    } else {
+                        Icon(Icons.Outlined.Search, null, tint = Color.White, modifier = Modifier.size(18.dp))
+                        Text("解析链接", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Box(
+                Modifier
+                    .size(52.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .then(quickBackground)
+                    .clickable {
+                        if (session.parsing) {
+                            session.cancelParse()
+                        } else {
+                            session.autoDownloadNext = true
+                            onParse()
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    if (session.parsing) Icons.Outlined.Close else Icons.Outlined.FileDownload,
+                    contentDescription = if (session.parsing) "停止解析" else "解析并自动下载",
+                    tint = if (session.parsing) Color(0xFFFF919C) else Color.White,
+                    modifier = Modifier.size(22.dp),
+                )
+            }
+        }
+        Text(
+            if (session.parsing) "解析可在后台继续，旁侧按钮可停止"
+            else "旁侧按钮会在解析完成后按默认设置直接下载",
+            fontSize = 10.5.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
+    GlassCard {
+        Column(Modifier.padding(12.dp)) {
+            Box(
+                Modifier
+                    .fillMaxWidth()
+                    .height(158.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
+            ) {
+                if (info.thumbnail.isNotBlank()) {
+                    val coverModel = remember(info.thumbnail) {
+                        com.su.downloader.ui.components.imageRequestOf(context, info.thumbnail)
+                    }
+                    AsyncImage(
+                        model = coverModel,
+                        contentDescription = null,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
                 Box(
                     Modifier
-                        .size(52.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .then(smallBg)
-                        .clickable {
-                            if (session.parsing) {
-                                session.cancelParse()
-                            } else {
-                                session.autoDownloadNext = true
-                                doParse()
-                            }
-                        },
+                        .align(Alignment.Center)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Color(0xA10A0F1E)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
-                        if (session.parsing) Icons.Outlined.Close else Icons.Outlined.FileDownload,
-                        contentDescription = if (session.parsing) "停止解析" else "解析并自动下载",
-                        tint = if (session.parsing) Color(0xFFFF919C) else Color.White,
-                        modifier = Modifier.size(22.dp),
+                        Icons.Filled.PlayArrow,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(27.dp),
+                    )
+                }
+                QualityBadge(
+                    label = if (info.bestHeight >= 2160) "4K 可用"
+                    else if (info.bestHeight >= 1440) "2K 可用"
+                    else if (info.bestHeight >= 1080) "1080p"
+                    else "",
+                    modifier = Modifier.align(Alignment.TopStart),
+                )
+                Box(
+                    Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(8.dp)
+                        .clip(RoundedCornerShape(7.dp))
+                        .background(Color(0xC90A0F1E))
+                        .padding(horizontal = 7.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        Formatter.humanDuration(info.duration.toInt()),
+                        fontSize = 9.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
                     )
                 }
             }
             Text(
-                if (session.parsing) "解析中…点旁边红色按钮可停止"
-                else "旁侧按钮:解析完成后按默认设置自动开始下载",
-                fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                info.title,
+                fontSize = 14.sp,
+                lineHeight = 19.sp,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
             )
-
-            session.parseError?.let {
-                Text(it, color = Color(0xFFFF919C), fontSize = 12.sp, lineHeight = 17.sp)
-            }
-
-            session.parsed?.let { info ->
-                GlassCard {
-                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Box(
-                            Modifier
-                                .fillMaxWidth()
-                                .height(138.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
-                        ) {
-                            if (info.thumbnail.isNotBlank()) {
-                                val coverModel = androidx.compose.runtime.remember(info.thumbnail) {
-                                    com.su.downloader.ui.components.imageRequestOf(context, info.thumbnail)
-                                }
-                                AsyncImage(
-                                    model = coverModel,
-                                    contentDescription = null,
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize(),
-                                )
-                            }
-                            QualityBadge(
-                                if (info.bestHeight >= 2160) "4K 可用"
-                                else if (info.bestHeight >= 1440) "2K 可用"
-                                else if (info.bestHeight >= 1080) "1080p"
-                                else "",
-                            )
-                        }
-                        Column(Modifier.padding(horizontal = 2.dp)) {
-                            Text(info.title, fontSize = 14.5.sp, fontWeight = FontWeight.Bold, lineHeight = 20.sp, color = MaterialTheme.colorScheme.onSurface)
-                            Text(
-                                "${info.uploader} · 时长 ${Formatter.humanDuration(info.duration.toInt())} · 预估 ${Formatter.humanBytes(info.estimatedSize)}",
-                                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 5.dp),
-                            )
-                        }
-                    }
-                }
-
-                // 文件名(对齐桌面版:可自定义,支持 %(title)s 等命名模板)
-                OutlinedTextField(
-                    value = customName,
-                    onValueChange = { customName = it },
-                    placeholder = { Text("文件名,留空使用标题", fontSize = 13.sp) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(13.dp),
-                    colors = glassTextFieldColors(),
-                    supportingText = {
-                        Text(
-                            "支持 yt-dlp 模板,如 %(title)s · 第%(section_number)s集",
-                            fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                ChipGroup("下载内容", DownloadType.entries.map { it.name to it.label }, contentType.name) {
-                    contentTypeSel = DownloadType.from(it)
-                }
-                ChipGroup(
-                    "画质",
-                    AppConfig.QUALITY_CHOICES.map { it to (AppConfig.QUALITY_LABELS[it] ?: it) },
-                    quality,
-                ) { quality = it }
-                ChipGroup(
-                    "格式",
-                    (if (contentType == DownloadType.AUDIO || contentType == DownloadType.MP3)
-                        listOf("mp3", "flac") else listOf("mp4", "mkv", "webm"))
-                        .map { it to it.uppercase() },
-                    format,
-                ) { format = it }
-
-                // 保存位置(对齐桌面版"单任务目录":点击可改)
-                GlassCard {
-                    Row(
-                        Modifier
-                            .clickable { editDir = true }
-                            .padding(horizontal = 14.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(
-                            androidx.compose.material.icons.Icons.Outlined.FolderOpen, null,
-                            tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(16.dp),
-                        )
-                        Text(
-                            "保存到",
-                            fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(start = 9.dp),
-                        )
-                        Spacer(Modifier.weight(1f))
-                        Text(
-                            if (config.autoClassify) "$baseDir/${SiteDirectories.forSite(info.site)}" else baseDir,
-                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1, overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(start = 12.dp),
-                        )
-                    }
-                }
-
-                if (editDir) {
-                    var dirText by remember { mutableStateOf(baseDir) }
-                    androidx.compose.material3.AlertDialog(
-                        onDismissRequest = { editDir = false },
-                        title = { Text("保存目录") },
-                        text = {
-                            Column {
-                                Text(
-                                    "相对路径,位于下载根目录下;站点自动分类会在其后追加站点子文件夹",
-                                    fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(bottom = 10.dp),
-                                )
-                                OutlinedTextField(
-                                    value = dirText,
-                                    onValueChange = { dirText = it.trimStart('/') },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(11.dp),
-                                    colors = glassTextFieldColors(),
-                                )
-                            }
-                        },
-                        confirmButton = {
-                            androidx.compose.material3.TextButton(onClick = {
-                                baseDir = dirText.trim().ifBlank { config.defaultDirectory }
-                                editDir = false
-                            }) { Text("确定") }
-                        },
-                        dismissButton = {
-                            androidx.compose.material3.TextButton(onClick = { editDir = false }) { Text("取消") }
-                        },
-                    )
-                }
-
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(52.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Brush.horizontalGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
-                        .clickable { startDownload(info) },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text("开始下载", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
-                }
-            }
+            Text(
+                "${info.uploader} · 预估 ${Formatter.humanBytes(info.estimatedSize)}",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.padding(horizontal = 2.dp),
+            )
         }
     }
 }
 
 @Composable
-private fun QualityBadge(label: String) {
+private fun TaskFilenameInput(value: String, onValueChange: (String) -> Unit) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        label = { Text("文件名", fontSize = 12.sp) },
+        placeholder = { Text("留空则使用视频标题", fontSize = 13.sp) },
+        singleLine = true,
+        shape = RoundedCornerShape(13.dp),
+        colors = glassTextFieldColors(),
+        supportingText = {
+            Text(
+                "支持 yt-dlp 模板，如 %(title)s · 第%(section_number)s集",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        modifier = Modifier.fillMaxWidth(),
+    )
+}
+
+@Composable
+private fun QualityBadge(label: String, modifier: Modifier = Modifier) {
     if (label.isEmpty()) return
     Box(
-        Modifier.padding(8.dp).clip(RoundedCornerShape(7.dp))
-            .background(Color(0xB303060F))
-            .clickable(enabled = false) {},
+        modifier.padding(8.dp).clip(RoundedCornerShape(7.dp))
+            .background(Color(0xB303060F)),
     ) {
         Text(
             label, Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
