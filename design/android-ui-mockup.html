@@ -303,6 +303,38 @@
   .shade-foot { margin-top: auto; display: flex; justify-content: space-between; padding: 12px 14px 20px; }
   .shade-foot .qs-tile { width: 44px; height: 44px; }
 
+  /* ============ 内置登录(页面 06) ============ */
+  .urlchip {
+    display: flex; align-items: center; gap: 9px; margin: 2px 22px 14px; padding: 10px 14px;
+    border-radius: 12px; background: rgba(4,9,24,.5); border: 1px solid rgba(255,255,255,.13);
+    color: #9fb0d8; font-size: 12px;
+  }
+  .urlchip .ic { color: #7ee2ad; }
+  .urlchip .tag {
+    margin-left: auto; font-size: 10.5px; color: #7d89a8; border: 1px solid rgba(255,255,255,.14);
+    padding: 2.5px 8px; border-radius: 7px;
+  }
+  .login-card { margin: 0 22px; padding: 26px 20px 22px; display: flex; flex-direction: column; align-items: center; gap: 13px; text-align: center; }
+  .gmark {
+    width: 54px; height: 54px; border-radius: 17px; background: #fff; color: #4285F4;
+    display: flex; align-items: center; justify-content: center; font-size: 27px; font-weight: 800;
+  }
+  .lg-title { font-size: 17.5px; font-weight: 750; color: #fff; }
+  .lg-sub { font-size: 11.5px; color: #8d99b8; line-height: 1.65; }
+  .login-card .field { width: 100%; }
+  .login-card .cta { width: 100%; }
+  .sec-note { margin: 13px 22px 0; padding: 12px 14px; display: flex; gap: 10px; align-items: flex-start; }
+  .sec-note .ic { color: #7ee2ad; margin-top: 2px; }
+  .sec-note span { font-size: 11.5px; color: #8d99b8; line-height: 1.7; }
+  .toast {
+    position: absolute; left: 50%; transform: translateX(-50%); bottom: 44px; z-index: 40;
+    display: flex; align-items: center; gap: 9px; padding: 12px 19px; border-radius: 14px;
+    font-size: 12.5px; font-weight: 650; color: #baf3d4; white-space: nowrap;
+    background: rgba(18, 58, 41, .94); border: 1px solid rgba(126, 226, 173, .42);
+    box-shadow: 0 12px 32px rgba(0,0,0,.45);
+  }
+  .toast .ic { color: #7ee2ad; }
+
   /* ============ 设计说明 ============ */
   .notes { margin-top: 56px; display: flex; gap: 30px; flex-wrap: wrap; }
   .note-card {
@@ -359,6 +391,10 @@
   <symbol id="i-signal" viewBox="0 0 24 24"><path d="M4.5 17v2.5M9.5 13.5v6M14.5 10v9.5M19.5 6.5v13"/></symbol>
   <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 10.5a12.5 12.5 0 0 1 17 0M6.8 14a8 8 0 0 1 10.4 0"/><circle cx="12" cy="18" r="1.2" fill="currentColor" stroke="none"/></symbol>
   <symbol id="i-batt" viewBox="0 0 24 24"><rect x="2.5" y="8" width="17" height="8" rx="2.5"/><path d="M22 11v2"/><rect x="4.5" y="10" width="9.5" height="4" rx="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-back" viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></symbol>
+  <symbol id="i-lock" viewBox="0 0 24 24"><rect x="5.5" y="10.5" width="13" height="9" rx="2"/><path d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3l7 3v5.5c0 4.6-3 7.6-7 9-4-1.4-7-4.4-7-9V6z"/><path d="M9 11.5l2.2 2.2 3.8-4"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></symbol>
 </svg>
 
 <div class="board-head">
@@ -810,6 +846,58 @@
     </div>
     <div class="phone-caption">桌面版「系统托盘 + 退出保存队列」在安卓上的等价物:前台服务常驻通知承载实时进度与暂停/取消操作,息屏不中断;完成通知可直接打开文件。</div>
   </div>
+  <!-- ══════════ 06 内置登录 ══════════ -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>06</b> · 内置登录(WebView 抓取 Cookie)</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="camera"></div>
+        <div class="statusbar">
+          <span>12:34</span>
+          <span class="sb-icons"><svg class="ic xs"><use href="#i-signal"/></svg><svg class="ic xs"><use href="#i-wifi"/></svg><svg class="ic xs"><use href="#i-batt"/></svg></span>
+        </div>
+
+        <div class="titlebar">
+          <div class="icon-btn" style="margin-left:0;margin-right:12px"><svg class="ic sm"><use href="#i-back"/></svg></div>
+          <h2>登录账号</h2>
+        </div>
+
+        <div class="urlchip">
+          <svg class="ic xs"><use href="#i-lock"/></svg>
+          accounts.google.com
+          <span class="tag">内嵌浏览器 · 只读地址</span>
+        </div>
+
+        <div class="glass login-card">
+          <div class="gmark">G</div>
+          <div>
+            <div class="lg-title">登录 YouTube 账号</div>
+            <div class="lg-sub" style="margin-top:7px">登录后可下载会员视频、年龄受限视频,<br>并明显降低「确认你不是机器人」的概率</div>
+          </div>
+          <div class="field">
+            <svg class="ic sm" style="color:#7d89a8"><use href="#i-link"/></svg>
+            <span class="val" style="color:#cfd8f2">su****@gmail.com</span>
+          </div>
+          <div class="field">
+            <svg class="ic sm" style="color:#7d89a8"><use href="#i-lock"/></svg>
+            <span class="val" style="letter-spacing:2px">••••••••••</span>
+            <span class="tail">显示</span>
+          </div>
+          <div class="cta">下一步</div>
+        </div>
+
+        <div class="glass sec-note">
+          <svg class="ic sm"><use href="#i-shield"/></svg>
+          <span>登录凭证(Cookie)仅保存在本机,只用于下载解析,不会上传到任何服务器;可在「设置 → 网络与认证」中随时清除。</span>
+        </div>
+
+        <div class="toast"><svg class="ic sm"><use href="#i-check"/></svg>登录成功 · Cookie 已自动保存</div>
+
+        <div class="gesture"></div>
+      </div>
+    </div>
+    <div class="phone-caption">设置页点「登录账号」→ 内嵌浏览器完成登录 → app 自动抓取 Cookie 存为本机 cookies.txt 喂给 yt-dlp。全程在手机完成、无需电脑,替代桌面版的「读取浏览器 Cookie」;同一方式支持 Bilibili 等其他站点。</div>
+  </div>
 
 </div>
 
@@ -841,6 +929,7 @@
       <li><span class="num">3</span><span><b>存储:</b>默认写入公共 Download 目录(MediaStore,免全局存储权限);自定义目录通过 SAF 选择;「打开位置」跳转系统文件管理器。</span></li>
       <li><span class="num">4</span><span><b>引擎内置:</b>yt-dlp 运行时与 FFmpeg(如 ffmpeg-kit / youtubedl-android 方案)打包进 APK,用户零配置;Cookie 通过系统文件选择器导入。</span></li>
       <li><span class="num">5</span><span><b>深色优先:</b>整体沿用桌面版深色玻璃风,同时预留浅色主题的 token 化配色方案。</span></li>
+      <li><span class="num">6</span><span><b>免电脑登录:</b>内嵌浏览器登录页(WebView)自动抓取 Cookie 存为本机 cookies.txt,手机上一步完成账号登录;Cookie 只留在本机。</span></li>
     </ul>
   </div>
 </div>

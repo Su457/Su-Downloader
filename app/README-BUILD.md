@@ -1,0 +1,78 @@
+# Su Downloader · Android 版
+
+与 Windows 桌面版同源的安卓端视频/音频下载器。Kotlin + Jetpack Compose(Material 3)构建,
+下载引擎为 [youtubedl-android](https://github.com/yausername/youtubedl-android) 0.18.1
+(内置 yt-dlp + FFmpeg + QuickJS 运行时,YouTube 的 JS 挑战可直接解析)。
+
+## 交付物
+
+- **`dist/SuDownloader-v1.0.apk`** — 已签名正式版,传到手机安装即可(需允许"安装未知来源应用")。
+- 系统要求:Android 7.0(API 24)及以上,ARM 手机(arm64-v8a / armeabi-v7a)。
+- **APK 约 107MB**:内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
+
+## 功能(与桌面版对齐)
+
+- 下载队列:并发槽位(默认 2,可调 1–10)、暂停/继续(断点续传)/取消/重试/删除
+- 新建任务:粘贴链接 → 解析封面/标题/作者/时长/预估大小 → 选内容(仅视频/视频+字幕/仅音频/MP3)、
+  画质(自动最佳、2160p–480p)、格式(MP4/MKV/WEBM/MP3/FLAC)
+- 历史记录:SQLite 存储(表结构与桌面版完全一致)、搜索、类型/状态筛选、失败重试、清空已结束
+- 设置:并发/重试/限速/站点自动分类/文件冲突策略(自动重命名·覆盖·跳过)/默认画质格式、
+  代理(HTTP/HTTPS/SOCKS4/5)、yt-dlp 高级参数
+- **内置登录**:WebView 登录 YouTube/Bilibili/自定义站点,自动抓取 Cookie 存为本机 cookies.txt
+- **前台服务**:常驻进度通知(暂停/取消按钮),息屏继续下载,重启后恢复未完成任务
+- **主题调色**:8 套预设主题色 + Material You 动态取色(Android 12+)+ 深色/浅色/跟随系统
+- yt-dlp 在线升级(设置 → 引擎 → 检查更新)
+
+## 存储
+
+- 默认下载到应用专属目录(免任何存储权限,可在系统文件管理器查看)。
+- 设置里可开启「保存到公共 Download」:会跳转系统授权页,授予"所有文件访问"后
+  直接写入 `Download/Su Downloader`(未授权时自动回退应用目录)。
+
+## 本机构建
+
+工具链全部便携化放在 `tools/` 内(JDK 21 / Android SDK / Gradle 9.7.1),不污染系统:
+
+```bat
+cd /d "D:\02_Project\Codex-project\Su Downloader\app"
+build.bat assembleDebug    :: 调试包
+build.bat assembleRelease  :: 签名正式包 → app\build\outputs\apk\release\
+```
+
+依赖走阿里云 Maven 镜像 + Maven Central。首次构建后 Gradle 缓存位于 `tools/gradle-home/`。
+
+## 签名
+
+- 密钥库:`keystore/su-downloader.jks`,别名 `sudownloader`
+- 口令:`REDACTED_SIGNING_PASSWORD`(store 与 key 相同,请自行妥善保管;**后续升级版本必须用同一密钥签名**,
+  否则手机上要先卸载旧版)
+
+## 目录结构
+
+```text
+app/
+├── build.bat / env.bat          # 一键构建脚本 + 便携环境变量
+├── settings.gradle.kts 等       # Gradle 工程文件
+├── app/                         # Android 模块源码
+│   └── src/main/java/com/su/downloader/
+│       ├── SuApp.kt             # Application:引擎初始化、恢复队列、通知渠道
+│       ├── MainActivity.kt      # 单 Activity + 底部导航 + FAB
+│       ├── data/                # 模型 / 配置(DataStore)/ 历史(SQLite)/ 恢复 / Cookie
+│       ├── engine/              # yt-dlp 引擎封装 + 协程下载队列
+│       ├── service/             # 前台服务与通知
+│       └── ui/                  # 六屏 UI + 主题系统
+├── tools/                       # JDK / Android SDK / Gradle(便携)
+├── keystore/                    # 签名密钥
+└── dist/SuDownloader-v1.0.apk   # 交付物
+```
+
+## 已知差异(相对桌面版)
+
+- 暂停 = 结束 yt-dlp 进程但保留 .part 文件;继续 = 断点续传(桌面版为进程内阻塞等待)。
+- Cookie 不支持"从浏览器读取"(安卓沙箱限制),用内置 WebView 登录或导入 cookies.txt 替代。
+- 图集(抖音相册)解析暂未移植。
+- 遇到 YouTube「确认你不是机器人」:先在 App 内登录一次账号,或在设置里配置代理。
+
+## 使用提醒
+
+仅下载你有权保存的内容,遵守平台条款与当地法律;Cookie 是敏感登录凭据,不要分享 APK 之外的数据目录。

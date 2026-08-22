@@ -1,0 +1,186 @@
+package com.su.downloader.ui.components
+
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.TextFieldColors
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.su.downloader.ui.theme.LocalIsDark
+import com.su.downloader.ui.theme.StatusColors
+
+/** 玻璃卡片:深色模式 = 半透白叠加;浅色模式 = 白卡细描边 */
+@Composable
+fun GlassCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    val dark = LocalIsDark.current
+    val shape = RoundedCornerShape(18.dp)
+    val bg = if (dark) Color.White.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.78f)
+    val border = if (dark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.06f)
+    Box(
+        modifier
+            .clip(shape)
+            .background(bg, shape)
+            .border(1.dp, border, shape),
+    ) { content() }
+}
+
+@Composable
+fun SectionLabel(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text,
+        modifier = modifier.padding(start = 6.dp, top = 6.dp, bottom = 2.dp),
+        fontSize = 12.5.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 1.5.sp,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}
+
+/** 与设计稿一致的"玻璃输入框"配色(半透明底 + 细描边,聚焦亮起主题色) */
+@Composable
+fun glassTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+    unfocusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
+    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
+    cursorColor = MaterialTheme.colorScheme.primary,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+)
+
+/** 常见媒体扩展名 → MIME,用于"打开文件" */
+fun mimeOf(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
+    "mp4", "m4a", "m4v" -> "video/mp4"
+    "mkv" -> "video/x-matroska"
+    "webm" -> "video/webm"
+    "mp3" -> "audio/mpeg"
+    "flac" -> "audio/flac"
+    "opus" -> "audio/opus"
+    "srt" -> "application/x-subrip"
+    "jpg", "jpeg", "png", "webp" -> "image/*"
+    else -> "application/octet-stream"
+}
+
+/**
+ * 打开已下载文件,三级兜底保证一定有响应:
+ * 播放器(ACTION_VIEW)→ 系统分享面板(ACTION_SEND)→ Toast 提示。
+ */
+fun openFileSafe(context: android.content.Context, path: String) {
+    val file = java.io.File(path)
+    if (path.isBlank() || !file.exists()) {
+        android.widget.Toast.makeText(context, "文件不存在或已被移动", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val uri = runCatching {
+        androidx.core.content.FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    }.getOrNull()
+    if (uri == null) {
+        android.widget.Toast.makeText(context, "无法访问该文件", android.widget.Toast.LENGTH_SHORT).show()
+        return
+    }
+    val mime = mimeOf(path)
+    val view = android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, mime)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(view)
+        return
+    } catch (_: Exception) {
+    }
+    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(android.content.Intent.EXTRA_STREAM, uri)
+        addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    try {
+        context.startActivity(android.content.Intent.createChooser(share, "选择应用打开").addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+    } catch (_: Exception) {
+        android.widget.Toast.makeText(context, "未找到可打开该文件的应用", android.widget.Toast.LENGTH_SHORT).show()
+    }
+}
+
+/** 状态胶囊,配色与桌面版一致 */
+@Composable
+fun StatusChip(status: String) {
+    val color = StatusColors.of(status)
+    val shape = RoundedCornerShape(7.dp)
+    val label = com.su.downloader.data.model.TaskStatus.label(status)
+    Box(
+        Modifier
+            .clip(shape)
+            .background(color.copy(alpha = 0.13f), shape)
+            .border(1.dp, color.copy(alpha = 0.35f), shape)
+            .padding(horizontal = 9.dp, vertical = 3.dp),
+    ) {
+        Text(label, fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = color)
+    }
+}
+
+/** 蓝紫渐变进度条(与桌面版 QProgressBar chunk 一致) */
+@Composable
+fun GradientProgressBar(progress: Float, busy: Boolean = false, modifier: Modifier = Modifier) {
+    val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
+    val track = if (LocalIsDark.current) Color.White.copy(0.09f) else Color.Black.copy(0.08f)
+    var fraction = 0f
+    if (busy) {
+        val transition = rememberInfiniteTransition(label = "busy")
+        fraction = transition.animateFloat(
+            initialValue = 0f,
+            targetValue = 1f,
+            animationSpec = infiniteRepeatable(tween(1300)),
+            label = "busyOffset",
+        ).value
+    }
+    Canvas(modifier.fillMaxWidth().height(7.dp)) {
+        val w = size.width
+        val h = size.height
+        val corner = CornerRadius(h / 2, h / 2)
+        drawRoundRect(color = track, cornerRadius = corner)
+        val brush = Brush.horizontalGradient(listOf(primary, tertiary))
+        when {
+            busy -> {
+                val seg = w * 0.38f
+                drawRoundRect(
+                    brush = brush,
+                    topLeft = Offset(fraction * (w - seg), 0f),
+                    size = Size(seg, h),
+                    cornerRadius = corner,
+                )
+            }
+            progress > 0f -> drawRoundRect(
+                brush = brush,
+                size = Size(w * progress.coerceIn(0f, 1f), h),
+                cornerRadius = corner,
+            )
+        }
+    }
+}

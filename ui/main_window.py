@@ -96,7 +96,7 @@ class MainWindow(QMainWindow):
 
         self.nav_group = QButtonGroup(self)
         self.nav_group.setExclusive(True)
-        for index, text in enumerate(("Dashboard", "历史记录", "设置")):
+        for index, text in enumerate(("下载", "历史记录", "设置")):
             button = QPushButton(text)
             button.setObjectName("NavButton")
             button.setCheckable(True)

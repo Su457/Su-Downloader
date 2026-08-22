@@ -1,0 +1,78 @@
+package com.su.downloader.data
+
+import android.content.Context
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import com.su.downloader.data.model.AppConfig
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+private val Context.dataStore by preferencesDataStore(name = "settings")
+
+/**
+ * 配置存储(DataStore),键名与桌面版 config/config.json 对应,
+ * 外观/通知为安卓端新增分组。
+ */
+class ConfigStore(private val context: Context) {
+
+    object Keys {
+        val defaultDirectory = stringPreferencesKey("download.default_directory")
+        val usePublicStorage = booleanPreferencesKey("download.use_public_storage")
+        val defaultQuality = stringPreferencesKey("download.default_quality")
+        val defaultFormat = stringPreferencesKey("download.default_format")
+        val defaultContentType = stringPreferencesKey("download.default_content_type")
+        val autoUpdateYtdlp = booleanPreferencesKey("engine.auto_update_ytdlp")
+        val maxConcurrent = intPreferencesKey("download.max_concurrent")
+        val retries = intPreferencesKey("download.retries")
+        val autoClassify = booleanPreferencesKey("download.auto_classify")
+        val conflictAction = stringPreferencesKey("download.conflict_action")
+        val rateLimit = stringPreferencesKey("download.rate_limit")
+        val subtitleDownload = booleanPreferencesKey("subtitles.download")
+        val subtitleEmbed = booleanPreferencesKey("subtitles.embed")
+        val subtitleLanguage = stringPreferencesKey("subtitles.language")
+        val proxyEnabled = booleanPreferencesKey("network.proxy_enabled")
+        val proxyType = stringPreferencesKey("network.proxy_type")
+        val proxyUrl = stringPreferencesKey("network.proxy_url")
+        val ytDlpArgs = stringPreferencesKey("advanced.yt_dlp_args")
+        val themeMode = stringPreferencesKey("appearance.theme_mode")
+        val themePreset = intPreferencesKey("appearance.theme_preset")
+        val dynamicColor = booleanPreferencesKey("appearance.dynamic_color")
+        val notifyOnComplete = booleanPreferencesKey("notify.complete")
+        val persistentProgress = booleanPreferencesKey("notify.persistent")
+    }
+
+    val config: Flow<AppConfig> = context.dataStore.data.map { p ->
+        AppConfig(
+            defaultDirectory = p[Keys.defaultDirectory] ?: "Download/Su Downloader",
+            usePublicStorage = p[Keys.usePublicStorage] ?: false,
+            defaultQuality = p[Keys.defaultQuality] ?: "best",
+            defaultFormat = p[Keys.defaultFormat] ?: "mp4",
+            defaultContentType = p[Keys.defaultContentType] ?: "VIDEO",
+            autoUpdateYtdlp = p[Keys.autoUpdateYtdlp] ?: true,
+            maxConcurrent = (p[Keys.maxConcurrent] ?: 2).coerceIn(1, 10),
+            retries = (p[Keys.retries] ?: 3).coerceIn(0, 20),
+            autoClassify = p[Keys.autoClassify] ?: true,
+            conflictAction = p[Keys.conflictAction] ?: "rename",
+            rateLimit = p[Keys.rateLimit] ?: "",
+            subtitleDownload = p[Keys.subtitleDownload] ?: false,
+            subtitleEmbed = p[Keys.subtitleEmbed] ?: false,
+            subtitleLanguage = p[Keys.subtitleLanguage] ?: "zh-Hans,en",
+            proxyEnabled = p[Keys.proxyEnabled] ?: false,
+            proxyType = p[Keys.proxyType] ?: "http",
+            proxyUrl = p[Keys.proxyUrl] ?: "",
+            ytDlpArgs = p[Keys.ytDlpArgs] ?: "",
+            themeMode = p[Keys.themeMode] ?: "dark",
+            themePreset = p[Keys.themePreset] ?: 0,
+            dynamicColor = p[Keys.dynamicColor] ?: false,
+            notifyOnComplete = p[Keys.notifyOnComplete] ?: true,
+            persistentProgress = p[Keys.persistentProgress] ?: true,
+        )
+    }
+
+    suspend fun update(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
+        context.dataStore.edit { transform(it) }
+    }
+}

@@ -1,0 +1,51 @@
+package com.su.downloader.data.model
+
+/**
+ * 应用配置,分组与键名镜像桌面版 config/config.json,
+ * usePublicStorage / appearance / notify 分组为安卓端新增。
+ */
+data class AppConfig(
+    // download
+    val defaultDirectory: String = "Download/Su Downloader",
+    val usePublicStorage: Boolean = false,
+    val defaultQuality: String = "best",
+    val defaultFormat: String = "mp4",
+    /** 新建任务的默认下载内容:VIDEO / VIDEO_SUBS / AUDIO / MP3 */
+    val defaultContentType: String = "VIDEO",
+    val autoUpdateYtdlp: Boolean = true,
+    val maxConcurrent: Int = 2,
+    val retries: Int = 3,
+    // 与用户桌面版配置一致:默认按站点分类建文件夹
+    val autoClassify: Boolean = true,
+    val conflictAction: String = "rename",
+    val rateLimit: String = "",
+    // subtitles
+    val subtitleDownload: Boolean = false,
+    val subtitleEmbed: Boolean = false,
+    val subtitleLanguage: String = "zh-Hans,en",
+    // network
+    val proxyEnabled: Boolean = false,
+    val proxyType: String = "http",
+    val proxyUrl: String = "",
+    // advanced
+    val ytDlpArgs: String = "",
+    // appearance
+    val themeMode: String = "dark",
+    val themePreset: Int = 0,
+    val dynamicColor: Boolean = false,
+    // notify
+    val notifyOnComplete: Boolean = true,
+    val persistentProgress: Boolean = true,
+) {
+    companion object {
+        val QUALITY_CHOICES = listOf("best", "2160", "1440", "1080", "720", "480")
+        val QUALITY_LABELS = mapOf(
+            "best" to "自动最佳", "2160" to "2160p (4K)", "1440" to "1440p (2K)",
+            "1080" to "1080p", "720" to "720p", "480" to "480p",
+        )
+        val FORMAT_CHOICES = listOf("mp4", "mkv", "webm", "mp3", "flac")
+        val CONFLICT_CHOICES = listOf("rename" to "自动重命名", "overwrite" to "覆盖", "skip" to "跳过")
+        val PROXY_CHOICES = listOf("http" to "HTTP", "https" to "HTTPS", "socks4" to "SOCKS4", "socks5" to "SOCKS5")
+        val THEME_PRESETS = listOf("蓝紫(默认)", "青碧", "翡翠绿", "樱粉", "落日橙", "绯红", "琥珀金", "灰蓝")
+    }
+}

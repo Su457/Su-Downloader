@@ -1,0 +1,310 @@
+package com.su.downloader.ui
+
+import android.annotation.SuppressLint
+import android.webkit.CookieManager
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.CheckCircle
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import com.su.downloader.data.CookieStore
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+/** 页面 06 · 内置登录:WebView 完成账号登录,自动抓取 Cookie 存为本机 cookies.txt */
+@Composable
+fun LoginScreen(onDone: () -> Unit) {
+    // (站点名, 登录起始地址, 登录成功需出现的 Cookie 键)
+    var target by remember { mutableStateOf<Triple<String, String, String>?>(null) }
+    if (target == null) {
+        LoginPicker { target = it }
+    } else {
+        LoginWeb(target!!) { onDone() }
+    }
+}
+
+/** 各站点"登录成功"的标志 Cookie;为空表示手动保存即可(如抖音的匿名 Cookie) */
+private val AUTH_KEYS = mapOf(
+    "YouTube" to "SAPISID",
+    "Bilibili" to "SESSDATA",
+)
+
+private val SITE_DESCRIPTIONS = mapOf(
+    "YouTube" to "Google 账号登录 · 支持会员/年龄受限视频",
+    "Bilibili" to "扫码或密码登录 · 支持大会员画质,绕过 412 风控",
+    "抖音" to "打开页面后点「保存并返回」即可,无需账号登录",
+)
+
+@Composable
+private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
+    var customUrl by remember { mutableStateOf("") }
+    Column(
+        Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 20.dp),
+    ) {
+        Text(
+            "登录账号",
+            fontSize = 24.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(top = 14.dp, bottom = 6.dp),
+        )
+        Text(
+            "在内嵌浏览器中打开站点,登录后自动保存 Cookie 到本机,下载该站内容时自动携带(抖音等站点无需登录,打开页面保存即可)。",
+            fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 19.sp,
+            modifier = Modifier.padding(bottom = 18.dp),
+        )
+
+        CookieStore.SITES.forEach { (name, domain) ->
+            LoginSiteCard(name, SITE_DESCRIPTIONS[name] ?: domain) {
+                onChoose(Triple(name, "https://www.$domain", AUTH_KEYS[name] ?: ""))
+            }
+        }
+
+        Text(
+            "自定义站点",
+            fontSize = 12.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 16.dp, bottom = 8.dp),
+        )
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+            OutlinedTextField(
+                value = customUrl,
+                onValueChange = { customUrl = it },
+                placeholder = { Text("https://example.com", fontSize = 13.sp) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+            )
+            Button(
+                onClick = {
+                    val url = customUrl.trim().let { if (it.startsWith("http")) it else "https://$it" }
+                    if (url.removePrefix("https://").contains('.')) {
+                        onChoose(Triple(hostKeyOf(url), url, ""))
+                    }
+                },
+            ) { Text("登录") }
+        }
+
+        PrivacyNote(Modifier.padding(top = 22.dp))
+    }
+}
+
+private fun hostKeyOf(url: String): String {
+    val host = android.net.Uri.parse(url).host ?: "custom"
+    return host.removePrefix("www.").substringBefore('.')
+}
+
+@Composable
+private fun LoginSiteCard(name: String, sub: String, onClick: () -> Unit) {
+    GlassCardCompat(
+        Modifier
+            .fillMaxWidth()
+            .padding(bottom = 10.dp),
+    ) {
+        Row(
+            Modifier
+                .clickable { onClick() }
+                .padding(15.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                Modifier.size(44.dp).clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.2f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Language, null, tint = MaterialTheme.colorScheme.primary)
+            }
+            Column(Modifier.weight(1f).padding(start = 13.dp)) {
+                Text(name, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+                Text(sub, fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
+            }
+            Text("前往", fontSize = 12.5.sp, color = MaterialTheme.colorScheme.primary)
+        }
+    }
+}
+
+@Composable
+private fun GlassCardCompat(modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    com.su.downloader.ui.components.GlassCard(modifier) { content() }
+}
+
+@Composable
+private fun PrivacyNote(modifier: Modifier = Modifier) {
+    Row(modifier) {
+        Icon(
+            Icons.Outlined.Shield, null,
+            tint = Color(0xFF7EE2AD), modifier = Modifier.padding(top = 2.dp).size(17.dp),
+        )
+        Text(
+            "登录凭证(Cookie)仅保存在本机,只用于下载解析,不会上传到任何服务器;可在登录页随时返回放弃保存。",
+            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, lineHeight = 18.sp,
+            modifier = Modifier.padding(start = 10.dp),
+        )
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var currentUrl by remember { mutableStateOf(target.second) }
+    var saved by remember { mutableStateOf(false) }
+    val authKey = target.third.ifBlank { null }
+
+    fun trySave(manual: Boolean) {
+        scope.launch {
+            // 始终从站点自身域名收 Cookie(与当前停留页面无关),
+            // 避免停在 accounts.google.com 时把 google 的 Cookie 错存为 YouTube 凭证
+            val result = CookieStore.saveFromWebView(context, target.second, authKey)
+            if (result.savedCount > 0 && (authKey == null || result.hasAuthKey)) {
+                saved = true
+                kotlinx.coroutines.delay(1100)
+                onDone()
+            } else if (manual) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "未检测到 ${target.first} 的登录凭证,请完成登录后再保存",
+                        android.widget.Toast.LENGTH_LONG,
+                    ).show()
+                }
+            }
+        }
+    }
+
+    // 轮询检测登录成功:页面跳转是 SPA 时 onPageFinished 不可靠
+    LaunchedEffect(target) {
+        while (isActive && !saved) {
+            kotlinx.coroutines.delay(1500)
+            if (authKey != null) {
+                val cookies = CookieManager.getInstance().getCookie(target.second)
+                if (cookies != null && cookies.contains("$authKey=")) {
+                    trySave(manual = false)
+                }
+            }
+        }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        // 顶栏
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(start = 12.dp, end = 18.dp, top = 12.dp, bottom = 8.dp),
+        ) {
+            Box(
+                Modifier
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(13.dp))
+                    .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+                    .clickable { onDone() },
+                contentAlignment = Alignment.Center,
+            ) { Icon(Icons.AutoMirrored.Outlined.ArrowBack, null, tint = MaterialTheme.colorScheme.onSurface) }
+            Text(
+                "登录 ${target.first}",
+                fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.padding(start = 12.dp),
+            )
+            Box(Modifier.weight(1f))
+            Button(onClick = { trySave(manual = true) }) { Text("保存并返回") }
+        }
+
+        // 地址条
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 4.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f))
+                .padding(horizontal = 13.dp, vertical = 9.dp),
+        ) {
+            Icon(Icons.Outlined.Lock, null, tint = Color(0xFF7EE2AD), modifier = Modifier.size(13.dp))
+            Text(
+                android.net.Uri.parse(currentUrl).host ?: currentUrl,
+                fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Box(Modifier.weight(1f))
+            Text("内嵌浏览器", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+
+        Box(Modifier.weight(1f)) {
+            AndroidView(
+                factory = { ctx ->
+                    WebView(ctx).apply {
+                        settings.javaScriptEnabled = true
+                        settings.domStorageEnabled = true
+                        CookieManager.getInstance().setAcceptCookie(true)
+                        CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                        webViewClient = object : WebViewClient() {
+                            override fun onPageFinished(view: WebView, url: String) {
+                                // 登录检测交给轮询;这里只更新地址条显示
+                                if (url.startsWith("http")) currentUrl = url
+                            }
+                        }
+                        loadUrl(target.second)
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+            if (saved) {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .background(Color(0xCC0A0F1E)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Icon(Icons.Outlined.CheckCircle, null, tint = Color(0xFF7EE2AD), modifier = Modifier.size(52.dp))
+                        Text(
+                            "登录成功 · Cookie 已自动保存",
+                            color = Color(0xFFBAF3D4), fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(top = 14.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        PrivacyNote(Modifier.padding(horizontal = 20.dp, vertical = 10.dp))
+    }
+}

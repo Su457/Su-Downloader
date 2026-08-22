@@ -1,0 +1,337 @@
+package com.su.downloader.ui
+
+import android.content.Intent
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.outlined.Delete
+import androidx.compose.material.icons.outlined.FolderOpen
+import androidx.compose.material.icons.outlined.PauseCircle
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
+import coil.compose.AsyncImage
+import com.su.downloader.SuApp
+import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.Formatter
+import com.su.downloader.data.model.TaskStatus
+import com.su.downloader.service.DownloadService
+import com.su.downloader.ui.components.GlassCard
+import com.su.downloader.ui.components.GradientProgressBar
+import com.su.downloader.ui.components.SectionLabel
+import com.su.downloader.ui.components.StatusChip
+import java.io.File
+
+/** 页面 01 · 下载队列 */
+@Composable
+fun QueueScreen() {
+    val tasks by SuApp.queueManager.tasks.collectAsState()
+    val context = LocalContext.current
+    val anyActive = tasks.any { it.status == TaskStatus.STARTING || it.status == TaskStatus.DOWNLOADING }
+    var showSheet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    val bannerDismissed by androidx.compose.runtime.saveable.rememberSaveable {
+        androidx.compose.runtime.mutableStateOf(false)
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        LazyColumn(
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 130.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item { QueueHeader(activeCount = tasks.count { it.status in TaskStatus.ACTIVE || it.status == TaskStatus.QUEUED }) }
+
+            // 未授予"所有文件"权限时提示:文件默认藏在应用私有目录,不便查找
+            if (!bannerDismissed && !android.os.Environment.isExternalStorageManager()) {
+                item {
+                    GlassCard(Modifier.fillMaxWidth()) {
+                        Row(
+                            Modifier
+                                .clickable {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(
+                                                android.provider.Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION,
+                                                android.net.Uri.parse("package:${context.packageName}"),
+                                            ),
+                                        )
+                                    }
+                                }
+                                .padding(13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                "文件默认保存在应用私有目录,不易查找。点此授权「所有文件访问」,改存到公共 Download/Su Downloader(按站点分文件夹)",
+                                fontSize = 11.5.sp, lineHeight = 17.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Text(
+                                "去开启",
+                                fontSize = 12.sp, fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(start = 10.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            val active = tasks.filter { it.status in (TaskStatus.ACTIVE + TaskStatus.QUEUED + TaskStatus.CANCELLING) }
+            // 已完成按时间倒序:最新下载的排最上面
+            val finished = tasks.filter { it.status in TaskStatus.TERMINAL }
+                .sortedByDescending { it.createdAt }
+
+            if (active.isNotEmpty()) {
+                item { SectionLabel("进行中 · ${active.size}") }
+                items(active, key = { it.taskId }) { TaskCard(it) }
+            }
+            if (finished.isNotEmpty()) {
+                item { SectionLabel("已完成 · ${finished.size}") }
+                items(finished, key = { it.taskId }) { TaskCard(it) }
+            }
+            if (tasks.isEmpty()) {
+                item {
+                    Column(
+                        Modifier.fillMaxWidth().padding(top = 120.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Text("下载队列是空的", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.onSurface)
+                        Text(
+                            "点右下角 + 粘贴链接开始下载",
+                            fontSize = 12.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 8.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        // FAB:蓝紫渐变加号(对齐设计稿)
+        Box(
+            Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 26.dp)
+                .size(60.dp)
+                .clip(RoundedCornerShape(20.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
+                .clickable { showSheet = true },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                Icons.Outlined.Add,
+                contentDescription = "新建任务",
+                tint = Color.White,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+    }
+
+    // 常驻通知开关打开时,任务开始即挂前台服务;关闭时只在退到后台后由 MainActivity 启动保活
+    if (anyActive) {
+        androidx.compose.runtime.LaunchedEffect(anyActive) {
+            if (SuApp.queueManager.config.persistentProgress) {
+                runCatching { DownloadService.start(context) }
+            }
+        }
+    }
+    if (showSheet) {
+        NewTaskSheet(onDismiss = { showSheet = false })
+    }
+}
+
+@Composable
+private fun QueueHeader(activeCount: Int) {
+    val tasks = SuApp.queueManager.tasks.collectAsState().value
+    val totalSpeed = tasks.filter { it.status == TaskStatus.DOWNLOADING }.sumOf { it.speed }
+    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 10.dp)) {
+        Box(
+            Modifier.size(44.dp).clip(RoundedCornerShape(15.dp))
+                .background(Brush.linearGradient(listOf(Color(0xFF6D7CFF), Color(0xFFA35CFF)))),
+            contentAlignment = Alignment.Center,
+        ) { Text("S", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.ExtraBold) }
+        Column(Modifier.padding(start = 13.dp)) {
+            Text("Su Downloader", fontSize = 18.5.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Text(
+                if (activeCount > 0) "$activeCount 个任务进行中 · ${Formatter.humanSpeed(totalSpeed)}"
+                else "没有正在进行的任务",
+                fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp),
+            )
+        }
+        Spacer(Modifier.weight(1f))
+        GlassIconButton(icon = { Icon(Icons.Filled.Pause, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+            SuApp.queueManager.pauseAll()
+        }
+    }
+}
+
+@Composable
+fun GlassIconButton(icon: @Composable () -> Unit, onClick: () -> Unit) {
+    Box(
+        Modifier
+            .size(40.dp)
+            .clip(RoundedCornerShape(13.dp))
+            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
+            .clickable { onClick() },
+        contentAlignment = Alignment.Center,
+    ) { icon() }
+}
+
+/** 任务卡片:信息结构与桌面版 TaskCard 完全对应 */
+@Composable
+fun TaskCard(task: DownloadTask) {
+    val context = LocalContext.current
+    GlassCard(Modifier.fillMaxWidth()) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+            Row(verticalAlignment = Alignment.Top) {
+                Box(
+                    Modifier
+                        .size(width = 106.dp, height = 62.dp)
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
+                ) {
+                    if (task.thumbnail.isNotBlank()) {
+                        AsyncImage(
+                            model = task.thumbnail,
+                            contentDescription = null,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize(),
+                        )
+                    }
+                }
+                Column(Modifier.padding(start = 12.dp)) {
+                    Text(
+                        task.title,
+                        fontSize = 14.sp, fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        lineHeight = 19.sp,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(top = 7.dp),
+                    ) {
+                        StatusChip(task.status)
+                        Text(
+                            "${task.site} · ${task.fileFormat.uppercase()} · ${AppConfig.QUALITY_LABELS[task.quality] ?: task.quality}",
+                            fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+            }
+
+            GradientProgressBar(task.progress / 100f, busy = task.status == TaskStatus.PROCESSING)
+
+            Text(
+                task.detailText(),
+                fontSize = 11.5.sp,
+                color = if (task.status == TaskStatus.FAILED) Color(0xFFFF919C)
+                else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1, overflow = TextOverflow.Ellipsis,
+            )
+
+            // 操作按钮可见性与桌面版一致
+            Row(horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                val showPause = task.status in TaskStatus.ACTIVE && task.status != TaskStatus.PROCESSING
+                val showCancel = task.status in TaskStatus.ACTIVE || task.status == TaskStatus.QUEUED
+                val showRetry = task.status in setOf(TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.COMPLETED)
+                val showOpen = task.status == TaskStatus.COMPLETED && task.resultPath.isNotBlank()
+                val showDelete = task.status in setOf(TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.COMPLETED)
+
+                if (showPause) TaskActionButton(
+                    if (task.status == TaskStatus.PAUSED) "继续" else "暂停",
+                    Icons.Outlined.PlayCircle.takeIf { task.status == TaskStatus.PAUSED } ?: Icons.Outlined.PauseCircle,
+                ) {
+                    if (task.status == TaskStatus.PAUSED) SuApp.queueManager.resume(task.taskId)
+                    else SuApp.queueManager.pause(task.taskId)
+                }
+                if (showCancel) TaskActionButton("取消", Icons.Outlined.Close) {
+                    SuApp.queueManager.cancel(task.taskId)
+                }
+                if (showRetry) TaskActionButton("重新下载", Icons.Outlined.Refresh, primary = true) {
+                    SuApp.queueManager.retry(task.taskId)
+                }
+                if (showOpen) TaskActionButton("打开", Icons.Outlined.FolderOpen) {
+                    com.su.downloader.ui.components.openFileSafe(context, task.resultPath)
+                }
+                if (showDelete) TaskActionButton("删除", Icons.Outlined.Delete, danger = true) {
+                    SuApp.queueManager.remove(task.taskId)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskActionButton(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    primary: Boolean = false,
+    danger: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val scheme = MaterialTheme.colorScheme
+    val shape = RoundedCornerShape(10.dp)
+    val contentColor = when {
+        primary -> Color.White
+        danger -> Color(0xFFFF9EA8)
+        else -> scheme.onSurface
+    }
+    Row(
+        Modifier
+            .clip(shape)
+            .background(
+                when {
+                    primary -> scheme.primary.copy(alpha = 0.28f)
+                    danger -> Color(0xFFFF6E7D).copy(alpha = 0.07f)
+                    else -> scheme.onSurface.copy(alpha = 0.06f)
+                },
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 13.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Icon(icon, null, tint = contentColor, modifier = Modifier.size(14.dp))
+        Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = contentColor)
+    }
+}
