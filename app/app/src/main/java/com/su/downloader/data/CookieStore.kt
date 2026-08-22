@@ -18,6 +18,7 @@ object CookieStore {
     val SITES = linkedMapOf(
         "YouTube" to "youtube.com",
         "Bilibili" to "bilibili.com",
+        "X" to "x.com",
         "抖音" to "douyin.com",
     )
 

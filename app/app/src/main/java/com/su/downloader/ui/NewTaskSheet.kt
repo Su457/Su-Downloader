@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
@@ -35,13 +36,19 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.material3.SheetValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -205,6 +212,8 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                         msg + "\n提示:Bilibili 风控。到 设置→网络与认证→登录账号 打开 Bilibili 保存 Cookie(不登录也可以),或升级 yt-dlp 后重试"
                     lower.contains("fresh cookies") ->
                         msg + "\n提示:该站点要求提供 Cookie。到 设置→网络与认证→登录账号 打开对应站点,页面加载后点「保存并返回」即可(抖音无需账号)"
+                    lower.contains("no video could be found") ->
+                        msg + "\n提示:X/Twitter 很多推文需要登录才能看。到 设置→网络与认证→登录账号 → X 登录后重试(也适用于需要登录的其他站点)"
                     listOf(
                         "nsig", "signature", "javascript", "throttl", "not a bot", "update yt-dlp", "please update",
                     ).any { lower.contains(it) } ->
@@ -217,7 +226,9 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         }
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val focusRequester = remember { FocusRequester() }
+    val listState = rememberLazyListState()
     val contentOptions = remember { DownloadType.entries.map { it.name to it.label } }
     val qualityOptions = remember {
         AppConfig.QUALITY_CHOICES.map { it to (AppConfig.QUALITY_LABELS[it] ?: it) }
@@ -228,12 +239,40 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
             .map { it to it.uppercase() }
     }
 
+    // 剪贴板智能填入:打开时检测一次,能提取出链接才提示
+    var clipSuggestion by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        if (session.url.isBlank()) {
+            kotlinx.coroutines.delay(500)
+            val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+            val text = cm.primaryClip?.getItemAt(0)?.text?.toString()?.trim().orEmpty()
+            if (text.isNotEmpty()) {
+                val cleaned = YdlEngine.extractMediaUrl(text)
+                if (cleaned.startsWith("http", ignoreCase = true) || cleaned.startsWith("www.", ignoreCase = true)) {
+                    clipSuggestion = cleaned
+                }
+            }
+        }
+    }
+
+    // 解析出结果:自动动画到全高展示完整选项
+    LaunchedEffect(session.parsed) {
+        if (session.parsed != null) {
+            runCatching { sheetState.expand() }
+        }
+    }
+
+    val dark = com.su.downloader.ui.theme.LocalIsDark.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 玻璃面板质感(对齐设计稿 02):深色半透明面板 + 62% 遮罩
+        containerColor = if (dark) Color(0xF7131A30) else Color(0xFDFFFFFF),
+        scrimColor = Color(0x9E050812),
     ) {
         LazyColumn(
-            Modifier
+            state = listState,
+            modifier = Modifier
                 .fillMaxSize()
                 .imePadding(),
             contentPadding = androidx.compose.foundation.layout.PaddingValues(
@@ -245,7 +284,63 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         ) {
             item(key = "header") { TaskSheetHeader(onDismiss) }
 
-            item(key = "link") { TaskLinkInput(context) }
+            // 剪贴板链接提示条(链接框为空且检测到可提取链接时)
+            if (clipSuggestion != null && session.url.isBlank()) {
+                item(key = "clip") {
+                    val host = runCatching {
+                        android.net.Uri.parse(clipSuggestion).host
+                    }.getOrNull() ?: ""
+                    GlassCard {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 9.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Link,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(15.dp),
+                            )
+                            Column(
+                                Modifier
+                                    .weight(1f)
+                                    .padding(start = 9.dp),
+                            ) {
+                                Text(
+                                    "检测到剪贴板链接",
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Text(
+                                    host,
+                                    fontSize = 10.5.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                            Text(
+                                "填入",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        session.replaceUrl(clipSuggestion.orEmpty())
+                                        clipSuggestion = null
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp),
+                            )
+                        }
+                    }
+                }
+            }
+
+            item(key = "link") { TaskLinkInput(context, focusRequester) }
 
             if (session.parsed == null) {
                 item(key = "parse-actions") { TaskParseActions(onParse = { doParse() }) }
@@ -422,7 +517,7 @@ private fun TaskSheetHeader(onDismiss: () -> Unit) {
 
 /** 链接输入独立重组，输入长链接时不让后面的长表单一起刷新。 */
 @Composable
-private fun TaskLinkInput(context: Context) {
+private fun TaskLinkInput(context: Context, focusRequester: FocusRequester) {
     val session = ParseSession
     OutlinedTextField(
         value = session.url,
@@ -455,7 +550,9 @@ private fun TaskLinkInput(context: Context) {
         singleLine = true,
         shape = RoundedCornerShape(15.dp),
         colors = glassTextFieldColors(),
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .focusRequester(focusRequester),
     )
 }
 
@@ -622,15 +719,6 @@ private fun TaskFilenameInput(value: String, onValueChange: (String) -> Unit) {
         singleLine = true,
         shape = RoundedCornerShape(13.dp),
         colors = glassTextFieldColors(),
-        supportingText = {
-            Text(
-                "支持 yt-dlp 模板，如 %(title)s · 第%(section_number)s集",
-                fontSize = 10.5.sp,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        },
         modifier = Modifier.fillMaxWidth(),
     )
 }

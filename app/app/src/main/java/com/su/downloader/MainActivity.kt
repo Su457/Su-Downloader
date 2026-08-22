@@ -9,12 +9,22 @@ import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -100,13 +110,48 @@ fun AppRoot() {
             bottomBar = { if (showBottomBar) SuBottomBar(navController, route) },
         ) { padding ->
             Box(Modifier.padding(padding)) {
-                NavHost(navController, startDestination = "queue") {
-                    composable("queue") { QueueScreen() }
-                    composable("history") { HistoryScreen() }
-                    composable("settings") { SettingsScreen(onOpenLogin = { navController.navigate("login") }) }
-                    composable("login") { LoginScreen(onDone = { navController.popBackStack() }) }
+                NavHost(
+                    navController,
+                    startDestination = "queue",
+                    // 页面切换:淡入淡出 + 轻微横移
+                    enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 } },
+                    exitTransition = { fadeOut(tween(180)) },
+                    popEnterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(220)) { -it / 14 } },
+                    popExitTransition = { fadeOut(tween(180)) },
+                ) {
+                    composable("queue") { RouteScreen("queue", route) { QueueScreen() } }
+                    composable("history") { RouteScreen("history", route) { HistoryScreen() } }
+                    composable("settings") {
+                        RouteScreen("settings", route) {
+                            SettingsScreen(onOpenLogin = { navController.navigate("login") })
+                        }
+                    }
+                    composable("login") {
+                        RouteScreen("login", route) {
+                            LoginScreen(onDone = { navController.popBackStack() })
+                        }
+                    }
                 }
             }
+        }
+    }
+}
+
+/**
+ * 切走中的页面盖上透明点击拦截层:切换动画期间新旧两页同时存在,
+ * 不拦截的话快速点击会误触到上一页对应位置的内容。
+ */
+@Composable
+private fun RouteScreen(self: String, current: String, content: @Composable () -> Unit) {
+    Box(Modifier.fillMaxSize()) {
+        content()
+        if (self != current) {
+            val interaction = remember { MutableInteractionSource() }
+            Spacer(
+                Modifier
+                    .matchParentSize()
+                    .clickable(interactionSource = interaction, indication = null) {},
+            )
         }
     }
 }
@@ -122,24 +167,37 @@ private fun SuBottomBar(navController: NavHostController, current: String) {
             NavItem("settings", "设置", Icons.Outlined.Settings),
         )
     }
-    NavigationBar(
-        containerColor = if (LocalIsDark.current) Color(0xE60A0F1F) else Color(0xF2F3F7FD),
-        tonalElevation = 0.dp,
+    val dark = LocalIsDark.current
+    val barShape = RoundedCornerShape(24.dp)
+
+    // 悬浮玻璃导航条:半透明深色 + 发丝描边,融入渐变背景(对齐设计稿)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
-        items.forEach { item ->
-            val selected = item.route == current
-            SuNavigationItem(
-                modifier = Modifier.weight(1f),
-                item = item,
-                selected = selected,
-                onClick = {
-                    navController.navigate(item.route) {
-                        popUpTo("queue") { saveState = true }
-                        launchSingleTop = true
-                        restoreState = true
-                    }
-                },
-            )
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            items.forEach { item ->
+                val selected = item.route == current
+                SuNavigationItem(
+                    modifier = Modifier.weight(1f),
+                    item = item,
+                    selected = selected,
+                    onClick = {
+                        navController.navigate(item.route) {
+                            popUpTo("queue") { saveState = true }
+                            launchSingleTop = true
+                            restoreState = true
+                        }
+                    },
+                )
+            }
         }
     }
 }

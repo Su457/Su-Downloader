@@ -66,11 +66,13 @@ fun LoginScreen(onDone: () -> Unit) {
 private val AUTH_KEYS = mapOf(
     "YouTube" to "SAPISID",
     "Bilibili" to "SESSDATA",
+    "X" to "auth_token",
 )
 
 private val SITE_DESCRIPTIONS = mapOf(
     "YouTube" to "Google 账号登录 · 支持会员/年龄受限视频",
     "Bilibili" to "扫码或密码登录 · 支持大会员画质,绕过 412 风控",
+    "X" to "登录 X 账号 · 解析需要登录的推文视频",
     "抖音" to "打开页面后点「保存并返回」即可,无需账号登录",
 )
 
@@ -96,7 +98,12 @@ private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
 
         CookieStore.SITES.forEach { (name, domain) ->
             LoginSiteCard(name, SITE_DESCRIPTIONS[name] ?: domain) {
-                onChoose(Triple(name, "https://www.$domain", AUTH_KEYS[name] ?: ""))
+                // B 站直接进登录页,避开"首页 → 点登录 → 跳转"这段最容易白屏的链路
+                val startUrl = when (name) {
+                    "Bilibili" -> "https://passport.bilibili.com/login"
+                    else -> "https://www.$domain"
+                }
+                onChoose(Triple(name, startUrl, AUTH_KEYS[name] ?: ""))
             }
         }
 
@@ -183,18 +190,27 @@ private fun PrivacyNote(modifier: Modifier = Modifier) {
 
 /**
  * 配置登录用 WebView:
- * 1. 桌面 UA(完整渲染站点页面,解决"只显示部分视频");
+ * 1. 默认移动 UA——登录页(X 的 accounts.x.com 等重 JS 页面)对 WebView 兼容性优先,
+ *    桌面 UA 会被站点环境校验识破导致渲染错乱/白屏;
  * 2. 拦截 bilibili:// 等非 http(s) 深链,避免"网页无法打开";
- * 3. window.open / target=_blank 直接在当前 WebView 内导航(不启用多窗口,
- *    WebViewTransport 是隐藏 API,且同视图导航兼容性最好)。
+ * 3. 标准 WebChromeClient(JS 对话框等基础能力);
+ * 4. window.open 打开的空白页回退(返回上一页),避免卡白屏;
+ * 5. 主文档加载失败回调给 [onError],由界面给出重试入口。
  */
-private fun configureLoginWebView(view: WebView, onUrlChanged: (String) -> Unit) {
+private fun configureLoginWebView(
+    view: WebView,
+    homeUrl: String,
+    onUrlChanged: (String) -> Unit,
+    onError: (String) -> Unit,
+) {
     view.settings.javaScriptEnabled = true
     view.settings.domStorageEnabled = true
-    view.settings.userAgentString = com.su.downloader.SuApp.DESKTOP_UA
     view.settings.javaScriptCanOpenWindowsAutomatically = true
+    view.settings.mediaPlaybackRequiresUserGesture = false
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
+
+    view.webChromeClient = object : android.webkit.WebChromeClient() {}
 
     view.webViewClient = object : WebViewClient() {
         override fun shouldOverrideUrlLoading(v: WebView, request: android.webkit.WebResourceRequest): Boolean {
@@ -203,7 +219,21 @@ private fun configureLoginWebView(view: WebView, onUrlChanged: (String) -> Unit)
         }
 
         override fun onPageFinished(v: WebView, url: String) {
-            if (url.startsWith("http")) onUrlChanged(url)
+            when {
+                // window.open 弹出的空白页:回退而不是卡住
+                url == "about:blank" -> if (v.canGoBack()) v.goBack() else v.loadUrl(homeUrl)
+                url.startsWith("http") -> onUrlChanged(url)
+            }
+        }
+
+        override fun onReceivedError(
+            v: WebView,
+            request: android.webkit.WebResourceRequest,
+            error: android.webkit.WebResourceError,
+        ) {
+            if (request.isForMainFrame) {
+                onError(error.description?.toString()?.ifBlank { "页面加载失败" } ?: "页面加载失败")
+            }
         }
     }
 }
@@ -215,13 +245,16 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     val scope = rememberCoroutineScope()
     var currentUrl by remember { mutableStateOf(target.second) }
     var saved by remember { mutableStateOf(false) }
+    var loadError by remember { mutableStateOf<String?>(null) }
+    val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val authKey = target.third.ifBlank { null }
+
+    // Cookie 始终从站点自身域名收(登录起始页可能是 passport/accounts 等子域)
+    val cookieUrl = CookieStore.SITES[target.first]?.let { "https://www.$it" } ?: target.second
 
     fun trySave(manual: Boolean) {
         scope.launch {
-            // 始终从站点自身域名收 Cookie(与当前停留页面无关),
-            // 避免停在 accounts.google.com 时把 google 的 Cookie 错存为 YouTube 凭证
-            val result = CookieStore.saveFromWebView(context, target.second, authKey)
+            val result = CookieStore.saveFromWebView(context, cookieUrl, authKey)
             if (result.savedCount > 0 && (authKey == null || result.hasAuthKey)) {
                 saved = true
                 kotlinx.coroutines.delay(1100)
@@ -242,7 +275,7 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     LaunchedEffect(target) {
         while (isActive && !saved) {
             if (authKey != null) {
-                val cookies = CookieManager.getInstance().getCookie(target.second)
+                val cookies = CookieManager.getInstance().getCookie(cookieUrl)
                 if (cookies != null && cookies.contains("$authKey=")) {
                     trySave(manual = false)
                 }
@@ -297,11 +330,47 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
         Box(Modifier.weight(1f)) {
             AndroidView(
                 factory = { ctx ->
-                    WebView(ctx).apply { configureLoginWebView(this) { url -> currentUrl = url } }
-                        .also { it.loadUrl(target.second) }
+                    WebView(ctx).apply {
+                        configureLoginWebView(
+                            this,
+                            target.second,
+                            onUrlChanged = { url -> currentUrl = url },
+                            onError = { loadError = it },
+                        )
+                        webViewRef.value = this
+                    }.also { it.loadUrl(target.second) }
                 },
                 modifier = Modifier.fillMaxSize(),
             )
+            // 页面加载失败横幅:给一个明确的重试入口,不再无声白屏
+            loadError?.let { error ->
+                Column(
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xE6170B12))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        "页面加载失败:$error",
+                        fontSize = 11.5.sp, color = Color(0xFFFFB4BC), lineHeight = 16.sp,
+                    )
+                    Text(
+                        "点此重试(多次失败可稍后再试,或改用电脑导出 cookies.txt)",
+                        fontSize = 11.sp,
+                        color = Color(0xFFBAF3D4),
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .padding(top = 6.dp)
+                            .clickable {
+                                loadError = null
+                                webViewRef.value?.reload()
+                            }
+                            .padding(vertical = 2.dp),
+                    )
+                }
+            }
             if (saved) {
                 Box(
                     Modifier

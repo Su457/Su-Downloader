@@ -323,8 +323,9 @@ fun TaskCard(task: DownloadTask) {
                 ) {
                     SuApp.queueManager.retry(task.taskId)
                 }
-                if (showOpen) TaskActionButton("打开", Icons.Outlined.FolderOpen, modifier = Modifier.weight(1f)) {
-                    com.su.downloader.ui.components.openFileSafe(context, task.resultPath)
+                if (showOpen) TaskActionButton("位置", Icons.Outlined.FolderOpen, modifier = Modifier.weight(1f)) {
+                    // 对齐 Win 版"打开位置":跳转文件管理器定位到文件所在文件夹
+                    com.su.downloader.ui.components.openFolderSafe(context, task.resultPath)
                 }
                 if (showDelete) TaskActionButton(
                     "删除",

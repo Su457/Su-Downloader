@@ -93,6 +93,46 @@ fun glassTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
     unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
 )
 
+/**
+ * 在文件管理器中定位到文件所在文件夹(对齐 Win 版"打开位置"):
+ * 1) 系统文件应用(externalstorage DocumentsProvider)定位到目录;
+ * 2) 失败则打开系统"下载"列表;
+ * 3) 再失败退回直接打开文件。
+ */
+fun openFolderSafe(context: android.content.Context, filePath: String) {
+    val file = java.io.File(filePath)
+    val dir = file.parentFile
+    if (dir == null || !dir.exists()) {
+        openFileSafe(context, filePath)
+        return
+    }
+    val sdcard = android.os.Environment.getExternalStorageDirectory().absolutePath
+    val path = dir.absolutePath
+    if (path.startsWith(sdcard)) {
+        val docId = "primary:" + path.removePrefix(sdcard).removePrefix("/")
+        runCatching {
+            val uri = android.provider.DocumentsContract.buildDocumentUri(
+                "com.android.externalstorage.documents", docId,
+            )
+            context.startActivity(
+                android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
+                    setDataAndType(uri, "vnd.android.document/directory")
+                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                },
+            )
+            return
+        }
+    }
+    runCatching {
+        context.startActivity(
+            android.content.Intent(android.app.DownloadManager.ACTION_VIEW_DOWNLOADS)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+        return
+    }
+    openFileSafe(context, filePath)
+}
+
 /** 常见媒体扩展名 → MIME,用于"打开文件" */
 fun mimeOf(path: String): String = when (path.substringAfterLast('.', "").lowercase()) {
     "mp4", "m4a", "m4v" -> "video/mp4"
