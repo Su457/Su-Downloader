@@ -1,0 +1,849 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Su Downloader · Android UI 概念设计</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html { background: #0a0e1c; }
+  body {
+    font-family: "Segoe UI", "Microsoft YaHei UI", "PingFang SC", sans-serif;
+    color: #eaf0ff;
+    background:
+      radial-gradient(1100px 600px at 12% -5%, rgba(80, 100, 220, .16), transparent 60%),
+      radial-gradient(1000px 700px at 95% 105%, rgba(150, 80, 220, .13), transparent 60%),
+      #0a0e1c;
+    min-height: 100vh;
+    padding: 52px 56px 72px;
+  }
+
+  /* ============ 设计板页头 ============ */
+  .board-head { margin-bottom: 44px; }
+  .board-head h1 { font-size: 30px; font-weight: 750; letter-spacing: .5px; }
+  .board-head h1 .grad {
+    background: linear-gradient(90deg, #8d9bff, #c08bff);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .board-head p { margin-top: 10px; font-size: 13.5px; color: #8d99b8; line-height: 1.7; }
+
+  /* ============ 手机外框 ============ */
+  .phones { display: flex; flex-wrap: wrap; gap: 46px 34px; align-items: flex-start; }
+  .phone-wrap { display: flex; flex-direction: column; }
+  .phone-label {
+    font-size: 13px; font-weight: 700; letter-spacing: 2px; color: #93a2c9;
+    margin: 0 0 14px 6px;
+  }
+  .phone-label b { color: #c6d0f2; }
+  .phone-caption { margin: 14px 6px 0; font-size: 12px; color: #77839f; line-height: 1.65; max-width: 400px; }
+  .phone {
+    width: 416px; padding: 11px; border-radius: 50px;
+    background: linear-gradient(160deg, #39415f, #14182b 55%);
+    box-shadow: 0 30px 70px rgba(0,0,0,.55), inset 0 0 0 1px rgba(255,255,255,.06);
+  }
+  .screen {
+    position: relative; width: 394px; height: 856px; border-radius: 40px; overflow: hidden;
+    background: linear-gradient(135deg, #10152a 0%, #172849 42%, #241a3f 100%);
+  }
+  .camera {
+    position: absolute; top: 14px; left: 50%; transform: translateX(-50%);
+    width: 13px; height: 13px; border-radius: 50%;
+    background: #05070f; box-shadow: inset 0 0 3px rgba(120,160,255,.35);
+    z-index: 60;
+  }
+
+  /* ============ 状态栏 / 手势条 ============ */
+  .statusbar {
+    height: 46px; display: flex; align-items: flex-end; justify-content: space-between;
+    padding: 0 26px 5px; font-size: 14.5px; font-weight: 600; color: #dbe4fb; z-index: 50;
+  }
+  .sb-icons { display: flex; align-items: center; gap: 6px; }
+  .gesture { position: absolute; bottom: 0; left: 0; right: 0; height: 22px; display: flex; align-items: center; justify-content: center; z-index: 55; }
+  .gesture::after { content: ""; width: 118px; height: 4.5px; border-radius: 3px; background: rgba(255,255,255,.38); }
+
+  /* ============ 图标 ============ */
+  .ic { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .ic.sm { width: 17px; height: 17px; }
+  .ic.xs { width: 14px; height: 14px; stroke-width: 2; }
+
+  /* ============ 顶部应用栏 ============ */
+  .appbar { display: flex; align-items: center; gap: 13px; padding: 16px 22px 14px; }
+  .brand-mark {
+    width: 44px; height: 44px; border-radius: 15px; flex: none;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 21px; font-weight: 800; color: #fff;
+    background: linear-gradient(135deg, #6d7cff, #a35cff);
+    box-shadow: 0 6px 18px rgba(120, 92, 235, .38);
+  }
+  .brand-name { font-size: 18.5px; font-weight: 750; color: #fff; }
+  .brand-sub { font-size: 11.5px; color: #93a0c2; margin-top: 3px; }
+  .icon-btn {
+    margin-left: auto; width: 40px; height: 40px; border-radius: 13px; border: 1px solid rgba(255,255,255,.13);
+    background: rgba(255,255,255,.06); color: #c7d1ec; display: flex; align-items: center; justify-content: center;
+  }
+  .titlebar { display: flex; align-items: center; padding: 14px 22px 12px; }
+  .titlebar h2 { font-size: 24px; font-weight: 750; color: #fff; }
+  .titlebar .link-btn {
+    margin-left: auto; padding: 8px 14px; border-radius: 11px; border: 1px solid rgba(255,255,255,.14);
+    background: rgba(255,255,255,.06); color: #ccd6f0; font-size: 12.5px; font-weight: 600;
+  }
+
+  /* ============ 内容区 ============ */
+  .content { padding: 4px 18px 0; display: flex; flex-direction: column; gap: 12px; }
+  .sec-label { font-size: 12.5px; font-weight: 700; letter-spacing: 1.5px; color: #8390b0; padding: 6px 6px 0; }
+  .glass {
+    background: rgba(255,255,255,.058); border: 1px solid rgba(255,255,255,.11);
+    border-radius: 18px;
+  }
+
+  /* ============ 任务卡片 ============ */
+  .task { padding: 14px 15px; display: flex; flex-direction: column; gap: 11px; }
+  .task-top { display: flex; gap: 12px; align-items: flex-start; }
+  .thumb {
+    position: relative; width: 106px; height: 62px; border-radius: 11px; flex: none; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.85);
+  }
+  .thumb .dur {
+    position: absolute; right: 5px; bottom: 5px; font-size: 10px; font-weight: 600;
+    padding: 1.5px 6px; border-radius: 6px; background: rgba(3,6,16,.72); color: #e7ecff;
+  }
+  .cov-a { background: linear-gradient(135deg, #2a4474 0%, #5b3a8f 100%); }
+  .cov-b { background: linear-gradient(135deg, #17494f 0%, #2f7a70 100%); }
+  .cov-c { background: linear-gradient(135deg, #5a2a55 0%, #93436a 100%); }
+  .cov-d { background: linear-gradient(135deg, #383f77 0%, #6a4fae 100%); }
+  .task-info { flex: 1; min-width: 0; }
+  .task-title {
+    font-size: 14px; font-weight: 700; color: #f2f5ff; line-height: 1.45;
+    display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden;
+  }
+  .task-meta-row { display: flex; align-items: center; gap: 8px; margin-top: 7px; }
+  .task-meta { font-size: 11px; color: #8d99b8; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .st {
+    flex: none; font-size: 10.5px; font-weight: 700; padding: 3px 9px; border-radius: 7px;
+    letter-spacing: .5px;
+  }
+  .st-dl      { color: #aebcff; background: rgba(110, 126, 235, .18); border: 1px solid rgba(122,138,255,.35); }
+  .st-queued  { color: #9aa6c4; background: rgba(255,255,255,.06);  border: 1px solid rgba(255,255,255,.13); }
+  .st-paused  { color: #ffd27e; background: rgba(255,196,87,.13);  border: 1px solid rgba(255,196,87,.3); }
+  .st-proc    { color: #b7a1ff; background: rgba(160,120,255,.14); border: 1px solid rgba(170,130,255,.32); }
+  .st-done    { color: #7ee2ad; background: rgba(94,205,150,.12);  border: 1px solid rgba(94,205,150,.3); }
+  .st-fail    { color: #ff919c; background: rgba(255,110,125,.12); border: 1px solid rgba(255,110,125,.3); }
+  .st-cancel  { color: #9aa6c4; background: rgba(255,255,255,.05); border: 1px solid rgba(255,255,255,.12); }
+
+  .bar { height: 7px; border-radius: 4px; background: rgba(255,255,255,.09); overflow: hidden; }
+  .bar > i {
+    display: block; height: 100%; border-radius: 4px;
+    background: linear-gradient(90deg, #6778ee, #a35de1);
+  }
+  .bar.busy > i { width: 38% !important; animation: busy 1.6s ease-in-out infinite alternate; }
+  @keyframes busy { from { margin-left: 0; } to { margin-left: 62%; } }
+
+  .task-detail { font-size: 11.5px; color: #8d99b8; display: flex; gap: 10px; white-space: nowrap; overflow: hidden; }
+  .task-detail .sp { color: #5d687f; }
+  .task-detail.err { color: #ff919c; }
+  .task-actions { display: flex; gap: 9px; }
+  .tbtn {
+    flex: 1; height: 36px; border-radius: 10px; font-size: 12.5px; font-weight: 600;
+    border: 1px solid rgba(255,255,255,.15); background: rgba(255,255,255,.06); color: #d5ddf3;
+    display: flex; align-items: center; justify-content: center; gap: 6px;
+  }
+  .tbtn.primary { color: #fff; border-color: rgba(129,142,255,.55); background: rgba(104,119,255,.28); }
+  .tbtn.danger  { color: #ff9ea8; border-color: rgba(255,110,125,.28); background: rgba(255,110,125,.07); }
+
+  /* ============ FAB 与底部导航 ============ */
+  .fab {
+    position: absolute; right: 20px; bottom: 108px; width: 60px; height: 60px; border-radius: 20px;
+    background: linear-gradient(135deg, #6878f3, #9b5de5);
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    box-shadow: 0 10px 28px rgba(118, 92, 230, .5);
+    z-index: 40;
+  }
+  .fab .ic { width: 26px; height: 26px; stroke-width: 2.2; }
+  .bottomnav {
+    position: absolute; left: 0; right: 0; bottom: 22px; height: 74px; z-index: 45;
+    display: flex; padding: 0 26px; gap: 8px;
+    background: rgba(10, 15, 31, .88); border-top: 1px solid rgba(255,255,255,.09);
+    backdrop-filter: blur(14px);
+  }
+  .nav-item {
+    flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    color: #6d7893; font-size: 10.5px; font-weight: 650;
+  }
+  .nav-item .ic { width: 23px; height: 23px; }
+  .nav-item.active { color: #aebcff; }
+  .nav-item.active .nav-pill {
+    position: absolute; margin-top: -30px; width: 52px; height: 30px; border-radius: 15px;
+    background: rgba(104,119,255,.25); border: 1px solid rgba(129,142,255,.4);
+  }
+
+  /* ============ 输入 / 筛选 ============ */
+  .field {
+    display: flex; align-items: center; gap: 10px; height: 46px; padding: 0 14px;
+    border-radius: 13px; background: rgba(4,9,24,.5); border: 1px solid rgba(255,255,255,.14);
+    color: #cfd8f2; font-size: 13px;
+  }
+  .field.focus { border-color: rgba(125,140,255,.7); }
+  .field .ph { color: #6d7893; }
+  .field .val { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  .field .tail { color: #8fa0ff; font-size: 12px; font-weight: 700; flex: none; }
+  .chiprow { display: flex; gap: 8px; overflow: hidden; }
+  .opt {
+    flex: none; padding: 8px 15px; border-radius: 11px; font-size: 12.5px; font-weight: 600;
+    border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.05); color: #b9c3de;
+  }
+  .opt.sel { color: #fff; border-color: rgba(129,142,255,.65); background: rgba(104,119,255,.3); }
+
+  /* ============ 历史行 ============ */
+  .hrow { display: flex; align-items: center; gap: 12px; padding: 12px 13px; }
+  .hthumb { width: 54px; height: 54px; border-radius: 11px; flex: none; }
+  .h-info { flex: 1; min-width: 0; }
+  .h-title { font-size: 13px; font-weight: 650; color: #eef2ff; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-meta { font-size: 11px; color: #8d99b8; margin-top: 5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .h-end { display: flex; flex-direction: column; align-items: flex-end; gap: 6px; flex: none; }
+  .h-act {
+    width: 32px; height: 32px; border-radius: 10px; display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255,255,255,.13); background: rgba(255,255,255,.05); color: #c3cdea;
+  }
+
+  /* ============ 设置 ============ */
+  .set-group { display: flex; flex-direction: column; overflow: hidden; }
+  .set-row { display: flex; align-items: center; gap: 13px; padding: 13.5px 15px; border-bottom: 1px solid rgba(255,255,255,.07); }
+  .set-group .set-row:last-child { border-bottom: 0; }
+  .set-ico {
+    width: 34px; height: 34px; border-radius: 10px; flex: none; display: flex; align-items: center; justify-content: center;
+    background: rgba(104,119,255,.16); color: #a9b5f5;
+  }
+  .set-name { font-size: 13.5px; font-weight: 600; color: #e6ebfa; }
+  .set-sub  { font-size: 11px; color: #8d99b8; margin-top: 3px; }
+  .set-val { margin-left: auto; font-size: 12px; color: #93a0c2; display: flex; align-items: center; gap: 6px; }
+  .set-val .chev { color: #66718c; }
+  .mini-btn {
+    padding: 6px 12px; border-radius: 9px; font-size: 11.5px; font-weight: 650;
+    border: 1px solid rgba(129,142,255,.5); background: rgba(104,119,255,.24); color: #dfe5ff;
+  }
+  .sw { margin-left: auto; width: 44px; height: 26px; border-radius: 13px; background: rgba(255,255,255,.13); position: relative; flex: none; }
+  .sw.on { background: linear-gradient(90deg, #6878f3, #9b5de5); }
+  .sw::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+    background: #eef1ff; transition: .2s;
+  }
+  .sw.on::after { left: 21px; }
+
+  /* ============ 底部弹窗(新建任务) ============ */
+  .scrim { position: absolute; inset: 0; background: rgba(5, 8, 18, .62); z-index: 65; }
+  .sheet {
+    position: absolute; left: 0; right: 0; bottom: 0; z-index: 70;
+    background: rgba(19, 26, 48, .97); border-top: 1px solid rgba(255,255,255,.14);
+    border-radius: 28px 28px 0 0; padding: 10px 20px 26px;
+    display: flex; flex-direction: column; gap: 13px;
+    box-shadow: 0 -18px 50px rgba(0,0,0,.5);
+  }
+  .grabber { width: 42px; height: 4.5px; border-radius: 3px; background: rgba(255,255,255,.22); margin: 4px auto 2px; }
+  .sheet-head { display: flex; align-items: center; }
+  .sheet-head h3 { font-size: 17.5px; font-weight: 750; color: #fff; }
+  .sheet-head .icon-btn { width: 34px; height: 34px; border-radius: 11px; }
+  .sheet-label { font-size: 11.5px; font-weight: 700; letter-spacing: 1.2px; color: #8390b0; margin-top: 2px; }
+  .video-card { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+  .video-cover {
+    position: relative; height: 138px; border-radius: 12px; overflow: hidden;
+    display: flex; align-items: center; justify-content: center; color: rgba(255,255,255,.9);
+  }
+  .video-cover .dur {
+    position: absolute; right: 8px; bottom: 8px; font-size: 11px; font-weight: 600;
+    padding: 2px 8px; border-radius: 7px; background: rgba(3,6,16,.75); color: #e7ecff;
+  }
+  .video-cover .q {
+    position: absolute; left: 8px; top: 8px; font-size: 10.5px; font-weight: 750;
+    padding: 3px 8px; border-radius: 7px; letter-spacing: 1px;
+    background: rgba(3,6,16,.72); color: #b7c4ff; border: 1px solid rgba(140,155,255,.4);
+  }
+  .v-title { font-size: 14.5px; font-weight: 700; color: #f2f5ff; line-height: 1.45; }
+  .v-meta { font-size: 11.5px; color: #8d99b8; margin-top: 5px; }
+  .save-row {
+    display: flex; align-items: center; gap: 10px; padding: 12px 14px; font-size: 12.5px; color: #c3cdea;
+  }
+  .save-row .path { color: #93a0c2; margin-left: auto; display: flex; align-items: center; gap: 5px; }
+  .cta {
+    height: 52px; border-radius: 15px; display: flex; align-items: center; justify-content: center; gap: 9px;
+    background: linear-gradient(90deg, #6878f3, #9b5de5); color: #fff; font-size: 15.5px; font-weight: 750;
+    box-shadow: 0 10px 26px rgba(118, 92, 230, .4);
+  }
+
+  /* ============ 通知栏(页面 05) ============ */
+  .shade {
+    position: absolute; left: 0; right: 0; top: 0; z-index: 70;
+    height: 690px; border-radius: 0 0 34px 34px; overflow: hidden;
+    background: rgba(9, 12, 24, .96); border-bottom: 1px solid rgba(255,255,255,.12);
+    backdrop-filter: blur(16px);
+    display: flex; flex-direction: column; padding: 0 16px;
+  }
+  .shade-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 10px 4px; }
+  .shade-date { font-size: 12px; color: #a4afd0; font-weight: 600; }
+  .shade-time { font-size: 15px; color: #e6ecfb; font-weight: 700; }
+  .qs-row { display: flex; gap: 12px; padding: 10px 8px 14px; }
+  .qs-tile {
+    width: 54px; height: 54px; border-radius: 50%; display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.06); color: #b9c3de;
+  }
+  .qs-tile.on { background: linear-gradient(135deg, #6878f3, #9b5de5); color: #fff; border: 0; }
+  .notif { padding: 13px 14px; display: flex; flex-direction: column; gap: 9px; background: rgba(255,255,255,.07); border: 1px solid rgba(255,255,255,.1); }
+  .n-top { display: flex; align-items: center; gap: 10px; }
+  .n-ico {
+    width: 30px; height: 30px; border-radius: 10px; flex: none; font-size: 14px; font-weight: 800; color: #fff;
+    display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, #6d7cff, #a35cff);
+  }
+  .n-hd { flex: 1; min-width: 0; }
+  .n-t { font-size: 12.5px; font-weight: 700; color: #edf1ff; }
+  .n-s { font-size: 10.5px; color: #8d99b8; margin-top: 2px; }
+  .n-time { font-size: 10.5px; color: #76839f; flex: none; }
+  .n-body { font-size: 12.5px; color: #d9e0f5; line-height: 1.5; }
+  .n-meta { font-size: 11px; color: #8d99b8; display: flex; gap: 9px; }
+  .n-actions { display: flex; gap: 9px; margin-top: 2px; }
+  .n-actions .tbtn { height: 33px; font-size: 12px; }
+  .shade-foot { margin-top: auto; display: flex; justify-content: space-between; padding: 12px 14px 20px; }
+  .shade-foot .qs-tile { width: 44px; height: 44px; }
+
+  /* ============ 设计说明 ============ */
+  .notes { margin-top: 56px; display: flex; gap: 30px; flex-wrap: wrap; }
+  .note-card {
+    flex: 1; min-width: 460px; padding: 26px 30px; border-radius: 20px;
+    background: rgba(255,255,255,.045); border: 1px solid rgba(255,255,255,.1);
+  }
+  .note-card h3 { font-size: 16px; font-weight: 750; color: #f0f3ff; margin-bottom: 18px; }
+  .tokens { display: flex; flex-wrap: wrap; gap: 14px 26px; }
+  .tok { display: flex; align-items: center; gap: 10px; font-size: 12.5px; color: #a7b2cf; }
+  .tok .sw-color { width: 34px; height: 22px; border-radius: 7px; border: 1px solid rgba(255,255,255,.18); }
+  .status-dots { display: flex; gap: 14px; margin-top: 16px; flex-wrap: wrap; }
+  .sdot { display: flex; align-items: center; gap: 7px; font-size: 12px; color: #a7b2cf; }
+  .sdot i { width: 10px; height: 10px; border-radius: 50%; display: block; }
+  .note-list { list-style: none; display: flex; flex-direction: column; gap: 13px; }
+  .note-list li { display: flex; gap: 11px; font-size: 13px; color: #b7c1dd; line-height: 1.65; }
+  .note-list li b { color: #e8ecfa; font-weight: 700; }
+  .note-list .num {
+    flex: none; width: 22px; height: 22px; border-radius: 7px; margin-top: 1px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 11px; font-weight: 800; color: #cdd6ff;
+    background: rgba(104,119,255,.2); border: 1px solid rgba(129,142,255,.35);
+  }
+</style>
+</head>
+<body>
+
+<!-- 图标库 -->
+<svg xmlns="http://www.w3.org/2000/svg" style="display:none">
+  <symbol id="i-dl" viewBox="0 0 24 24"><path d="M12 4v9.5M8 10.5l4 4 4-4M5 19h14"/></symbol>
+  <symbol id="i-hist" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.5V12l3.2 2"/></symbol>
+  <symbol id="i-set" viewBox="0 0 24 24"><path d="M4 7.5h4.4M11.6 7.5H20M4 12h8.4M15.6 12H20M4 16.5h3.4M10.6 16.5H20"/><circle cx="9.9" cy="7.5" r="2.1"/><circle cx="13.9" cy="12" r="2.1"/><circle cx="8.9" cy="16.5" r="2.1"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M15.8 15.8L20 20"/></symbol>
+  <symbol id="i-pause" viewBox="0 0 24 24"><rect x="7.6" y="5.5" width="3" height="13" rx="1.3" fill="currentColor" stroke="none"/><rect x="13.4" y="5.5" width="3" height="13" rx="1.3" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M9 6.5v11l9.5-5.5z" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/></symbol>
+  <symbol id="i-retry" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></symbol>
+  <symbol id="i-open" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-8.5 8.5"/><path d="M19 13.5V19a1.5 1.5 0 0 1-1.5 1.5h-12A1.5 1.5 0 0 1 4 19V7a1.5 1.5 0 0 1 1.5-1.5H11"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4.5 6.5h15M9.5 6V4.5a1.5 1.5 0 0 1 1.5-1.5h2a1.5 1.5 0 0 1 1.5 1.5V6M7 6.5l.8 12a1.5 1.5 0 0 0 1.5 1.4h5.4a1.5 1.5 0 0 0 1.5-1.4l.8-12"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><path d="M9 5.5l6.5 6.5L9 18.5"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M4 12h16M12 4c2.6 2.6 2.6 13.4 0 16-2.6-2.6-2.6-13.4 0-16z"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><path d="M5 7l5 5-5 5M12 17h7"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 9.5a6 6 0 0 1 12 0c0 5 2 6 2 6H4s2-1 2-6M10.3 19.8a2 2 0 0 0 3.4 0"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.5l8.5 4.7L12 12.9 3.5 8.2z"/><path d="M3.5 12.6l8.5 4.7 8.5-4.7"/></symbol>
+  <symbol id="i-speed" viewBox="0 0 24 24"><path d="M5.6 16.8a8 8 0 1 1 12.8 0M12 14.2l3.2-4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11.5" height="11.5" rx="2"/><path d="M5 14.5V6a2 2 0 0 1 2-2h8.5"/></symbol>
+  <symbol id="i-threads" viewBox="0 0 24 24"><path d="M8 4.5v15M8 4.5L5 7.5M8 4.5l3 3M16 19.5v-15M16 19.5l-3-3M16 19.5l3-3"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3.5" y="5" width="17" height="14" rx="2.5"/><path d="M8 5v14M16 5v14M3.5 12h17"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M9 6h11M9 12h11M9 18h11"/><circle cx="5" cy="6" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1" fill="currentColor" stroke="none"/><circle cx="5" cy="18" r="1" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-clip" viewBox="0 0 24 24"><rect x="8" y="3" width="8" height="4" rx="1.2"/><path d="M16 5h2a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2h2"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4.5 4.5 0 0 0 6.4.4l3-3a4.5 4.5 0 0 0-6.4-6.4l-1.7 1.7M14 10a4.5 4.5 0 0 0-6.4-.4l-3 3a4.5 4.5 0 0 0 6.4 6.4l1.7-1.7"/></symbol>
+  <symbol id="i-zap" viewBox="0 0 24 24"><path d="M13 2.5L4.5 13H10l-1.5 8.5L17 11h-5.5z"/></symbol>
+  <symbol id="i-signal" viewBox="0 0 24 24"><path d="M4.5 17v2.5M9.5 13.5v6M14.5 10v9.5M19.5 6.5v13"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.5 10.5a12.5 12.5 0 0 1 17 0M6.8 14a8 8 0 0 1 10.4 0"/><circle cx="12" cy="18" r="1.2" fill="currentColor" stroke="none"/></symbol>
+  <symbol id="i-batt" viewBox="0 0 24 24"><rect x="2.5" y="8" width="17" height="8" rx="2.5"/><path d="M22 11v2"/><rect x="4.5" y="10" width="9.5" height="4" rx="1" fill="currentColor" stroke="none"/></symbol>
+</svg>
+
+<div class="board-head">
+  <h1>Su Downloader · <span class="grad">Android 端 UI 概念设计</span></h1>
+  <p>延续桌面版 Liquid Glass 视觉语言(深蓝紫渐变背景 / 玻璃卡片 / 蓝紫主渐变),按 Android Material 3 习惯重组信息架构:侧边栏 → 底部导航,新建任务 → 底部弹窗。<br>屏幕尺寸 412 × 892 dp(Pixel 级比例),静态示意稿,非最终实现。</p>
+</div>
+
+<div class="phones">
+
+  <!-- ══════════ 01 下载队列 ══════════ -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>01</b> · 下载队列(首页)</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="camera"></div>
+        <div class="statusbar">
+          <span>12:30</span>
+          <span class="sb-icons"><svg class="ic xs"><use href="#i-signal"/></svg><svg class="ic xs"><use href="#i-wifi"/></svg><svg class="ic xs"><use href="#i-batt"/></svg></span>
+        </div>
+
+        <div class="appbar">
+          <div class="brand-mark">S</div>
+          <div>
+            <div class="brand-name">Su Downloader</div>
+            <div class="brand-sub">1 个任务下载中 · 3.2 MB/s</div>
+          </div>
+          <div class="icon-btn"><svg class="ic sm"><use href="#i-pause"/></svg></div>
+        </div>
+
+        <div class="content">
+          <div class="sec-label">进行中 · 3</div>
+
+          <div class="glass task">
+            <div class="task-top">
+              <div class="thumb cov-a"><svg class="ic sm"><use href="#i-play"/></svg><span class="dur">18:42</span></div>
+              <div class="task-info">
+                <div class="task-title">【4K】城市夜景延时摄影 · 东京漫游 Ep.12</div>
+                <div class="task-meta-row"><span class="st st-dl">下载中</span><span class="task-meta">城市影像志 · MP4 · 2160p</span></div>
+              </div>
+            </div>
+            <div class="bar"><i style="width:45%"></i></div>
+            <div class="task-detail"><span>45.3%</span><span class="sp">·</span><span>128MB / 283MB</span><span class="sp">·</span><span>3.2MB/s</span><span class="sp">·</span><span>剩余 01:21</span></div>
+            <div class="task-actions"><button class="tbtn"><svg class="ic xs"><use href="#i-pause"/></svg>暂停</button><button class="tbtn"><svg class="ic xs"><use href="#i-x"/></svg>取消</button></div>
+          </div>
+
+          <div class="glass task">
+            <div class="task-top">
+              <div class="thumb cov-d"><svg class="ic sm"><use href="#i-play"/></svg></div>
+              <div class="task-info">
+                <div class="task-title">播客 #112:聊聊今年的手机影像与大模型</div>
+                <div class="task-meta-row"><span class="st st-proc">处理中</span><span class="task-meta">科技早知道 · M4A → MP3</span></div>
+              </div>
+            </div>
+            <div class="bar busy"><i></i></div>
+            <div class="task-detail"><span>下载完成,正在合并音视频或转换格式…</span></div>
+            <div class="task-actions"><button class="tbtn"><svg class="ic xs"><use href="#i-x"/></svg>取消</button></div>
+          </div>
+
+          <div class="glass task">
+            <div class="task-top">
+              <div class="thumb cov-b"><svg class="ic sm"><use href="#i-play"/></svg><span class="dur">08:15</span></div>
+              <div class="task-info">
+                <div class="task-title">每周新闻速递 #87 · 本周科技圈大事</div>
+                <div class="task-meta-row"><span class="st st-queued">等待中</span><span class="task-meta">科技早知道 · MP4 · 1080p</span></div>
+              </div>
+            </div>
+            <div class="bar"><i style="width:0%"></i></div>
+            <div class="task-detail"><span>等待空闲下载槽位</span></div>
+            <div class="task-actions"><button class="tbtn"><svg class="ic xs"><use href="#i-x"/></svg>取消</button></div>
+          </div>
+
+          <div class="sec-label">已完成 · 12</div>
+
+          <div class="glass task">
+            <div class="task-top">
+              <div class="thumb cov-c"><svg class="ic sm"><use href="#i-play"/></svg></div>
+              <div class="task-info">
+                <div class="task-title">Lo-Fi 节奏精选 Vol.3 · 深夜学习陪伴歌单</div>
+                <div class="task-meta-row"><span class="st st-done">已完成</span><span class="task-meta">MP3 · 320kbps · 148MB</span></div>
+              </div>
+            </div>
+            <div class="bar"><i style="width:100%"></i></div>
+            <div class="task-detail"><span>下载完成 · 文件大小 148MB</span></div>
+            <div class="task-actions"><button class="tbtn primary"><svg class="ic xs"><use href="#i-retry"/></svg>重新下载</button><button class="tbtn"><svg class="ic xs"><use href="#i-open"/></svg>打开</button><button class="tbtn danger"><svg class="ic xs"><use href="#i-trash"/></svg>删除</button></div>
+          </div>
+        </div>
+
+        <div class="fab"><svg class="ic"><use href="#i-plus"/></svg></div>
+
+        <div class="bottomnav">
+          <div class="nav-item active"><span class="nav-pill"></span><svg class="ic"><use href="#i-dl"/></svg>下载</div>
+          <div class="nav-item"><svg class="ic"><use href="#i-hist"/></svg>历史</div>
+          <div class="nav-item"><svg class="ic"><use href="#i-set"/></svg>设置</div>
+        </div>
+        <div class="gesture"></div>
+      </div>
+    </div>
+    <div class="phone-caption">队列首页:任务卡片与桌面版信息结构一致(状态、进度、速度、剩余时间、操作),缩略图取自解析封面;底部导航 + FAB 新建任务;顶部可一键全局暂停。</div>
+  </div>
+
+  <!-- ══════════ 02 新建任务 ══════════ -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>02</b> · 新建任务(底部弹窗)</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="camera"></div>
+        <div class="statusbar">
+          <span>12:31</span>
+          <span class="sb-icons"><svg class="ic xs"><use href="#i-signal"/></svg><svg class="ic xs"><use href="#i-wifi"/></svg><svg class="ic xs"><use href="#i-batt"/></svg></span>
+        </div>
+
+        <div class="appbar">
+          <div class="brand-mark">S</div>
+          <div><div class="brand-name">Su Downloader</div><div class="brand-sub">1 个任务下载中 · 3.2 MB/s</div></div>
+          <div class="icon-btn"><svg class="ic sm"><use href="#i-pause"/></svg></div>
+        </div>
+
+        <div class="scrim"></div>
+
+        <div class="sheet">
+          <div class="grabber"></div>
+          <div class="sheet-head">
+            <h3>新建下载任务</h3>
+            <div class="icon-btn"><svg class="ic sm"><use href="#i-x"/></svg></div>
+          </div>
+
+          <div class="field focus">
+            <svg class="ic sm" style="color:#8fa0ff"><use href="#i-link"/></svg>
+            <span class="val">https://www.youtube.com/watch?v=K7nF2b…</span>
+            <span class="tail">粘贴</span>
+          </div>
+
+          <div class="glass video-card">
+            <div class="video-cover cov-a">
+              <svg class="ic" style="width:34px;height:34px"><use href="#i-play"/></svg>
+              <span class="q">4K 可用</span>
+              <span class="dur">18:42</span>
+            </div>
+            <div>
+              <div class="v-title">【4K】城市夜景延时摄影 · 东京漫游 Ep.12</div>
+              <div class="v-meta">城市影像志 · 12.8 万次观看 · 预估 283MB · 含中文字幕</div>
+            </div>
+          </div>
+
+          <div>
+            <div class="sheet-label" style="margin-bottom:9px">下载内容</div>
+            <div class="chiprow">
+              <span class="opt">仅视频</span><span class="opt sel">视频 + 字幕</span><span class="opt">仅音频</span><span class="opt">MP3</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="sheet-label" style="margin-bottom:9px">画质</div>
+            <div class="chiprow">
+              <span class="opt">自动最佳</span><span class="opt">2160p</span><span class="opt">1440p</span><span class="opt sel">1080p</span><span class="opt">720p</span>
+            </div>
+          </div>
+
+          <div>
+            <div class="sheet-label" style="margin-bottom:9px">格式</div>
+            <div class="chiprow">
+              <span class="opt sel">MP4</span><span class="opt">MKV</span><span class="opt">WEBM</span><span class="opt">FLAC</span>
+            </div>
+          </div>
+
+          <div class="glass save-row">
+            <svg class="ic sm" style="color:#8fa0ff"><use href="#i-folder"/></svg>
+            保存到
+            <span class="path">Download / Su Downloader <svg class="ic xs" style="color:#66718c"><use href="#i-chev"/></svg></span>
+          </div>
+
+          <div class="cta"><svg class="ic sm"><use href="#i-dl"/></svg>开始下载</div>
+        </div>
+
+        <div class="gesture"></div>
+      </div>
+    </div>
+    <div class="phone-caption">粘贴链接 → 解析 → 展示封面/标题/时长/预估大小,再用胶囊选项选择「内容 / 画质 / 格式 / 保存位置」;保存位置走系统公共 Download 目录,自定义目录走 SAF 文件选择器。</div>
+  </div>
+
+  <!-- ══════════ 03 历史记录 ══════════ -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>03</b> · 历史记录</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="camera"></div>
+        <div class="statusbar">
+          <span>12:32</span>
+          <span class="sb-icons"><svg class="ic xs"><use href="#i-signal"/></svg><svg class="ic xs"><use href="#i-wifi"/></svg><svg class="ic xs"><use href="#i-batt"/></svg></span>
+        </div>
+
+        <div class="titlebar">
+          <h2>历史记录</h2>
+          <span class="link-btn">清空已结束</span>
+        </div>
+
+        <div class="content">
+          <div class="field">
+            <svg class="ic sm" style="color:#7d89a8"><use href="#i-search"/></svg>
+            <span class="ph">搜索标题、作者或链接…</span>
+          </div>
+
+          <div class="chiprow" style="padding-bottom:2px">
+            <span class="opt sel">全部 · 128</span><span class="opt">视频</span><span class="opt">音频</span><span class="opt">已完成</span><span class="opt">失败</span>
+          </div>
+
+          <div class="glass hrow">
+            <div class="hthumb thumb cov-a" style="width:54px;height:54px"><svg class="ic xs"><use href="#i-play"/></svg></div>
+            <div class="h-info">
+              <div class="h-title">【4K】冰岛环岛公路旅行 VLOG · 第 4 天</div>
+              <div class="h-meta">YouTube · 08-19 · MP4 · 1.2GB</div>
+            </div>
+            <div class="h-end"><span class="st st-done">已完成</span></div>
+          </div>
+
+          <div class="glass hrow">
+            <div class="hthumb thumb cov-c" style="width:54px;height:54px"><svg class="ic xs"><use href="#i-play"/></svg></div>
+            <div class="h-info">
+              <div class="h-title">Lo-Fi 节奏精选 Vol.3 · 深夜学习陪伴歌单</div>
+              <div class="h-meta">MP3 · 08-18 · 148MB</div>
+            </div>
+            <div class="h-end"><span class="st st-done">已完成</span></div>
+          </div>
+
+          <div class="glass hrow">
+            <div class="hthumb thumb cov-d" style="width:54px;height:54px"><svg class="ic xs"><use href="#i-play"/></svg></div>
+            <div class="h-info">
+              <div class="h-title">周报模板分享:我是如何用表格管理工作流的</div>
+              <div class="h-meta" style="color:#ff919c">Bilibili · 08-17 · 需要登录 Cookie</div>
+            </div>
+            <div class="h-end"><span class="st st-fail">失败</span><span class="h-act"><svg class="ic xs"><use href="#i-retry"/></svg></span></div>
+          </div>
+
+          <div class="glass hrow">
+            <div class="hthumb thumb cov-b" style="width:54px;height:54px"><svg class="ic xs"><use href="#i-play"/></svg></div>
+            <div class="h-info">
+              <div class="h-title">播客 #112:聊聊今年的手机影像与大模型</div>
+              <div class="h-meta">MP3 · 08-15 · 96MB</div>
+            </div>
+            <div class="h-end"><span class="st st-done">已完成</span></div>
+          </div>
+
+          <div class="glass hrow">
+            <div class="hthumb thumb cov-a" style="width:54px;height:54px"><svg class="ic xs"><use href="#i-play"/></svg></div>
+            <div class="h-info">
+              <div class="h-title">发布会完整回放(旧版,已取消)</div>
+              <div class="h-meta">MP4 · 08-14 · 已下载 36MB / 1.8GB</div>
+            </div>
+            <div class="h-end"><span class="st st-cancel">已取消</span></div>
+          </div>
+        </div>
+
+        <div class="bottomnav">
+          <div class="nav-item"><svg class="ic"><use href="#i-dl"/></svg>下载</div>
+          <div class="nav-item active"><span class="nav-pill"></span><svg class="ic"><use href="#i-hist"/></svg>历史</div>
+          <div class="nav-item"><svg class="ic"><use href="#i-set"/></svg>设置</div>
+        </div>
+        <div class="gesture"></div>
+      </div>
+    </div>
+    <div class="phone-caption">SQLite 历史库的移动端呈现:搜索 + 类型/状态筛选,失败任务显示原因(如需要 Cookie)并可直接重试;右上角保留桌面版「一键清空已结束任务」。</div>
+  </div>
+
+  <!-- ══════════ 04 设置 ══════════ -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>04</b> · 设置</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="camera"></div>
+        <div class="statusbar">
+          <span>12:33</span>
+          <span class="sb-icons"><svg class="ic xs"><use href="#i-signal"/></svg><svg class="ic xs"><use href="#i-wifi"/></svg><svg class="ic xs"><use href="#i-batt"/></svg></span>
+        </div>
+
+        <div class="titlebar"><h2>设置</h2></div>
+
+        <div class="content" style="gap:14px">
+          <div class="sec-label">下载</div>
+          <div class="glass set-group">
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-folder"/></svg></div>
+              <div><div class="set-name">默认保存目录</div><div class="set-sub">写入公共 Download,免存储权限</div></div>
+              <div class="set-val">Download/Su… <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-threads"/></svg></div>
+              <div><div class="set-name">并发任务数</div></div>
+              <div class="set-val">2 <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-speed"/></svg></div>
+              <div><div class="set-name">下载限速</div></div>
+              <div class="set-val">不限速 <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-layers"/></svg></div>
+              <div><div class="set-name">站点自动分类</div><div class="set-sub">按来源网站建子文件夹</div></div>
+              <div class="sw on"></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-copy"/></svg></div>
+              <div><div class="set-name">文件冲突策略</div></div>
+              <div class="set-val">自动重命名 <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+          </div>
+
+          <div class="sec-label">网络与认证</div>
+          <div class="glass set-group">
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-globe"/></svg></div>
+              <div><div class="set-name">代理</div></div>
+              <div class="set-val">不使用 <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-clip"/></svg></div>
+              <div><div class="set-name">Cookie 来源</div><div class="set-sub">浏览器导出或 cookies.txt 文件</div></div>
+              <div class="set-val">Chrome <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-term"/></svg></div>
+              <div><div class="set-name">yt-dlp 高级参数</div></div>
+              <div class="set-val">无 <svg class="ic xs chev"><use href="#i-chev"/></svg></div>
+            </div>
+          </div>
+
+          <div class="sec-label">引擎</div>
+          <div class="glass set-group">
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-dl"/></svg></div>
+              <div><div class="set-name">yt-dlp 版本</div><div class="set-sub">随 APK 内置,可在线升级</div></div>
+              <span class="mini-btn">检查更新</span>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-film"/></svg></div>
+              <div><div class="set-name">FFmpeg</div><div class="set-sub">内置,用于合并 / 转码 / 嵌字幕</div></div>
+              <div class="set-val">内置 v6.0</div>
+            </div>
+          </div>
+
+          <div class="sec-label">通知</div>
+          <div class="glass set-group">
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-bell"/></svg></div>
+              <div><div class="set-name">下载完成通知</div></div>
+              <div class="sw on"></div>
+            </div>
+            <div class="set-row">
+              <div class="set-ico"><svg class="ic sm"><use href="#i-list"/></svg></div>
+              <div><div class="set-name">后台进度常驻通知</div><div class="set-sub">前台服务,保证息屏继续下载</div></div>
+              <div class="sw on"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="bottomnav">
+          <div class="nav-item"><svg class="ic"><use href="#i-dl"/></svg>下载</div>
+          <div class="nav-item"><svg class="ic"><use href="#i-hist"/></svg>历史</div>
+          <div class="nav-item active"><span class="nav-pill"></span><svg class="ic"><use href="#i-set"/></svg>设置</div>
+        </div>
+        <div class="gesture"></div>
+      </div>
+    </div>
+    <div class="phone-caption">设置项与桌面版一一对应,并做了安卓化:目录走公共 Download / SAF,Cookie 走系统文件选择器,FFmpeg 与 yt-dlp 运行时内置进 APK,新增前台服务开关。</div>
+  </div>
+
+  <!-- ══════════ 05 通知与后台 ══════════ -->
+  <div class="phone-wrap">
+    <div class="phone-label"><b>05</b> · 通知与后台下载</div>
+    <div class="phone">
+      <div class="screen">
+        <div class="camera"></div>
+
+        <!-- 被遮住的首页(压暗) -->
+        <div style="filter:brightness(.55)">
+          <div class="statusbar">
+            <span>12:30</span>
+            <span class="sb-icons"><svg class="ic xs"><use href="#i-signal"/></svg><svg class="ic xs"><use href="#i-wifi"/></svg><svg class="ic xs"><use href="#i-batt"/></svg></span>
+          </div>
+          <div class="appbar">
+            <div class="brand-mark">S</div>
+            <div><div class="brand-name">Su Downloader</div><div class="brand-sub">1 个任务下载中 · 3.2 MB/s</div></div>
+          </div>
+          <div class="content">
+            <div class="glass task">
+              <div class="task-top">
+                <div class="thumb cov-a"><svg class="ic sm"><use href="#i-play"/></svg><span class="dur">18:42</span></div>
+                <div class="task-info">
+                  <div class="task-title">【4K】城市夜景延时摄影 · 东京漫游 Ep.12</div>
+                  <div class="task-meta-row"><span class="st st-dl">下载中</span><span class="task-meta">城市影像志 · MP4 · 2160p</span></div>
+                </div>
+              </div>
+              <div class="bar"><i style="width:45%"></i></div>
+              <div class="task-detail"><span>45.3% · 128MB / 283MB · 3.2MB/s</span></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 通知栏下拉面板 -->
+        <div class="shade">
+          <div class="shade-top">
+            <span class="shade-date">8月22日 星期六</span>
+            <span class="shade-time">12:30</span>
+          </div>
+          <div class="qs-row">
+            <div class="qs-tile on"><svg class="ic sm"><use href="#i-wifi"/></svg></div>
+            <div class="qs-tile"><svg class="ic sm"><use href="#i-signal"/></svg></div>
+            <div class="qs-tile"><svg class="ic sm"><use href="#i-zap"/></svg></div>
+            <div class="qs-tile"><svg class="ic sm"><use href="#i-set"/></svg></div>
+          </div>
+
+          <div style="display:flex;flex-direction:column;gap:10px">
+            <div class="notif">
+              <div class="n-top">
+                <div class="n-ico">S</div>
+                <div class="n-hd">
+                  <div class="n-t">Su Downloader</div>
+                  <div class="n-s">正在下载 · 前台服务</div>
+                </div>
+                <span class="n-time">现在</span>
+              </div>
+              <div class="n-body">【4K】城市夜景延时摄影 · 东京漫游 Ep.12</div>
+              <div class="bar"><i style="width:45%"></i></div>
+              <div class="n-meta"><span>45.3%</span><span>3.2MB/s</span><span>剩余 01:21</span></div>
+              <div class="n-actions"><button class="tbtn"><svg class="ic xs"><use href="#i-pause"/></svg>暂停</button><button class="tbtn"><svg class="ic xs"><use href="#i-x"/></svg>取消</button></div>
+            </div>
+
+            <div class="notif">
+              <div class="n-top">
+                <div class="n-ico" style="background:linear-gradient(135deg,#2fae72,#57d69a)">✓</div>
+                <div class="n-hd">
+                  <div class="n-t">下载完成</div>
+                  <div class="n-s">已保存到 Download / Su Downloader</div>
+                </div>
+                <span class="n-time">12:18</span>
+              </div>
+              <div class="n-body">Lo-Fi 节奏精选 Vol.3 · 深夜学习陪伴歌单(MP3 · 148MB)</div>
+              <div class="n-actions"><button class="tbtn"><svg class="ic xs"><use href="#i-open"/></svg>打开</button><button class="tbtn"><svg class="ic xs"><use href="#i-trash"/></svg>删除</button></div>
+            </div>
+          </div>
+
+          <div class="shade-foot">
+            <div class="qs-tile"><svg class="ic sm"><use href="#i-set"/></svg></div>
+            <div class="qs-tile"><svg class="ic sm"><use href="#i-zap"/></svg></div>
+          </div>
+        </div>
+
+        <div class="gesture"></div>
+      </div>
+    </div>
+    <div class="phone-caption">桌面版「系统托盘 + 退出保存队列」在安卓上的等价物:前台服务常驻通知承载实时进度与暂停/取消操作,息屏不中断;完成通知可直接打开文件。</div>
+  </div>
+
+</div>
+
+<!-- ══════════ 设计说明 ══════════ -->
+<div class="notes">
+  <div class="note-card">
+    <h3>设计语言 · Liquid Glass(与桌面版同源)</h3>
+    <div class="tokens">
+      <span class="tok"><span class="sw-color" style="background:linear-gradient(135deg,#10152a,#241a3f)"></span>背景渐变</span>
+      <span class="tok"><span class="sw-color" style="background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.15)"></span>玻璃卡片</span>
+      <span class="tok"><span class="sw-color" style="background:linear-gradient(90deg,#6878f3,#9b5de5)"></span>主渐变(按钮 / FAB / 进度)</span>
+      <span class="tok"><span class="sw-color" style="background:linear-gradient(135deg,#6d7cff,#a35cff)"></span>品牌标 S</span>
+    </div>
+    <div class="status-dots">
+      <span class="sdot"><i style="background:#aebcff"></i>下载中</span>
+      <span class="sdot"><i style="background:#b7a1ff"></i>处理中</span>
+      <span class="sdot"><i style="background:#9eabc9"></i>等待/已取消</span>
+      <span class="sdot"><i style="background:#ffd27e"></i>已暂停</span>
+      <span class="sdot"><i style="background:#7ee2ad"></i>已完成</span>
+      <span class="sdot"><i style="background:#ff919c"></i>失败</span>
+    </div>
+  </div>
+
+  <div class="note-card">
+    <h3>安卓端关键设计决策</h3>
+    <ul class="note-list">
+      <li><span class="num">1</span><span><b>信息架构映射:</b>桌面版侧边栏(下载/历史/设置)→ 底部三 Tab 导航;新建链接输入框 → FAB + 底部弹窗,符合单手操作习惯。</span></li>
+      <li><span class="num">2</span><span><b>后台能力:</b>以前台服务 + 常驻通知保证息屏连续下载(对应桌面版托盘常驻),通知栏直接暂停/取消;未完成任务重启后恢复队列。</span></li>
+      <li><span class="num">3</span><span><b>存储:</b>默认写入公共 Download 目录(MediaStore,免全局存储权限);自定义目录通过 SAF 选择;「打开位置」跳转系统文件管理器。</span></li>
+      <li><span class="num">4</span><span><b>引擎内置:</b>yt-dlp 运行时与 FFmpeg(如 ffmpeg-kit / youtubedl-android 方案)打包进 APK,用户零配置;Cookie 通过系统文件选择器导入。</span></li>
+      <li><span class="num">5</span><span><b>深色优先:</b>整体沿用桌面版深色玻璃风,同时预留浅色主题的 token 化配色方案。</span></li>
+    </ul>
+  </div>
+</div>
+
+</body>
+</html>
