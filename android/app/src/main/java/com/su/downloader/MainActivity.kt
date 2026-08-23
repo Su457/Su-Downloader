@@ -124,7 +124,11 @@ fun AppRoot() {
                     composable("history") { RouteScreen("history", route) { HistoryScreen() } }
                     composable("settings") {
                         RouteScreen("settings", route) {
-                            SettingsScreen(onOpenLogin = { navController.navigate("login") })
+                            SettingsScreen(
+                                onOpenLogin = {
+                                    navController.navigate("login") { launchSingleTop = true }
+                                },
+                            )
                         }
                     }
                     composable("login") {

@@ -53,6 +53,27 @@ class CookieStoreTest {
     }
 
     @Test
+    fun `youtube accepts secure papisid alternative but still requires login info`() {
+        val file = Files.createTempFile("su-youtube-cookie", ".txt").toFile()
+        try {
+            file.writeText(
+                "# Netscape HTTP Cookie File\n" +
+                    ".youtube.com\tTRUE\t/\tTRUE\t9999999999\tLOGIN_INFO\tlogin\n" +
+                    ".youtube.com\tTRUE\t/\tTRUE\t9999999999\t__Secure-3PAPISID\tsecure-sid\n",
+            )
+            assertTrue(CookieStore.hasUsableYouTubeAuth(file))
+
+            file.writeText(
+                "# Netscape HTTP Cookie File\n" +
+                    ".youtube.com\tTRUE\t/\tTRUE\t9999999999\tSAPISID\tsid-only\n",
+            )
+            assertFalse(CookieStore.hasUsableYouTubeAuth(file))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
     fun `yt dlp receives a private cookie snapshot`() {
         val root = Files.createTempDirectory("su-cookie-snapshot").toFile()
         val source = root.resolve("cookies.txt")

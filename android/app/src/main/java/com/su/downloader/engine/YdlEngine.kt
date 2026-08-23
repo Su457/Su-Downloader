@@ -139,14 +139,18 @@ object YdlEngine {
     ): ParsedVideo {
         val startedAt = System.nanoTime()
         awaitReady()
-        val cacheKey = parseCacheKey(url, config, cookieFile)
+        // 不完整的 YouTube 登录 Cookie 容易污染公开视频请求；此时按匿名解析处理。
+        val effectiveCookieFile = if (isYouTubeUrl(url) && cookieFile != null &&
+            !CookieStore.hasUsableYouTubeAuth(cookieFile)
+        ) null else cookieFile
+        val cacheKey = parseCacheKey(url, config, effectiveCookieFile)
         cachedParse(cacheKey)?.let {
             Log.d(TAG, "parse cache hit")
             return it
         }
         val cookieSnapshot = withContext(Dispatchers.IO) {
             CookieStore.createYtdlpSnapshot(
-                cookieFile,
+                effectiveCookieFile,
                 File(appContext.cacheDir, "yt-cookie-snapshots"),
                 "parse",
             )
@@ -157,7 +161,10 @@ object YdlEngine {
             } catch (e: Exception) {
                 // X 的敏感内容必须保留登录态；匿名重试只会把真实认证错误覆盖成“No video”。
                 val isX = isXUrl(url) || e.message.orEmpty().contains("[twitter]", ignoreCase = true)
-                if (cookieSnapshot != null && !isX && looksLikeAuthError(e.message.orEmpty())) {
+                val youtube403 = isYouTubeUrl(url) && e.message.orEmpty().contains("403")
+                if (cookieSnapshot != null && !isX &&
+                    (looksLikeAuthError(e.message.orEmpty()) || youtube403)
+                ) {
                     Log.i(TAG, "cookie authentication failed; retrying metadata anonymously")
                     parseOnce(url, config, null, processId, remainingParseMillis(startedAt))
                 } else throw e
@@ -209,6 +216,10 @@ object YdlEngine {
         request.addOption("--dump-single-json")
         request.addOption("--simulate")
         request.addOption("--socket-timeout", 20)
+        request.addOption("--retries", config.retries)
+        request.addOption("--extractor-retries", config.retries)
+        request.addOption("--retry-sleep", "http:linear=1:5:1")
+        request.addOption("--retry-sleep", "extractor:linear=1:5:1")
         request.addOption("--no-warnings")
         request.addOption("--no-color")
         return request
@@ -359,6 +370,11 @@ object YdlEngine {
             host == "twitter.com" || host.endsWith(".twitter.com")
     }
 
+    private fun isYouTubeUrl(url: String): Boolean {
+        val host = runCatching { URI(url).host.orEmpty().removePrefix("www.").lowercase() }.getOrDefault("")
+        return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
+    }
+
     private fun parseCacheKey(url: String, config: AppConfig, cookieFile: File?): ParseCacheKey {
         fun fileStamp(file: File): String = if (file.exists()) {
             "${file.length()}:${file.lastModified()}"
@@ -454,6 +470,12 @@ object YdlEngine {
         request.addOption("--continue")
         request.addOption("--socket-timeout", 20)
         request.addOption("--retries", config.retries)
+        request.addOption("--fragment-retries", config.retries)
+        request.addOption("--extractor-retries", config.retries)
+        request.addOption("--file-access-retries", config.retries)
+        request.addOption("--retry-sleep", "http:linear=1:5:1")
+        request.addOption("--retry-sleep", "fragment:linear=1:5:1")
+        request.addOption("--retry-sleep", "extractor:linear=1:5:1")
         request.addOption("--paths", "temp:${tempDir.absolutePath}")
         // 字幕配置在创建任务时固化，排队/重启期间修改全局设置不会改变旧任务行为。
         if (requestsSubtitles(task)) {

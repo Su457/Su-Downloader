@@ -31,11 +31,23 @@ object CookieStore {
         "twitter.com" to listOf("x.com", "twitter.com"),
     )
 
-    /** 设置页只把仍可发送到目标站点的关键 Cookie 视为“已登录”。 */
+    private data class AuthRule(
+        val requestHost: String,
+        /** 每组至少命中一个；不同组之间必须同时满足。 */
+        val requiredGroups: List<Set<String>>,
+    )
+
+    /** 与各 yt-dlp 提取器的登录判定一致，避免只检查单个 Cookie 造成误报。 */
     private val REQUIRED_SITE_AUTH = mapOf(
-        "YouTube" to ("www.youtube.com" to setOf("SAPISID")),
-        "Bilibili" to ("www.bilibili.com" to setOf("SESSDATA")),
-        "X" to ("api.x.com" to setOf("auth_token", "ct0")),
+        "YouTube" to AuthRule(
+            "www.youtube.com",
+            listOf(
+                setOf("LOGIN_INFO"),
+                setOf("SAPISID", "__Secure-1PAPISID", "__Secure-3PAPISID"),
+            ),
+        ),
+        "Bilibili" to AuthRule("www.bilibili.com", listOf(setOf("SESSDATA"))),
+        "X" to AuthRule("api.x.com", listOf(setOf("auth_token"), setOf("ct0"))),
     )
 
     private const val HTTP_ONLY_PREFIX = "#HttpOnly_"
@@ -213,8 +225,8 @@ object CookieStore {
             .distinct()
         return buildList {
             fun hasRequiredAuth(site: String): Boolean {
-                val (requestHost, names) = REQUIRED_SITE_AUTH[site] ?: return true
-                return names.all { hasUsableCookie(file, requestHost, it) }
+                val rule = REQUIRED_SITE_AUTH[site] ?: return true
+                return hasUsableAuth(file, rule)
             }
 
             if (domains.any { it == "x.com" || it.endsWith(".x.com") || it == "twitter.com" || it.endsWith(".twitter.com") } &&
@@ -231,8 +243,18 @@ object CookieStore {
     }
 
     fun hasUsableXAuth(context: Context): Boolean =
-        hasUsableCookie(cookieFile(context), "api.x.com", "auth_token") &&
-            hasUsableCookie(cookieFile(context), "api.x.com", "ct0")
+        hasUsableAuth(cookieFile(context), checkNotNull(REQUIRED_SITE_AUTH["X"]))
+
+    fun hasUsableYouTubeAuth(context: Context): Boolean =
+        hasUsableYouTubeAuth(cookieFile(context))
+
+    internal fun hasUsableYouTubeAuth(file: File): Boolean =
+        hasUsableAuth(file, checkNotNull(REQUIRED_SITE_AUTH["YouTube"]))
+
+    private fun hasUsableAuth(file: File, rule: AuthRule): Boolean =
+        rule.requiredGroups.all { alternatives ->
+            alternatives.any { name -> hasUsableCookie(file, rule.requestHost, name) }
+        }
 
     internal fun hasUsableCookie(file: File, requestHost: String, requiredName: String): Boolean {
         val nowSeconds = System.currentTimeMillis() / 1000
@@ -267,17 +289,28 @@ object CookieStore {
         }
     }
 
-    fun webViewHasCookie(siteUrl: String, requiredName: String): Boolean {
-        val host = Uri.parse(siteUrl).host?.removePrefix("www.") ?: return false
+    private fun webViewCookieNames(siteUrl: String): Set<String> {
+        val host = Uri.parse(siteUrl).host?.removePrefix("www.") ?: return emptySet()
         val manager = CookieManager.getInstance()
-        return relatedDomains(host).any { domain ->
-            listOf(domain, "www.$domain").any { queryHost ->
-                listOf("https", "http").any { scheme ->
-                    manager.getCookie("$scheme://$queryHost")
-                        ?.let(::cookieNameValuePairs)?.any { it.first == requiredName } == true
+        return buildSet {
+            relatedDomains(host).forEach { domain ->
+                listOf(domain, "www.$domain").forEach { queryHost ->
+                    listOf("https", "http").forEach { scheme ->
+                        manager.getCookie("$scheme://$queryHost")
+                            ?.let(::cookieNameValuePairs)?.forEach { add(it.first) }
+                    }
                 }
             }
         }
+    }
+
+    fun webViewHasCookie(siteUrl: String, requiredName: String): Boolean =
+        requiredName in webViewCookieNames(siteUrl)
+
+    fun webViewHasUsableYouTubeAuth(siteUrl: String): Boolean {
+        val names = webViewCookieNames(siteUrl)
+        val rule = checkNotNull(REQUIRED_SITE_AUTH["YouTube"])
+        return rule.requiredGroups.all { group -> group.any(names::contains) }
     }
 
     /** 每个 yt-dlp 进程只拿独立副本，防止其退出时并发重写共享 cookies.txt。 */
@@ -329,15 +362,19 @@ object CookieStore {
         }
 
         val authRequestHost = if (host == "x.com" || host == "twitter.com") "api.x.com" else host
-        val requiredKeys = when {
-            requiredKey == null -> emptySet()
+        val requiredGroups = when {
+            requiredKey == null -> emptyList()
+            host == "youtube.com" && requiredKey == "SAPISID" ->
+                checkNotNull(REQUIRED_SITE_AUTH["YouTube"]).requiredGroups
             (host == "x.com" || host == "twitter.com") && requiredKey == "auth_token" ->
-                setOf("auth_token", "ct0")
-            else -> setOf(requiredKey)
+                checkNotNull(REQUIRED_SITE_AUTH["X"]).requiredGroups
+            else -> listOf(setOf(requiredKey))
         }
-        val hasKey = requiredKeys.isNotEmpty() && requiredKeys.all { required ->
-            cookies.values.any { (name, _, domain) ->
-                name == required && domainMatchesHost(domain, authRequestHost)
+        val hasKey = requiredGroups.isNotEmpty() && requiredGroups.all { alternatives ->
+            alternatives.any { required ->
+                cookies.values.any { (name, _, domain) ->
+                    name == required && domainMatchesHost(domain, authRequestHost)
+                }
             }
         }
         val file = cookieFile(context)
@@ -347,19 +384,21 @@ object CookieStore {
             }
 
             // 只保护仍有效的旧凭证；空值、过期值和损坏 expiry 都不算登录。
-            val oldSiteHasKey = requiredKeys.isNotEmpty() && requiredKeys.all { required ->
-                existing.any { line ->
-                    if (!isCookieLine(line) || lineName(line) != required || lineValue(line) == null) return@any false
-                    isUnexpired(line.split('\t')[4]) &&
-                        lineDomain(line)?.let { domainMatchesHost(it, authRequestHost) } == true
+            val oldSiteHasKey = requiredGroups.isNotEmpty() && requiredGroups.all { alternatives ->
+                alternatives.any { required ->
+                    existing.any { line ->
+                        if (!isCookieLine(line) || lineName(line) != required || lineValue(line) == null) return@any false
+                        isUnexpired(line.split('\t')[4]) &&
+                            lineDomain(line)?.let { domainMatchesHost(it, authRequestHost) } == true
+                    }
                 }
             }
             if (requiredKey != null && !hasKey && oldSiteHasKey) {
                 return@withContext CookieSaveResult(0, false)
             }
 
-            // X 的 auth_token/ct0 必须成组替换，避免轮询中间态破坏原本可用的登录。
-            if (requiredKeys.size > 1 && !hasKey) {
+            // 多组凭证必须完整替换，避免轮询中间态破坏原本可用的登录。
+            if (requiredGroups.size > 1 && !hasKey) {
                 return@withContext CookieSaveResult(0, false)
             }
 

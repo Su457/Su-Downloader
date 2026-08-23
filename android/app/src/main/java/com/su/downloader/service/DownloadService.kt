@@ -1,5 +1,6 @@
 package com.su.downloader.service
 
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.PendingIntent
 import android.app.Service
@@ -9,6 +10,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.su.downloader.MainActivity
@@ -23,6 +25,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
@@ -38,10 +41,23 @@ class DownloadService : Service() {
     private var doneNotificationId = 2000
     private var observing = false
     private var lastNotifAt = 0L
+    @Volatile private var latestStartId = 0
+    @Volatile private var destroyed = false
+    private var wakeLock: PowerManager.WakeLock? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        destroyed = false
+        serviceRunning = true
+    }
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        latestStartId = startId
+        // startForegroundService 后必须立即晋升前台。缓存命中的解析可能在本回调到达前已经完成，
+        // 不能再依赖 parsingState，否则系统会以 ForegroundServiceDidNotStartInTime 终止整个进程。
+        promoteImmediately(intent)
         when (intent?.action) {
             ACTION_PAUSE_ALL -> SuApp.queueManager.pauseAll()
             ACTION_PAUSE_TASK -> intent.getStringExtra(EXTRA_TASK_ID)?.let { SuApp.queueManager.pause(it) }
@@ -53,6 +69,7 @@ class DownloadService : Service() {
             observing = true
             scope.launch {
                 launch { observeQueue() }
+                launch { observeParsing() }
                 launch { watchIdle() }
             }
         }
@@ -74,28 +91,62 @@ class DownloadService : Service() {
             }
             tasks.filter { it.status == TaskStatus.PAUSED }.forEach { lastStatuses[it.taskId] = it.status }
 
-            if (active.isEmpty()) return@collect
-            updateForeground(active, tasks)
+            refreshForeground(activeTasks = active)
         }
+    }
+
+    private suspend fun observeParsing() {
+        parsingState.collectLatest { refreshForeground(force = true) }
     }
 
     private suspend fun watchIdle() {
         // 队列空闲(全部终态或暂停)时停止前台服务
         while (scope.isActive) {
             delay(1500)
-            if (!SuApp.queueManager.hasActiveWork) {
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
-                return
+            if (!shouldStayForeground(SuApp.queueManager.hasActiveWork, parsingState.value.active)) {
+                // 只停止观察到的这一代启动。检查后若又来了新解析，旧看门狗不能误停新任务。
+                val observedStartId = latestStartId
+                if (shouldStayForeground(SuApp.queueManager.hasActiveWork, parsingState.value.active) ||
+                    observedStartId != latestStartId
+                ) continue
+                if (stopSelfResult(observedStartId)) {
+                    stopForeground(STOP_FOREGROUND_REMOVE)
+                    return
+                }
             }
         }
     }
 
     private fun contentIntent(): PendingIntent = PendingIntent.getActivity(
         this, 0,
-        Intent(this, MainActivity::class.java),
+        Intent(this, MainActivity::class.java).apply {
+            action = Intent.ACTION_MAIN
+            addCategory(Intent.CATEGORY_LAUNCHER)
+            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        },
         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
     )
+
+    /** 每个 startForegroundService 命令都先给系统一个合法前台通知，再异步观察真实状态。 */
+    private fun promoteImmediately(intent: Intent?) {
+        val active = SuApp.queueManager.tasks.value.filter {
+            it.status in setOf(
+                TaskStatus.QUEUED,
+                TaskStatus.STARTING,
+                TaskStatus.DOWNLOADING,
+                TaskStatus.PROCESSING,
+                TaskStatus.CANCELLING,
+            )
+        }
+        when {
+            active.isNotEmpty() -> updateForeground(active, force = true)
+            intent?.action == ACTION_PARSE_BEGIN -> updateParsingForeground(
+                autoDownload = intent.getBooleanExtra(EXTRA_AUTO_DOWNLOAD, false),
+            )
+            parsingState.value.active -> updateParsingForeground()
+            else -> updatePreparingForeground()
+        }
+    }
 
     private fun servicePending(action: String, taskId: String? = null): PendingIntent =
         PendingIntent.getService(
@@ -107,10 +158,58 @@ class DownloadService : Service() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
-    private fun updateForeground(active: List<DownloadTask>, all: List<DownloadTask>) {
+    private fun refreshForeground(
+        activeTasks: List<DownloadTask>? = null,
+        force: Boolean = false,
+    ) {
+        val active = activeTasks ?: SuApp.queueManager.tasks.value.filter {
+            it.status in setOf(
+                TaskStatus.QUEUED,
+                TaskStatus.STARTING,
+                TaskStatus.DOWNLOADING,
+                TaskStatus.PROCESSING,
+                TaskStatus.CANCELLING,
+            )
+        }
+        when {
+            active.isNotEmpty() -> updateForeground(active, force)
+            parsingState.value.active -> updateParsingForeground()
+        }
+    }
+
+    private fun updateParsingForeground(autoDownload: Boolean = parsingState.value.autoDownload) {
+        val notification = NotificationCompat.Builder(this, SuApp.CHANNEL_PROGRESS)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("正在解析视频信息…")
+            .setContentText(
+                if (autoDownload) "解析完成后将自动开始下载"
+                else "解析完成后可继续选择下载内容",
+            )
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(contentIntent())
+            .setProgress(0, 0, true)
+            .build()
+        startAsForeground(notification)
+    }
+
+    private fun updatePreparingForeground() {
+        val notification = NotificationCompat.Builder(this, SuApp.CHANNEL_PROGRESS)
+            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setContentTitle("正在准备任务…")
+            .setContentText("即将开始解析或下载")
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setContentIntent(contentIntent())
+            .setProgress(0, 0, true)
+            .build()
+        startAsForeground(notification)
+    }
+
+    private fun updateForeground(active: List<DownloadTask>, force: Boolean = false) {
         // 通知刷新节流:500ms 内只更新一次,避免高频进度打爆系统通知
         val now = System.currentTimeMillis()
-        if (now - lastNotifAt < 500) return
+        if (!force && now - lastNotifAt < 500) return
         lastNotifAt = now
         val current = active.firstOrNull { it.status == TaskStatus.DOWNLOADING || it.status == TaskStatus.PROCESSING }
             ?: active.first()
@@ -134,12 +233,30 @@ class DownloadService : Service() {
         }
         builder.addAction(0, "取消", servicePending(ACTION_CANCEL_TASK, current.taskId))
 
-        val notification = builder.build()
+        startAsForeground(builder.build())
+    }
+
+    private fun startAsForeground(notification: Notification) {
+        holdCpuWhileWorking()
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
         } else {
             startForeground(NOTIF_ID, notification)
         }
+    }
+
+    @SuppressLint("WakelockTimeout")
+    @Synchronized
+    private fun holdCpuWhileWorking() {
+        if (destroyed) return
+        val current = wakeLock
+        if (current?.isHeld == true) return
+        wakeLock = (getSystemService(Context.POWER_SERVICE) as PowerManager)
+            .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "$packageName:parse-download")
+            .apply {
+                setReferenceCounted(false)
+                acquire()
+            }
     }
 
     private fun notifyDone(task: DownloadTask) {
@@ -186,21 +303,68 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        destroyed = true
+        serviceRunning = false
+        scope.cancel()
+        releaseWakeLock()
         // 周期快照之外再做一次 best-effort 保存；使用应用作用域，避免被本服务 scope.cancel() 一并取消。
         SuApp.instance.appScope.launch { SuApp.queueManager.persistNow() }
-        scope.cancel()
         super.onDestroy()
     }
 
+    @Synchronized
+    private fun releaseWakeLock() {
+        wakeLock?.let { lock -> if (lock.isHeld) lock.release() }
+        wakeLock = null
+    }
+
     companion object {
+        private data class ParsingState(
+            val active: Boolean = false,
+            val autoDownload: Boolean = false,
+        )
+
+        private val parsingState = MutableStateFlow(ParsingState())
+        @Volatile private var serviceRunning = false
+
         const val NOTIF_ID = 1
         const val ACTION_PAUSE_ALL = "com.su.downloader.action.PAUSE_ALL"
         const val ACTION_PAUSE_TASK = "com.su.downloader.action.PAUSE_TASK"
         const val ACTION_CANCEL_TASK = "com.su.downloader.action.CANCEL_TASK"
+        private const val ACTION_PARSE_BEGIN = "com.su.downloader.action.PARSE_BEGIN"
         const val EXTRA_TASK_ID = "task_id"
+        private const val EXTRA_AUTO_DOWNLOAD = "auto_download"
+
+        internal fun shouldStayForeground(hasActiveWork: Boolean, parsingActive: Boolean): Boolean =
+            hasActiveWork || parsingActive
 
         fun start(context: Context) {
-            val intent = Intent(context, DownloadService::class.java)
+            startService(context, Intent(context, DownloadService::class.java))
+        }
+
+        /** 必须在用户点击解析、应用仍在前台时调用，规避 Android 12+ 后台启动限制。 */
+        fun startParsing(context: Context, autoDownload: Boolean) {
+            parsingState.value = ParsingState(active = true, autoDownload = autoDownload)
+            try {
+                startService(
+                    context,
+                    Intent(context, DownloadService::class.java)
+                        .setAction(ACTION_PARSE_BEGIN)
+                        .putExtra(EXTRA_AUTO_DOWNLOAD, autoDownload),
+                )
+            } catch (error: Throwable) {
+                parsingState.value = ParsingState(active = false)
+                throw error
+            }
+        }
+
+        fun finishParsing() {
+            parsingState.value = ParsingState(active = false)
+        }
+
+        fun isRunning(): Boolean = serviceRunning
+
+        private fun startService(context: Context, intent: Intent) {
             if (Build.VERSION.SDK_INT >= 26) {
                 context.startForegroundService(intent)
             } else {

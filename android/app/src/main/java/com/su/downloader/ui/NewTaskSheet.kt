@@ -111,6 +111,7 @@ private object ParseSession {
         parseError = null
         oldJob?.cancel()
         com.su.downloader.engine.YdlEngine.cancelParseProcess(oldProcessId)
+        DownloadService.finishParsing()
     }
 
     fun beginAttempt(): Attempt {
@@ -133,6 +134,7 @@ private object ParseSession {
         job = null
         processId = null
         parsing = false
+        DownloadService.finishParsing()
     }
 
     /** 用户主动停止:连自动下载意图一起取消 */
@@ -207,7 +209,10 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 conflictAction = config.conflictAction,
             ),
         )
-        runCatching { DownloadService.start(context) }
+        // 一键解析下载时前台服务已在解析阶段启动，可直接复用，避免从后台重复启动。
+        if (!autoStarted || !DownloadService.isRunning()) {
+            runCatching { DownloadService.start(context) }
+        }
         if (autoStarted) {
             android.widget.Toast.makeText(
                 context, "已按默认设置开始下载:${info.title}", android.widget.Toast.LENGTH_LONG,
@@ -224,6 +229,8 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         session.url = cleaned
         // 每次解析使用独立进程号和代次；旧任务即使晚结束也不能覆盖新链接。
         val attempt = session.beginAttempt()
+        // 用户点击时应用仍在前台；此时启动服务才能可靠跨后台继续解析。
+        runCatching { DownloadService.startParsing(context, autoDownload = session.autoDownloadNext) }
         // 用应用级作用域:弹窗关闭后解析继续
         // 应用级任务仍可跨弹窗存活，但 UI 状态、Toast 与关闭弹窗必须在主线程执行。
         val parseJob = SuApp.instance.appScope.launch(
@@ -242,7 +249,6 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 // "解析并自动下载":完成后按默认设置直接开下
                 if (session.autoDownloadNext) {
                     session.autoDownloadNext = false
-                    session.finish(attempt)
                     startDownload(result, autoStarted = true)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {

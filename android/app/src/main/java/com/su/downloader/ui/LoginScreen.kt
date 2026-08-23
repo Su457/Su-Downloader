@@ -282,9 +282,13 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     LaunchedEffect(target) {
         while (isActive && !saved) {
             if (authKey != null) {
-                if (CookieStore.webViewHasCookie(cookieUrl, authKey) &&
-                    (target.first != "X" || CookieStore.webViewHasCookie(cookieUrl, "ct0"))
-                ) {
+                val credentialsVisible = when (target.first) {
+                    "YouTube" -> CookieStore.webViewHasUsableYouTubeAuth(cookieUrl)
+                    "X" -> CookieStore.webViewHasCookie(cookieUrl, "auth_token") &&
+                        CookieStore.webViewHasCookie(cookieUrl, "ct0")
+                    else -> CookieStore.webViewHasCookie(cookieUrl, authKey)
+                }
+                if (credentialsVisible) {
                     trySave(manual = false)
                 }
             }

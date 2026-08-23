@@ -93,6 +93,22 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `parse and download retry transient webpage failures`() {
+        val config = AppConfig(retries = 7)
+        val parse = YdlEngine.buildParseRequest("https://www.tiktok.com/t/example", config, null)
+        assertEquals("7", parse.getOption("--retries"))
+        assertEquals("7", parse.getOption("--extractor-retries"))
+        assertTrue(parse.buildCommand().contains("extractor:linear=1:5:1"))
+
+        val download = request(task(), config)
+        assertEquals("7", download.getOption("--retries"))
+        assertEquals("7", download.getOption("--fragment-retries"))
+        assertEquals("7", download.getOption("--extractor-retries"))
+        assertEquals("7", download.getOption("--file-access-retries"))
+        assertTrue(download.buildCommand().contains("fragment:linear=1:5:1"))
+    }
+
+    @Test
     fun `auth fallback matcher does not mistake webpage or generic 403 for login error`() {
         assertFalse(YdlEngine.looksLikeAuthError("Unable to download webpage: HTTP Error 403"))
         assertFalse(YdlEngine.looksLikeAuthError("Failed to parse webpage data"))
