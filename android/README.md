@@ -40,7 +40,7 @@
 命令行方式(等效):
 
 ```bat
-cd /d "D:\02_Project\Codex-project\Su Downloader\app"
+cd /d "D:\02_Project\Codex-project\Su Downloader\android"
 build.bat assembleDebug    :: 调试包
 build.bat assembleRelease  :: 签名正式包 → app\build\outputs\apk\release\
 ```
@@ -56,7 +56,7 @@ build.bat assembleRelease  :: 签名正式包 → app\build\outputs\apk\release\
 ## 目录结构
 
 ```text
-app/
+android/
 ├── build.bat / env.bat          # 一键构建脚本 + 便携环境变量
 ├── settings.gradle.kts 等       # Gradle 工程文件
 ├── app/                         # Android 模块源码

@@ -1,5 +1,5 @@
 @echo off
-rem Su Downloader one-click release packaging (portable toolchain in app\tools)
+rem Su Downloader one-click release packaging (portable toolchain in android\tools)
 setlocal
 call "%~dp0env.bat" >nul
 cd /d "%~dp0"

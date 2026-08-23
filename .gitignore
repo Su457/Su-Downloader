@@ -6,7 +6,7 @@ __pycache__/
 venv/
 env/
 .env
-cookies/
+windows/cookies/
 cookies.txt
 *.cookies.txt
 
@@ -24,16 +24,16 @@ cookies.txt
 .coverage
 htmlcov/
 
-database/*.db
-database/*.db-shm
-database/*.db-wal
-database/pending_tasks.json
-config/*.tmp
-config/config.json
+windows/database/*.db
+windows/database/*.db-shm
+windows/database/*.db-wal
+windows/database/pending_tasks.json
+windows/config/*.tmp
+windows/config/config.json
 
-logs/
+windows/logs/
 
-downloads/*
+windows/downloads/*
 *.part
 *.ytdl
 
@@ -41,11 +41,11 @@ Thumbs.db
 Desktop.ini
 .DS_Store
 
-# Android 工程 (app/)
-app/.gradle/
-app/.kotlin/
-app/**/build/
-app/tools/
-app/dist/
-app/keystore/
-app/local.properties
+# Android 工程 (android/)
+android/.gradle/
+android/.kotlin/
+android/**/build/
+android/tools/
+android/dist/
+android/keystore/
+android/local.properties
