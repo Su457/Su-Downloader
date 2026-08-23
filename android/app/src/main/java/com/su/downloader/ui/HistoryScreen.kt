@@ -1,8 +1,9 @@
 package com.su.downloader.ui
 
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
-import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -52,6 +53,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -342,6 +344,8 @@ fun HistoryScreen() {
 
 @Composable
 private fun HistoryHeader(total: Int, shown: Int, onClear: () -> Unit) {
+    val clearShape = RoundedCornerShape(14.dp)
+    val primary = MaterialTheme.colorScheme.primary
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
@@ -364,10 +368,27 @@ private fun HistoryHeader(total: Int, shown: Int, onClear: () -> Unit) {
         }
         Box(
             Modifier
-                .clip(RoundedCornerShape(11.dp))
-                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f))
+                .clip(clearShape)
+                .background(
+                    Brush.linearGradient(
+                        listOf(
+                            primary.copy(alpha = 0.15f),
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
+                        ),
+                    ),
+                )
+                .border(
+                    width = 1.dp,
+                    brush = Brush.linearGradient(
+                        listOf(
+                            MaterialTheme.colorScheme.onSurface.copy(alpha = 0.2f),
+                            primary.copy(alpha = 0.24f),
+                        ),
+                    ),
+                    shape = clearShape,
+                )
                 .clickable { onClear() }
-                .padding(horizontal = 12.dp, vertical = 8.dp),
+                .padding(horizontal = 13.dp, vertical = 9.dp),
         ) {
             Text(
                 "清空已结束",
@@ -405,20 +426,44 @@ private fun HistoryFilters(
 
 @Composable
 private fun HistoryFilterChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
-    val shape = RoundedCornerShape(12.dp)
+    val shape = RoundedCornerShape(14.dp)
     val primary = MaterialTheme.colorScheme.primary
+    val tertiary = MaterialTheme.colorScheme.tertiary
     val foreground = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
+    val containerBrush = if (selected) {
+        Brush.linearGradient(
+            listOf(
+                primary.copy(alpha = 0.3f),
+                tertiary.copy(alpha = 0.14f),
+            ),
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+                primary.copy(alpha = 0.035f),
+            ),
+        )
+    }
+    val borderBrush = if (selected) {
+        Brush.linearGradient(
+            listOf(primary.copy(alpha = 0.72f), tertiary.copy(alpha = 0.42f)),
+        )
+    } else {
+        Brush.linearGradient(
+            listOf(
+                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f),
+            ),
+        )
+    }
     Row(
         Modifier
             .clip(shape)
-            .background(
-                if (selected) primary.copy(alpha = 0.24f)
-                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
-            )
+            .background(containerBrush)
             .border(
                 width = 1.dp,
-                color = if (selected) primary.copy(alpha = 0.62f)
-                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                brush = borderBrush,
                 shape = shape,
             )
             .clickable { onClick() }
@@ -429,10 +474,18 @@ private fun HistoryFilterChip(label: String, count: Int, selected: Boolean, onCl
         Text(label, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = foreground)
         Box(
             Modifier
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(9.dp))
                 .background(
-                    if (selected) primary.copy(alpha = 0.28f)
-                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
+                    Brush.linearGradient(
+                        if (selected) {
+                            listOf(primary.copy(alpha = 0.34f), tertiary.copy(alpha = 0.18f))
+                        } else {
+                            listOf(
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
+                            )
+                        },
+                    ),
                 )
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         ) {
@@ -500,15 +553,24 @@ private fun HistoryRow(
         DownloadType.VIDEO_SUBS -> "视频+字幕"
         DownloadType.VIDEO -> "视频"
     }
-    val revealWidth = 76.dp
+    val revealWidth = 88.dp
     val revealPx = with(LocalDensity.current) { revealWidth.toPx() }
     var targetOffset by remember(record.id) { mutableFloatStateOf(0f) }
     var dragging by remember(record.id) { mutableStateOf(false) }
     val offsetX by animateFloatAsState(
         targetValue = targetOffset,
-        animationSpec = if (dragging) snap() else tween(170),
+        animationSpec = if (dragging) {
+            snap()
+        } else {
+            spring(
+                dampingRatio = Spring.DampingRatioLowBouncy,
+                stiffness = Spring.StiffnessMediumLow,
+            )
+        },
         label = "historySwipeOffset",
     )
+    val revealProgress = (-offsetX / revealPx).coerceIn(0f, 1f)
+    val actionProgress = ((revealProgress - 0.12f) / 0.72f).coerceIn(0f, 1f)
     val swipeModifier = if (record.status in TaskStatus.TERMINAL) {
         Modifier.pointerInput(record.id, revealPx) {
             detectHorizontalDragGestures(
@@ -519,7 +581,7 @@ private fun HistoryRow(
                 },
                 onDragEnd = {
                     dragging = false
-                    targetOffset = if (targetOffset <= -revealPx * 0.34f) -revealPx else 0f
+                    targetOffset = if (targetOffset <= -revealPx * 0.44f) -revealPx else 0f
                 },
                 onDragCancel = {
                     dragging = false
@@ -536,34 +598,58 @@ private fun HistoryRow(
     ) {
         Box(
             Modifier
-                .matchParentSize()
-                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.13f)),
+                .matchParentSize(),
             contentAlignment = Alignment.CenterEnd,
         ) {
-            Column(
+            val actionShape = RoundedCornerShape(16.dp)
+            Box(
                 Modifier
-                    .width(revealWidth)
+                    .padding(horizontal = 5.dp, vertical = 5.dp)
+                    .width(revealWidth - 10.dp)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        alpha = actionProgress
+                        scaleX = 0.88f + actionProgress * 0.12f
+                        scaleY = 0.88f + actionProgress * 0.12f
+                    }
+                    .clip(actionShape)
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
+                                MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.18f),
+                            ),
+                        ),
+                    )
+                    .border(
+                        width = 1.dp,
+                        color = MaterialTheme.colorScheme.error.copy(alpha = 0.34f),
+                        shape = actionShape,
+                    )
                     .clickable {
                         targetOffset = 0f
                         onDelete()
                     },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center,
+                contentAlignment = Alignment.Center,
             ) {
-                Icon(
-                    Icons.Outlined.Delete,
-                    contentDescription = "删除记录",
-                    tint = Color(0xFFFF919C),
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    "删除",
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFFFF919C),
-                    modifier = Modifier.padding(top = 4.dp),
-                )
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                ) {
+                    Icon(
+                        Icons.Outlined.Delete,
+                        contentDescription = "删除记录",
+                        tint = Color(0xFFFF9AA5),
+                        modifier = Modifier.size(19.dp),
+                    )
+                    Text(
+                        "删除",
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFFFFA3AD),
+                        modifier = Modifier.padding(top = 3.dp),
+                    )
+                }
             }
         }
 

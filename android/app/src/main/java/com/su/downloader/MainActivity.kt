@@ -14,6 +14,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -26,7 +27,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
@@ -43,6 +43,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
@@ -159,6 +161,7 @@ private data class NavItem(val route: String, val label: String, val icon: andro
 
 @Composable
 private fun SuBottomBar(navController: NavHostController, current: String) {
+    val dark = LocalIsDark.current
     val items = remember {
         listOf(
             NavItem("queue", "下载", Icons.Outlined.Download),
@@ -166,34 +169,88 @@ private fun SuBottomBar(navController: NavHostController, current: String) {
             NavItem("settings", "设置", Icons.Outlined.Settings),
         )
     }
-    // 透明悬浮导航；选中态只强调图标和短指示线，避免整块矩形割裂背景。
+    val barShape = RoundedCornerShape(22.dp)
+    val glassBrush = Brush.verticalGradient(
+        colors = if (dark) {
+            listOf(
+                Color(0xDE2B3454),
+                Color(0xD51C2442),
+            )
+        } else {
+            listOf(
+                Color(0xF0FFFFFF),
+                Color(0xE3E9EDFA),
+            )
+        },
+    )
+    val glassBorder = Brush.linearGradient(
+        colors = if (dark) {
+            listOf(
+                Color.White.copy(alpha = 0.28f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.24f),
+                Color.White.copy(alpha = 0.08f),
+            )
+        } else {
+            listOf(
+                Color.White.copy(alpha = 0.96f),
+                MaterialTheme.colorScheme.primary.copy(alpha = 0.28f),
+                Color.White.copy(alpha = 0.52f),
+            )
+        },
+    )
+
+    // 不使用实时模糊：用半透明层、渐变高光和细描边模拟轻量玻璃质感。
     Box(
         Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     ) {
-        Row(
+        Box(
             Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.SpaceEvenly,
+                .shadow(14.dp, barShape, clip = false)
+                .clip(barShape)
+                .background(glassBrush)
+                .border(0.8.dp, glassBorder, barShape),
         ) {
-            items.forEach { item ->
-                val selected = item.route == current
-                SuNavigationItem(
-                    modifier = Modifier.weight(1f),
-                    item = item,
-                    selected = selected,
-                    onClick = {
-                        navController.navigate(item.route) {
-                            popUpTo("queue") { saveState = true }
-                            launchSingleTop = true
-                            restoreState = true
-                        }
-                    },
-                )
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 5.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.SpaceEvenly,
+            ) {
+                items.forEach { item ->
+                    val selected = item.route == current
+                    SuNavigationItem(
+                        modifier = Modifier.weight(1f),
+                        item = item,
+                        selected = selected,
+                        onClick = {
+                            navController.navigate(item.route) {
+                                popUpTo("queue") { saveState = true }
+                                launchSingleTop = true
+                                restoreState = true
+                            }
+                        },
+                    )
+                }
             }
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth(0.82f)
+                    .height(1.dp)
+                    .background(
+                        Brush.horizontalGradient(
+                            listOf(
+                                Color.Transparent,
+                                Color.White.copy(alpha = if (dark) 0.22f else 0.72f),
+                                Color.Transparent,
+                            ),
+                        ),
+                    ),
+            )
         }
     }
 }
@@ -205,59 +262,60 @@ private fun SuNavigationItem(
     modifier: Modifier = Modifier,
     onClick: () -> Unit,
 ) {
-    val container by animateColorAsState(
-        targetValue = if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.18f) else Color.Transparent,
-        label = "navContainer",
-    )
+    val dark = LocalIsDark.current
     val content by animateColorAsState(
         targetValue = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
         label = "navContent",
     )
+    val selectionProgress by animateFloatAsState(
+        targetValue = if (selected) 1f else 0f,
+        animationSpec = tween(220),
+        label = "navSelectionProgress",
+    )
     val scale by animateFloatAsState(
-        targetValue = if (selected) 1f else 0.96f,
+        targetValue = if (selected) 1f else 0.97f,
+        animationSpec = tween(220),
         label = "navScale",
+    )
+    val pillShape = RoundedCornerShape(16.dp)
+    val primary = MaterialTheme.colorScheme.primary
+    val pillBrush = Brush.verticalGradient(
+        listOf(
+            primary.copy(alpha = 0.22f * selectionProgress),
+            Color.White.copy(alpha = (if (dark) 0.055f else 0.38f) * selectionProgress),
+            primary.copy(alpha = 0.12f * selectionProgress),
+        ),
+    )
+    val pillBorder = Color.White.copy(
+        alpha = (if (dark) 0.20f else 0.72f) * selectionProgress,
     )
     Box(
         modifier
-            .padding(horizontal = 7.dp, vertical = 8.dp)
-            .height(46.dp)
-            .clip(RoundedCornerShape(15.dp))
+            .padding(horizontal = 3.dp)
+            .height(50.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Row(
-            Modifier.graphicsLayer {
-                scaleX = scale
-                scaleY = scale
-            },
+            Modifier
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .clip(pillShape)
+                .background(pillBrush)
+                .border(0.75.dp, pillBorder, pillShape)
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Box(
-                Modifier
-                    .size(31.dp)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(container),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(item.icon, contentDescription = item.label, tint = content, modifier = Modifier.size(21.dp))
-            }
+            Icon(item.icon, contentDescription = item.label, tint = content, modifier = Modifier.size(21.dp))
             Text(
                 item.label,
                 fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = content,
                 modifier = Modifier.padding(start = 5.dp),
-            )
-        }
-        if (selected) {
-            Box(
-                Modifier
-                    .align(Alignment.BottomCenter)
-                    .padding(bottom = 2.dp)
-                    .width(18.dp)
-                    .height(2.dp)
-                    .clip(RoundedCornerShape(1.dp))
-                    .background(content),
             )
         }
     }

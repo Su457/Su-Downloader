@@ -45,6 +45,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,7 @@ import coil.compose.AsyncImage
 import com.su.downloader.SuApp
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.Formatter
 import com.su.downloader.data.model.TaskStatus
 import com.su.downloader.service.DownloadService
@@ -62,6 +66,17 @@ import com.su.downloader.ui.components.GradientProgressBar
 import com.su.downloader.ui.components.SectionLabel
 import com.su.downloader.ui.components.StatusChip
 import java.io.File
+
+private val PLAYABLE_VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm")
+
+private fun DownloadTask.hasPlayableVideoResult(): Boolean {
+    if (status != TaskStatus.COMPLETED || resultPath.isBlank()) return false
+    if (downloadType != DownloadType.VIDEO && downloadType != DownloadType.VIDEO_SUBS) return false
+    return runCatching {
+        val resultFile = File(resultPath)
+        resultFile.isFile && resultFile.extension.lowercase() in PLAYABLE_VIDEO_EXTENSIONS
+    }.getOrDefault(false)
+}
 
 /** 页面 01 · 下载队列 */
 @Composable
@@ -226,6 +241,7 @@ fun GlassIconButton(icon: @Composable () -> Unit, onClick: () -> Unit) {
 @Composable
 fun TaskCard(task: DownloadTask) {
     val context = LocalContext.current
+    val canPlayVideo = task.hasPlayableVideoResult()
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -233,7 +249,25 @@ fun TaskCard(task: DownloadTask) {
                     Modifier
                         .size(width = 116.dp, height = 74.dp)
                         .clip(RoundedCornerShape(13.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
+                        .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F))))
+                        .then(
+                            if (canPlayVideo) {
+                                Modifier
+                                    .clickable(
+                                        onClickLabel = "播放已下载视频",
+                                        role = Role.Button,
+                                    ) {
+                                        com.su.downloader.ui.components.openFileSafe(context, task.resultPath)
+                                    }
+                                    .semantics(mergeDescendants = true) {
+                                        contentDescription = "播放已下载视频：${task.title}"
+                                    }
+                            } else {
+                                Modifier.semantics(mergeDescendants = true) {
+                                    contentDescription = "下载封面：${task.title}"
+                                }
+                            },
+                        ),
                 ) {
                     if (task.thumbnail.isNotBlank()) {
                         // remember 住请求对象:进度频繁刷新时避免重复触发图片加载
@@ -250,16 +284,19 @@ fun TaskCard(task: DownloadTask) {
                     Box(
                         Modifier
                             .align(Alignment.Center)
-                            .size(30.dp)
+                            .size(if (canPlayVideo) 34.dp else 30.dp)
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0x8F0A0F1E)),
+                            .background(
+                                if (canPlayVideo) MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                else Color(0x8F0A0F1E),
+                            ),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(
                             Icons.Filled.PlayArrow,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(19.dp),
+                            tint = Color.White.copy(alpha = if (canPlayVideo) 1f else 0.82f),
+                            modifier = Modifier.size(if (canPlayVideo) 21.dp else 19.dp),
                         )
                     }
                 }

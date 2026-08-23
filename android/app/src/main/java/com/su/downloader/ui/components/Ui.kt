@@ -53,7 +53,11 @@ fun imageRequestOf(context: android.content.Context, url: String): coil.request.
     return builder.build()
 }
 
-/** 玻璃卡片:深色模式 = 半透白叠加;浅色模式 = 白卡细描边 */
+/**
+ * 轻量液态玻璃卡片。
+ *
+ * 只使用静态渐变与细描边营造层次，避免模糊、离屏渲染和持续动画带来的性能开销。
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
@@ -61,13 +65,48 @@ fun GlassCard(
 ) {
     val dark = LocalIsDark.current
     val shape = RoundedCornerShape(18.dp)
-    val bg = if (dark) Color.White.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.78f)
-    val border = if (dark) Color.White.copy(alpha = 0.11f) else Color.Black.copy(alpha = 0.06f)
+    val colors = MaterialTheme.colorScheme
+    val base = if (dark) {
+        colors.surfaceVariant.copy(alpha = 0.24f)
+    } else {
+        Color.White.copy(alpha = 0.88f)
+    }
+    val highlight = if (dark) {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.075f),
+            0.32f to colors.primary.copy(alpha = 0.035f),
+            0.7f to Color.Transparent,
+            1f to colors.tertiary.copy(alpha = 0.028f),
+        )
+    } else {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.52f),
+            0.38f to colors.primary.copy(alpha = 0.025f),
+            0.72f to Color.Transparent,
+            1f to colors.tertiary.copy(alpha = 0.02f),
+        )
+    }
+    val glassBorder = if (dark) {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.24f),
+            0.35f to colors.primary.copy(alpha = 0.17f),
+            0.72f to Color.White.copy(alpha = 0.065f),
+            1f to colors.tertiary.copy(alpha = 0.13f),
+        )
+    } else {
+        Brush.linearGradient(
+            0f to Color.White.copy(alpha = 0.96f),
+            0.4f to colors.primary.copy(alpha = 0.2f),
+            0.75f to colors.outline.copy(alpha = 0.14f),
+            1f to colors.tertiary.copy(alpha = 0.12f),
+        )
+    }
     Box(
         modifier
             .clip(shape)
-            .background(bg, shape)
-            .border(1.dp, border, shape),
+            .background(base, shape)
+            .background(highlight, shape)
+            .border(1.dp, glassBorder, shape),
     ) { content() }
 }
 
@@ -83,19 +122,38 @@ fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     )
 }
 
-/** 与设计稿一致的"玻璃输入框"配色(半透明底 + 细描边,聚焦亮起主题色) */
+/** 可读性优先的玻璃输入框配色：深色轻透，浅色保持足够的不透明度。 */
 @Composable
-fun glassTextFieldColors(): TextFieldColors = OutlinedTextFieldDefaults.colors(
-    focusedTextColor = MaterialTheme.colorScheme.onSurface,
-    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
-    focusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-    unfocusedContainerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f),
-    focusedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-    unfocusedBorderColor = MaterialTheme.colorScheme.outline.copy(alpha = 0.4f),
-    cursorColor = MaterialTheme.colorScheme.primary,
-    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
-)
+fun glassTextFieldColors(): TextFieldColors {
+    val dark = LocalIsDark.current
+    val colors = MaterialTheme.colorScheme
+    val focusedContainer = if (dark) {
+        Color.White.copy(alpha = 0.075f)
+    } else {
+        Color.White.copy(alpha = 0.94f)
+    }
+    val unfocusedContainer = if (dark) {
+        Color.White.copy(alpha = 0.045f)
+    } else {
+        Color.White.copy(alpha = 0.88f)
+    }
+    val unfocusedBorder = if (dark) {
+        Color.White.copy(alpha = 0.18f)
+    } else {
+        colors.outline.copy(alpha = 0.24f)
+    }
+    return OutlinedTextFieldDefaults.colors(
+        focusedTextColor = colors.onSurface,
+        unfocusedTextColor = colors.onSurface,
+        focusedContainerColor = focusedContainer,
+        unfocusedContainerColor = unfocusedContainer,
+        focusedBorderColor = colors.primary.copy(alpha = if (dark) 0.78f else 0.64f),
+        unfocusedBorderColor = unfocusedBorder,
+        cursorColor = colors.primary,
+        focusedPlaceholderColor = colors.onSurfaceVariant.copy(alpha = 0.88f),
+        unfocusedPlaceholderColor = colors.onSurfaceVariant.copy(alpha = 0.78f),
+    )
+}
 
 /**
  * 在文件管理器中定位到文件所在文件夹(对齐 Win 版"打开位置"):
