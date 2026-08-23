@@ -245,6 +245,7 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     val scope = rememberCoroutineScope()
     var currentUrl by remember { mutableStateOf(target.second) }
     var saved by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val authKey = target.third.ifBlank { null }
@@ -253,22 +254,26 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     val cookieUrl = CookieStore.SITES[target.first]?.let { "https://$it" } ?: target.second
 
     fun trySave(manual: Boolean) {
+        if (saving || saved) return
+        saving = true
         scope.launch {
-            val result = CookieStore.saveFromWebView(context, cookieUrl, authKey)
-            val credentialsReady = result.savedCount > 0 && (authKey == null || result.hasAuthKey) &&
-                (target.first != "X" || CookieStore.hasUsableXAuth(context))
-            if (credentialsReady) {
-                saved = true
-                kotlinx.coroutines.delay(1100)
-                onDone()
-            } else if (manual) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+            try {
+                val result = CookieStore.saveFromWebView(context, cookieUrl, authKey)
+                val credentialsReady = result.savedCount > 0 && (authKey == null || result.hasAuthKey) &&
+                    (target.first != "X" || CookieStore.hasUsableXAuth(context))
+                if (credentialsReady) {
+                    saved = true
+                    kotlinx.coroutines.delay(1100)
+                    onDone()
+                } else if (manual) {
                     android.widget.Toast.makeText(
                         context,
                         "未检测到 ${target.first} 的登录凭证,请完成登录后再保存",
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
                 }
+            } finally {
+                saving = false
             }
         }
     }

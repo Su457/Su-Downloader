@@ -31,6 +31,13 @@ object CookieStore {
         "twitter.com" to listOf("x.com", "twitter.com"),
     )
 
+    /** 设置页只把仍可发送到目标站点的关键 Cookie 视为“已登录”。 */
+    private val REQUIRED_SITE_AUTH = mapOf(
+        "YouTube" to ("www.youtube.com" to setOf("SAPISID")),
+        "Bilibili" to ("www.bilibili.com" to setOf("SESSDATA")),
+        "X" to ("api.x.com" to setOf("auth_token", "ct0")),
+    )
+
     private const val HTTP_ONLY_PREFIX = "#HttpOnly_"
 
     data class CookieSaveResult(val savedCount: Int, val hasAuthKey: Boolean)
@@ -205,15 +212,20 @@ object CookieStore {
             .filter { it.contains('.') }  // 过滤爬域爬到的裸 TLD(com 等)
             .distinct()
         return buildList {
+            fun hasRequiredAuth(site: String): Boolean {
+                val (requestHost, names) = REQUIRED_SITE_AUTH[site] ?: return true
+                return names.all { hasUsableCookie(file, requestHost, it) }
+            }
+
             if (domains.any { it == "x.com" || it.endsWith(".x.com") || it == "twitter.com" || it.endsWith(".twitter.com") } &&
-                hasUsableCookie(file, "api.x.com", "auth_token") &&
-                hasUsableCookie(file, "api.x.com", "ct0")
+                hasRequiredAuth("X")
             ) add("X")
             domains.forEach { domain ->
                 if (domain == "x.com" || domain.endsWith(".x.com") ||
                     domain == "twitter.com" || domain.endsWith(".twitter.com")
                 ) return@forEach
-                add(SITES.entries.firstOrNull { domain.endsWith(it.value) }?.key ?: domain)
+                val site = SITES.entries.firstOrNull { domain == it.value || domain.endsWith(".${it.value}") }?.key
+                if (site == null) add(domain) else if (hasRequiredAuth(site)) add(site)
             }
         }.distinct()
     }
@@ -271,8 +283,10 @@ object CookieStore {
     /** 每个 yt-dlp 进程只拿独立副本，防止其退出时并发重写共享 cookies.txt。 */
     fun createYtdlpSnapshot(source: File?, directory: File, prefix: String): File? = synchronized(fileLock) {
         if (source == null) return@synchronized null
-        val lines = readLines(source).filter(::isCookieLine)
-        if (lines.isEmpty()) return@synchronized null
+        val lines = readLinesOrThrow(source).filter(::isCookieLine)
+        if (lines.isEmpty()) {
+            throw IllegalStateException("Cookie 文件中没有有效凭证，请重新登录后再试")
+        }
         directory.mkdirs()
         val snapshot = File.createTempFile("su-$prefix-", ".cookies.txt", directory)
         try {

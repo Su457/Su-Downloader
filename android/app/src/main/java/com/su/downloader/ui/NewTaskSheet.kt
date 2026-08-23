@@ -81,6 +81,8 @@ import kotlinx.coroutines.launch
  * 解析会话:提升为单例,关闭弹窗后解析继续在后台跑,重开弹窗直接看到结果。
  */
 private object ParseSession {
+    data class Attempt(val generation: Long, val processId: String)
+
     var url by androidx.compose.runtime.mutableStateOf("")
     var parsing by androidx.compose.runtime.mutableStateOf(false)
     var parseError by androidx.compose.runtime.mutableStateOf<String?>(null)
@@ -88,6 +90,8 @@ private object ParseSession {
     /** 解析完成后按默认设置自动开始下载 */
     var autoDownloadNext by androidx.compose.runtime.mutableStateOf(false)
     var job: kotlinx.coroutines.Job? = null
+    private var generation = 0L
+    private var processId: String? = null
 
     fun reset() {
         stopPrevious()
@@ -98,10 +102,37 @@ private object ParseSession {
 
     /** 停掉正在进行的解析;不清除 autoDownloadNext(用户点了"解析并自动下载"后重开解析不受影响) */
     fun stopPrevious() {
-        job?.cancel()
-        com.su.downloader.engine.YdlEngine.cancelParseProcess()
+        generation++
+        val oldJob = job
+        val oldProcessId = processId
+        job = null
+        processId = null
         parsing = false
         parseError = null
+        oldJob?.cancel()
+        com.su.downloader.engine.YdlEngine.cancelParseProcess(oldProcessId)
+    }
+
+    fun beginAttempt(): Attempt {
+        stopPrevious()
+        val attempt = Attempt(generation, YdlEngine.newParseProcessId())
+        processId = attempt.processId
+        parsing = true
+        return attempt
+    }
+
+    fun attachJob(attempt: Attempt, value: kotlinx.coroutines.Job) {
+        if (isCurrent(attempt)) job = value else value.cancel()
+    }
+
+    fun isCurrent(attempt: Attempt): Boolean =
+        generation == attempt.generation && processId == attempt.processId
+
+    fun finish(attempt: Attempt) {
+        if (!isCurrent(attempt)) return
+        job = null
+        processId = null
+        parsing = false
     }
 
     /** 用户主动停止:连自动下载意图一起取消 */
@@ -112,9 +143,12 @@ private object ParseSession {
 
     /** 修改链接后收起旧解析结果，重新进入解析流程。 */
     fun replaceUrl(value: String) {
-        if (value != url && parsed != null) {
-            parsed = null
-            parseError = null
+        if (value != url) {
+            if (parsing) stopPrevious()
+            if (parsed != null) {
+                parsed = null
+                parseError = null
+            }
         }
         url = value
     }
@@ -185,33 +219,37 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
 
     fun doParse() {
         if (session.url.isBlank() || session.parsing) return
-        // 先停掉上一次解析(含后台仍在跑的进程);保留 autoDownloadNext 标志
-        session.stopPrevious()
         // 从噪声文本中自动提取链接(对齐桌面版 extract_media_url)
         val cleaned = YdlEngine.extractMediaUrl(session.url)
         session.url = cleaned
+        // 每次解析使用独立进程号和代次；旧任务即使晚结束也不能覆盖新链接。
+        val attempt = session.beginAttempt()
         // 用应用级作用域:弹窗关闭后解析继续
         // 应用级任务仍可跨弹窗存活，但 UI 状态、Toast 与关闭弹窗必须在主线程执行。
-        session.job = SuApp.instance.appScope.launch(Dispatchers.Main.immediate) {
-            session.parsing = true
+        val parseJob = SuApp.instance.appScope.launch(
+            Dispatchers.Main.immediate,
+            start = kotlinx.coroutines.CoroutineStart.LAZY,
+        ) {
             try {
                 // 启动迁移先于引擎 ready；等待后再取文件，首次解析也不会漏掉旧版 Cookie。
                 YdlEngine.awaitReady()
                 val cookieFile = CookieStore.cookieFile(context).takeIf { it.exists() }
-                val result = YdlEngine.parse(cleaned, config, cookieFile)
+                val result = YdlEngine.parse(cleaned, config, cookieFile, attempt.processId)
+                if (!session.isCurrent(attempt)) return@launch
                 session.parsed = result
                 // 解析后保留空输入框；需要编辑标题时由右侧按钮主动填入。
                 customName = ""
                 // "解析并自动下载":完成后按默认设置直接开下
                 if (session.autoDownloadNext) {
                     session.autoDownloadNext = false
+                    session.finish(attempt)
                     startDownload(result, autoStarted = true)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
                 throw e
             } catch (e: Exception) {
                 // 用户主动停止导致的进程被杀,不算错误
-                if (!isActive) return@launch
+                if (!isActive || !session.isCurrent(attempt)) return@launch
                 val msg = YdlEngine.cleanError(e.message)
                 val lower = msg.lowercase()
                 session.parseError = when {
@@ -235,9 +273,11 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                     else -> msg
                 }
             } finally {
-                session.parsing = false
+                session.finish(attempt)
             }
         }
+        session.attachJob(attempt, parseJob)
+        parseJob.start()
     }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)

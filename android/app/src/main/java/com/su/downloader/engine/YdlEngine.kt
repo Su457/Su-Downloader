@@ -1,6 +1,7 @@
 package com.su.downloader.engine
 
 import android.content.Context
+import android.util.Log
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
@@ -12,9 +13,15 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URI
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * yt-dlp 引擎封装:初始化、解析、下载请求构建(镜像桌面版 build_ydl_options)、
@@ -22,9 +29,31 @@ import java.io.File
  */
 object YdlEngine {
 
+    private const val TAG = "YdlEngine"
+    private const val PARSE_TIMEOUT_MS = 60_000L
+    private const val PARSE_CACHE_TTL_NANOS = 5L * 60L * 1_000_000_000L
+    private const val PARSE_CACHE_MAX_ENTRIES = 12
+
     private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
     private val operationalReady = kotlinx.coroutines.CompletableDeferred<Unit>()
     private lateinit var appContext: Context
+    private val parseProcessSequence = AtomicLong(0)
+    private val parseCacheLock = Any()
+    private val parseCache = LinkedHashMap<ParseCacheKey, CachedParse>(16, 0.75f, true)
+
+    private data class ParseCacheKey(
+        val url: String,
+        val proxyEnabled: Boolean,
+        val proxyType: String,
+        val proxyUrl: String,
+        val advancedArgs: String,
+        val cookieSignature: String,
+    )
+
+    private data class CachedParse(
+        val result: ParsedVideo,
+        val expiresAtNanos: Long,
+    )
 
     /** 等待引擎就绪;初始化失败会抛出异常,调用方按失败处理 */
     suspend fun awaitReady() {
@@ -62,7 +91,10 @@ object YdlEngine {
     suspend fun update(context: Context): String? = withContext(Dispatchers.IO) {
         runCatching {
             when (YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)) {
-                YoutubeDL.UpdateStatus.DONE -> YoutubeDL.getInstance().versionName(context)
+                YoutubeDL.UpdateStatus.DONE -> {
+                    clearParseCache()
+                    YoutubeDL.getInstance().versionName(context)
+                }
                 else -> null
             }
         }.getOrNull()
@@ -99,8 +131,19 @@ object YdlEngine {
      * 与桌面版 cookie_fallback 一致:带 Cookie 解析失败且疑似登录/Cookie 问题时,
      * 自动匿名重试一次。
      */
-    suspend fun parse(url: String, config: AppConfig, cookieFile: File?): ParsedVideo {
+    suspend fun parse(
+        url: String,
+        config: AppConfig,
+        cookieFile: File?,
+        processId: String = newParseProcessId(),
+    ): ParsedVideo {
+        val startedAt = System.nanoTime()
         awaitReady()
+        val cacheKey = parseCacheKey(url, config, cookieFile)
+        cachedParse(cacheKey)?.let {
+            Log.d(TAG, "parse cache hit")
+            return it
+        }
         val cookieSnapshot = withContext(Dispatchers.IO) {
             CookieStore.createYtdlpSnapshot(
                 cookieFile,
@@ -109,36 +152,43 @@ object YdlEngine {
             )
         }
         return try {
-            try {
-                parseOnce(url, config, cookieSnapshot)
+            val result = try {
+                parseOnce(url, config, cookieSnapshot, processId, remainingParseMillis(startedAt))
             } catch (e: Exception) {
                 // X 的敏感内容必须保留登录态；匿名重试只会把真实认证错误覆盖成“No video”。
-                val isX = url.contains("x.com/", ignoreCase = true) ||
-                    url.contains("twitter.com/", ignoreCase = true) ||
-                    e.message.orEmpty().contains("[twitter]", ignoreCase = true)
+                val isX = isXUrl(url) || e.message.orEmpty().contains("[twitter]", ignoreCase = true)
                 if (cookieSnapshot != null && !isX && looksLikeAuthError(e.message.orEmpty())) {
-                    parseOnce(url, config, null)
+                    Log.i(TAG, "cookie authentication failed; retrying metadata anonymously")
+                    parseOnce(url, config, null, processId, remainingParseMillis(startedAt))
                 } else throw e
             }
+            cacheParse(cacheKey, result)
+            Log.d(TAG, "parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+            result
+        } catch (error: Exception) {
+            Log.d(TAG, "parse failed after ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+            throw error
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
         }
     }
 
-    /** 解析进程的固定 PID,用于"停止解析" */
-    const val PARSE_PID = "su-parse"
+    fun newParseProcessId(): String = "su-parse-${parseProcessSequence.incrementAndGet()}"
 
     /** 停止正在进行的解析(杀掉解析进程) */
-    fun cancelParseProcess() {
-        runCatching { YoutubeDL.getInstance().destroyProcessById(PARSE_PID) }
+    fun cancelParseProcess(processId: String?) {
+        if (processId.isNullOrBlank()) return
+        runCatching { YoutubeDL.getInstance().destroyProcessById(processId) }
     }
 
-    private fun looksLikeAuthError(message: String): Boolean {
+    internal fun looksLikeAuthError(message: String): Boolean {
         val m = message.lowercase()
         return listOf(
-            "sign in", "login", "log in", "cookies", "private", "members-only",
-            "member-only", "age", "403", "account", "need to be logged",
-        ).any { m.contains(it) }
+            "sign in", "login required", "log in", "need to be logged", "authentication required",
+            "fresh cookies", "cookies have expired", "cookies are no longer valid", "invalid cookies",
+            "private video", "this video is private", "members-only", "member-only",
+            "age-restricted", "age restricted", "confirm your age", "account is required",
+        ).any { m.contains(it) } || (m.contains("403") && m.contains("cookie"))
     }
 
     /** 错误信息清理(对齐桌面版 clean_ydl_error):去 ANSI 码、去前缀、取最后一行 */
@@ -151,22 +201,48 @@ object YdlEngine {
             .ifBlank { "未知错误" }
     }
 
-    private suspend fun parseOnce(url: String, config: AppConfig, cookieFile: File?): ParsedVideo =
+    internal fun buildParseRequest(url: String, config: AppConfig, cookieFile: File?): YoutubeDLRequest {
+        val request = YoutubeDLRequest(url)
+        applySharedOptions(request, config, cookieFile)
+        // 核心解析参数最后追加，防止高级参数把解析变成下载或恢复播放列表。
+        request.addOption("--no-playlist")
+        request.addOption("--dump-single-json")
+        request.addOption("--simulate")
+        request.addOption("--socket-timeout", 20)
+        request.addOption("--no-warnings")
+        request.addOption("--no-color")
+        return request
+    }
+
+    internal fun extractJsonPayload(output: String): String {
+        val trimmed = output.trim()
+        if (trimmed.startsWith('{') && trimmed.endsWith('}') &&
+            trimmed.contains("\"id\"") && trimmed.contains("\"title\"")
+        ) return trimmed
+
+        return output.lineSequence()
+            .map(String::trim)
+            .lastOrNull { line ->
+                line.startsWith('{') && line.endsWith('}') &&
+                    line.contains("\"id\"") && line.contains("\"title\"")
+            }
+            ?: throw IllegalStateException("解析器没有返回有效的视频信息")
+    }
+
+    private suspend fun parseOnce(
+        url: String,
+        config: AppConfig,
+        cookieFile: File?,
+        processId: String,
+        timeoutMillis: Long,
+    ): ParsedVideo =
         withContext(Dispatchers.IO) {
             awaitReady()
-            val request = YoutubeDLRequest(url)
-            request.addOption("--no-playlist")
-            request.addOption("--dump-single-json")
-            request.addOption("--simulate")
-            request.addOption("--socket-timeout", 20)
-            request.addOption("--no-warnings")
-            request.addOption("--no-color")
-            applySharedOptions(request, config, cookieFile)
+            val request = buildParseRequest(url, config, cookieFile)
 
-            // 带进程号执行,支持"停止解析";输出即单条 JSON,用 org.json 直接解析
-            val response = YoutubeDL.getInstance().execute(request, PARSE_PID, null)
+            val response = executeParseRequest(request, processId, timeoutMillis)
             coroutineContext.ensureActive()
-            val root = org.json.JSONObject(response.out.trim())
+            val root = org.json.JSONObject(extractJsonPayload(response.out))
 
             val formatsArr = root.optJSONArray("formats")
             val formats = buildList {
@@ -214,10 +290,108 @@ object YdlEngine {
                 webpageUrl = root.optString("webpage_url").ifBlank { url },
                 site = root.optString("extractor_key").ifBlank { "Other" },
                 formats = formats,
-                estimatedSize = formats.maxOfOrNull { it.filesize } ?: 0L,
+                estimatedSize = estimatedMediaSize(root, formats),
                 bestVideoEdge = bestVideoEdge(formats, rootWidth, rootHeight),
             )
         }
+
+    /** 优先使用 yt-dlp 已选流的总量；缺失时再按码率×时长估算，避免只取单个最大格式。 */
+    private fun estimatedMediaSize(root: org.json.JSONObject, formats: List<FormatInfo>): Long {
+        fun sizeOf(item: org.json.JSONObject): Long =
+            item.optLong("filesize", 0L).takeIf { it > 0L }
+                ?: item.optLong("filesize_approx", 0L).coerceAtLeast(0L)
+
+        val requested = root.optJSONArray("requested_formats")
+        var requestedSize = 0L
+        var requestedBitrate = 0.0
+        if (requested != null) {
+            for (i in 0 until requested.length()) {
+                val item = requested.optJSONObject(i) ?: continue
+                requestedSize += sizeOf(item)
+                requestedBitrate += item.optDouble("tbr", 0.0).coerceAtLeast(0.0)
+            }
+        }
+        val duration = root.optDouble("duration", 0.0).coerceAtLeast(0.0)
+        val bitrate = root.optDouble("tbr", 0.0).takeIf { it > 0.0 } ?: requestedBitrate
+        val bitrateEstimate = if (duration > 0.0 && bitrate > 0.0) {
+            (duration * bitrate * 1000.0 / 8.0).toLong()
+        } else 0L
+        return maxOf(
+            sizeOf(root),
+            requestedSize,
+            bitrateEstimate,
+            formats.maxOfOrNull { it.filesize } ?: 0L,
+        )
+    }
+
+    private suspend fun executeParseRequest(
+        request: YoutubeDLRequest,
+        processId: String,
+        timeoutMillis: Long,
+    ) = coroutineScope {
+        if (timeoutMillis <= 0L) throw ParseTimeoutException()
+        val timedOut = AtomicBoolean(false)
+        val watchdog = launch {
+            delay(timeoutMillis)
+            timedOut.set(true)
+            cancelParseProcess(processId)
+        }
+        try {
+            val response = YoutubeDL.getInstance().execute(request, processId, null)
+            if (timedOut.get()) throw ParseTimeoutException()
+            response
+        } catch (error: Exception) {
+            if (timedOut.get()) throw ParseTimeoutException()
+            throw error
+        } finally {
+            watchdog.cancel()
+        }
+    }
+
+    private class ParseTimeoutException : IllegalStateException("解析超时，请检查网络、代理或 Cookie 后重试")
+
+    private fun remainingParseMillis(startedAtNanos: Long): Long =
+        PARSE_TIMEOUT_MS - (System.nanoTime() - startedAtNanos) / 1_000_000L
+
+    private fun isXUrl(url: String): Boolean {
+        val host = runCatching { URI(url).host.orEmpty().removePrefix("www.").lowercase() }.getOrDefault("")
+        return host == "x.com" || host.endsWith(".x.com") ||
+            host == "twitter.com" || host.endsWith(".twitter.com")
+    }
+
+    private fun parseCacheKey(url: String, config: AppConfig, cookieFile: File?): ParseCacheKey {
+        fun fileStamp(file: File): String = if (file.exists()) {
+            "${file.length()}:${file.lastModified()}"
+        } else "-"
+        val cookieSignature = if (cookieFile == null) "none" else {
+            "${fileStamp(cookieFile)}:${fileStamp(File(cookieFile.path + ".bak"))}"
+        }
+        return ParseCacheKey(
+            url = url.trim(),
+            proxyEnabled = config.proxyEnabled,
+            proxyType = config.proxyType,
+            proxyUrl = config.proxyUrl.trim(),
+            advancedArgs = config.ytDlpArgs.trim(),
+            cookieSignature = cookieSignature,
+        )
+    }
+
+    private fun cachedParse(key: ParseCacheKey): ParsedVideo? = synchronized(parseCacheLock) {
+        val cached = parseCache[key] ?: return@synchronized null
+        if (System.nanoTime() >= cached.expiresAtNanos) {
+            parseCache.remove(key)
+            null
+        } else cached.result
+    }
+
+    private fun cacheParse(key: ParseCacheKey, result: ParsedVideo) = synchronized(parseCacheLock) {
+        parseCache[key] = CachedParse(result, System.nanoTime() + PARSE_CACHE_TTL_NANOS)
+        while (parseCache.size > PARSE_CACHE_MAX_ENTRIES) {
+            parseCache.remove(parseCache.entries.first().key)
+        }
+    }
+
+    private fun clearParseCache() = synchronized(parseCacheLock) { parseCache.clear() }
 
     /**
      * 用画面短边描述清晰度，避免把 1080x1920 的竖屏视频误判成 2K。
@@ -347,6 +521,15 @@ object YdlEngine {
 
     private val trailingJunk = charArrayOf(')', ']', '}', '》', '】', '"', '\'', '.', ',', ';', '。', '，', '、', '!', '?', '！', '？', '…', ' ', '\t', '\n', ':', '*')
 
+    private fun isKnownMediaUrl(candidate: String): Boolean {
+        val normalized = if (candidate.startsWith("www.", ignoreCase = true)) {
+            "https://$candidate"
+        } else candidate
+        val host = runCatching { URI(normalized).host.orEmpty().removePrefix("www.").lowercase() }
+            .getOrDefault("")
+        return KNOWN_HOSTS.any { known -> host == known || host.endsWith(".$known") }
+    }
+
     /**
      * 从噪声文本中提取媒体链接,移植桌面版 parser.extract_media_url:
      * 去零宽字符 / HTML 反转义 / %3a%2f 解码 / 剥尾部标点与不成对括号 / 偏好已知站点。
@@ -360,12 +543,12 @@ object YdlEngine {
         }
 
         val withScheme = Regex("""(?i)(?:https?://|www\.)[^\s<>"'()]+""").findAll(text).map { it.value }.toList()
-        var best = withScheme.firstOrNull { u -> KNOWN_HOSTS.any { u.contains(it, ignoreCase = true) } }
+        var best = withScheme.firstOrNull(::isKnownMediaUrl)
             ?: withScheme.firstOrNull()
         if (best == null) {
             val bare = Regex("""(?i)\b[\w-]+(?:\.[\w-]+)*\.(?:com|net|org|cn|tv|be|io|cc|me|ai)(?:/[^\s<>"'()]*)?""")
                 .findAll(text).map { it.value }.toList()
-            best = bare.firstOrNull { u -> KNOWN_HOSTS.any { u.contains(it, ignoreCase = true) } }
+            best = bare.firstOrNull(::isKnownMediaUrl)
                 ?: bare.firstOrNull()
             if (best != null && !best.startsWith("http", ignoreCase = true) && !best.startsWith("www.", ignoreCase = true)) {
                 best = "https://$best"

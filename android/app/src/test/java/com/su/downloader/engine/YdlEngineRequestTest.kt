@@ -80,6 +80,41 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `parse request keeps simulation and single item after advanced options`() {
+        val request = YdlEngine.buildParseRequest(
+            "https://example.com/video",
+            AppConfig(ytDlpArgs = "--no-simulate --yes-playlist --print %(title)s"),
+            null,
+        )
+        val command = request.buildCommand()
+        assertTrue(command.lastIndexOf("--simulate") > command.lastIndexOf("--no-simulate"))
+        assertTrue(command.lastIndexOf("--no-playlist") > command.lastIndexOf("--yes-playlist"))
+        assertTrue(request.hasOption("--dump-single-json"))
+    }
+
+    @Test
+    fun `auth fallback matcher does not mistake webpage or generic 403 for login error`() {
+        assertFalse(YdlEngine.looksLikeAuthError("Unable to download webpage: HTTP Error 403"))
+        assertFalse(YdlEngine.looksLikeAuthError("Failed to parse webpage data"))
+        assertTrue(YdlEngine.looksLikeAuthError("Sign in to confirm your age"))
+        assertTrue(YdlEngine.looksLikeAuthError("Please provide fresh cookies"))
+        assertTrue(YdlEngine.looksLikeAuthError("HTTP Error 403: supplied cookie is invalid"))
+    }
+
+    @Test
+    fun `json payload ignores diagnostic lines from advanced options`() {
+        val json = "{\"id\":\"42\",\"formats\":[],\"title\":\"demo\"}"
+        val output = "diagnostic before\n$json\ncustom print after"
+        assertEquals(json, YdlEngine.extractJsonPayload(output))
+    }
+
+    @Test
+    fun `media url preference validates hostname boundaries`() {
+        val raw = "广告 https://notyoutube.com/trap 正确链接 https://youtu.be/real-id"
+        assertEquals("https://youtu.be/real-id", YdlEngine.extractMediaUrl(raw))
+    }
+
+    @Test
     fun `result lookup never chooses subtitle or thumbnail`() {
         val dir = java.nio.file.Files.createTempDirectory("su-result-test").toFile()
         try {

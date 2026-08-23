@@ -3,6 +3,7 @@ package com.su.downloader.data
 import java.nio.file.Files
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -61,6 +62,20 @@ class CookieStoreTest {
             assertNotEquals(source.absolutePath, snapshot.absolutePath)
             snapshot.writeText("changed by yt-dlp")
             assertTrue(source.readText().contains("auth_token\tsecret"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+
+    @Test
+    fun `invalid saved cookie file is reported instead of silently parsing anonymously`() {
+        val root = Files.createTempDirectory("su-invalid-cookie").toFile()
+        val source = root.resolve("cookies.txt")
+        try {
+            source.writeText("# Netscape HTTP Cookie File\n")
+            assertThrows(IllegalStateException::class.java) {
+                CookieStore.createYtdlpSnapshot(source, root.resolve("work"), "test")
+            }
         } finally {
             root.deleteRecursively()
         }
