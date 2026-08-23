@@ -27,6 +27,7 @@ import androidx.compose.material.icons.outlined.FolderOpen
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -286,7 +287,16 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         parseJob.start()
     }
 
-    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = false)
+    val hasParsedResult = session.parsed != null
+    // 未解析时保留自然的半展开交互；已有解析结果时（包括关闭后再次点加号）
+    // 直接使用全高状态，避免先半展开再跳到全高。
+    val sheetState = rememberModalBottomSheetState(
+        skipPartiallyExpanded = hasParsedResult,
+        // 未解析时锁定半展开：禁止向上进入全高，但仍允许向下滑到隐藏。
+        confirmValueChange = { target ->
+            hasParsedResult || target != SheetValue.Expanded
+        },
+    )
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
     val contentOptions = remember { DownloadType.entries.map { it.name to it.label } }
@@ -326,6 +336,12 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
+        // 全高长表单只交给 LazyColumn 滚动，避免与外层弹窗拖动争抢手势。
+        // 未解析时仍保留原来的弹窗拖动与半展开体验。
+        sheetGesturesEnabled = !hasParsedResult,
+        dragHandle = if (hasParsedResult) null else {
+            { BottomSheetDefaults.DragHandle() }
+        },
         // 玻璃面板质感(对齐设计稿 02):深色半透明面板 + 62% 遮罩
         containerColor = if (dark) Color(0xF7131A30) else Color(0xFDFFFFFF),
         scrimColor = Color(0x9E050812),

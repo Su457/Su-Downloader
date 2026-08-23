@@ -81,10 +81,20 @@ private fun DownloadTask.hasPlayableVideoResult(): Boolean {
 /** 页面 01 · 下载队列 */
 @Composable
 fun QueueScreen() {
-    val tasks by SuApp.queueManager.tasks.collectAsState()
+    val liveTasks = SuApp.queueManager.tasks.collectAsState()
     val context = LocalContext.current
-    val anyActive = tasks.any { it.status == TaskStatus.STARTING || it.status == TaskStatus.DOWNLOADING }
     var showSheet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+    // 弹层打开期间，底层队列没有可见交互价值。使用打开瞬间的快照后不再读取
+    // 高频任务 State，避免下载进度更新带着整张底层页面和弹层一起重组。
+    var frozenTasks by remember { mutableStateOf<List<DownloadTask>?>(null) }
+    val tasks = frozenTasks ?: liveTasks.value
+    val anyActive = tasks.any { it.status == TaskStatus.STARTING || it.status == TaskStatus.DOWNLOADING }
+    val dismissSheet = remember {
+        {
+            showSheet = false
+            frozenTasks = null
+        }
+    }
     val bannerDismissed by androidx.compose.runtime.saveable.rememberSaveable {
         androidx.compose.runtime.mutableStateOf(false)
     }
@@ -172,7 +182,10 @@ fun QueueScreen() {
                 .size(60.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
-                .clickable { showSheet = true },
+                .clickable {
+                    frozenTasks = liveTasks.value
+                    showSheet = true
+                },
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -193,7 +206,7 @@ fun QueueScreen() {
         }
     }
     if (showSheet) {
-        NewTaskSheet(onDismiss = { showSheet = false })
+        NewTaskSheet(onDismiss = dismissSheet)
     }
 }
 
