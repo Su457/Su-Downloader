@@ -14,6 +14,7 @@ from core.gallery import (
     GalleryError,
     _image_suffix,
     classify_douyin_url,
+    extract_gallery_assets,
     parse_douyin_gallery,
     parse_gallery_detail,
 )
@@ -77,6 +78,27 @@ def test_parse_gallery_detail_normalization() -> None:
     assert info["duration"] is None
     assert info["upload_date"] == "20240310"
     assert info["thumbnail"].startswith("https://")
+
+
+def test_extract_gallery_assets_includes_live_photo_video() -> None:
+    detail = make_detail(1)
+    detail["images"][0]["video"] = {
+        "play_addr": {"url_list": ["https://v3.douyinvod.com/live-photo.mp4"]}
+    }
+    assets = extract_gallery_assets(detail)
+    assert assets[0].image_candidates[0].startswith("https://p3.douyinpic.com/")
+    assert assets[0].motion_candidates == ["https://v3.douyinvod.com/live-photo.mp4"]
+    assert assets[0].is_gif is False
+    info = parse_gallery_detail(detail, "https://www.douyin.com/note/1")
+    assert info["motion_count"] == 1
+
+
+def test_parse_gallery_detail_identifies_gif_metadata() -> None:
+    detail = make_detail(1)
+    detail["images"][0]["format"] = "gif"
+    info = parse_gallery_detail(detail, "https://www.douyin.com/note/1")
+    assert info["gif_count"] == 1
+    assert info["motion_count"] == 0
 
 
 def test_parse_gallery_detail_rejects_non_gallery() -> None:
@@ -273,6 +295,38 @@ def test_worker_downloads_all_images(tmp_path: Path, patched_gallery_http) -> No
     assert percentages[-1] == pytest.approx(99.5)
 
 
+def test_worker_downloads_live_photo_and_direct_gif(tmp_path: Path, monkeypatch) -> None:
+    from core import gallery
+
+    detail = make_detail(2)
+    detail["images"][0]["video"] = {
+        "play_addr": {"url_list": ["https://v3.douyinvod.com/live-photo"]}
+    }
+    detail["images"][1]["url_list"] = ["https://p3.douyinpic.com/animated"]
+    monkeypatch.setattr(gallery, "fetch_aweme_detail", lambda aweme_id, config: detail)
+
+    def fake_http_get(request, config, timeout, cookiejar=None):
+        url = request.full_url
+        if "douyinvod" in url:
+            return b"mp4-bytes", url, {"Content-Type": "video/mp4"}
+        if "animated" in url:
+            return b"gif-bytes", url, {"Content-Type": "image/gif"}
+        return b"jpeg-bytes", url, {"Content-Type": "image/jpeg"}
+
+    monkeypatch.setattr(gallery, "_http_get", fake_http_get)
+    worker = RecordingWorker(make_gallery_task(tmp_path), {})
+    worker.run()
+    folder = tmp_path / "trip"
+    assert sorted(path.name for path in folder.iterdir()) == [
+        "01.jpg",
+        "01_live.mp4",
+        "02.gif",
+    ]
+    finished = [event for event in worker.events if event[0] == "finished"]
+    assert finished[0][1]["image_count"] == 2
+    assert finished[0][1]["media_count"] == 3
+
+
 def test_worker_falls_back_to_next_cdn_url(tmp_path: Path, monkeypatch) -> None:
     from core import gallery
 
@@ -338,6 +392,18 @@ def test_worker_overwrite_clears_stale_numbered_files(tmp_path: Path, patched_ga
     assert not stale.exists()
     assert notes.exists()
     assert (folder / "01.jpg").read_bytes() == b"jpeg-bytes"
+
+
+def test_worker_overwrite_clears_stale_live_photo_file(
+    tmp_path: Path, patched_gallery_http
+) -> None:
+    folder = tmp_path / "trip"
+    folder.mkdir()
+    stale = folder / "01_live.mp4"
+    stale.write_bytes(b"stale-live-photo")
+    task = make_gallery_task(tmp_path, conflict_action="overwrite")
+    RecordingWorker(task, {}).run()
+    assert not stale.exists()
 
 
 def test_worker_fails_for_non_gallery_link(tmp_path: Path, monkeypatch) -> None:

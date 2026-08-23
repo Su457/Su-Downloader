@@ -438,16 +438,27 @@ class DownloadPage(QWidget):
         if kind == "video_subs":
             self.download_subtitle.setChecked(True)
 
-    def _apply_gallery_options(self) -> None:
-        """Lock the download options to image-gallery mode (no video/audio choices)."""
+    def _apply_gallery_options(self, info: dict[str, Any]) -> None:
+        """Lock options to gallery mode and describe animated resources honestly."""
+        motion_count = int(info.get("motion_count") or 0)
+        gif_count = int(info.get("gif_count") or 0)
+        if motion_count:
+            type_label = "实况图（原图 + 动态 MP4）"
+            format_label = "原图 + MP4"
+        elif gif_count:
+            type_label = "GIF / 动图（全部）"
+            format_label = "按原格式保存"
+        else:
+            type_label = "图集图片（全部）"
+            format_label = "按原格式保存"
         self._gallery_mode = True
         self.type_combo.blockSignals(True)
         self.type_combo.clear()
-        self.type_combo.addItem("图集图片（全部）", "gallery")
+        self.type_combo.addItem(type_label, "gallery")
         self.type_combo.blockSignals(False)
         self.format_combo.blockSignals(True)
         self.format_combo.clear()
-        self.format_combo.addItem("JPG 图片", "jpg")
+        self.format_combo.addItem(format_label, "jpg")
         self.format_combo.blockSignals(False)
         for widget in self._option_widgets():
             widget.setEnabled(False)
@@ -529,9 +540,20 @@ class DownloadPage(QWidget):
         self._parsed_url = str(info.get("webpage_url") or info.get("original_url") or "")
         self.video_title.setText(info["title"])
         if info.get("is_gallery"):
-            self._apply_gallery_options()
+            self._apply_gallery_options(info)
+            image_count = int(info.get("image_count") or 0)
+            motion_count = int(info.get("motion_count") or 0)
+            gif_count = int(info.get("gif_count") or 0)
+            if motion_count == image_count and motion_count:
+                media_summary = f"实况图 · {image_count} 张（原图 + 动态 MP4）"
+            elif motion_count:
+                media_summary = f"图集 · {image_count} 张（其中 {motion_count} 张实况）"
+            elif gif_count:
+                media_summary = f"GIF / 动图 · {image_count} 张"
+            else:
+                media_summary = f"图集 · {image_count} 张图片"
             self.video_meta.setText(
-                f'作者 {info.get("uploader", "--")}    图集 · {info.get("image_count", 0)} 张图片'
+                f'作者 {info.get("uploader", "--")}    {media_summary}'
                 f'    上传 {self._display_upload_date(info.get("upload_date", ""))}'
             )
         else:

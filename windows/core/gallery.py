@@ -43,7 +43,7 @@ API_HEADERS = {"User-Agent": USER_AGENT, "Referer": "https://www.douyin.com/"}
 
 NOTE_PATH = re.compile(r"^/(?:share/)?(?:note|slides)/(\d+)")
 VIDEO_PATH = re.compile(r"^/(?:share/)?video/(\d+)")
-IMAGE_NUMBER = re.compile(r"^\d+\.\w+$")
+IMAGE_NUMBER = re.compile(r"^\d+(?:_live)?\.\w+$")
 
 CONTENT_TYPE_EXT = {
     "image/jpeg": ".jpg",
@@ -56,6 +56,11 @@ CONTENT_TYPE_EXT = {
     "image/avif": ".avif",
     "image/bmp": ".bmp",
 }
+VIDEO_CONTENT_TYPE_EXT = {
+    "video/mp4": ".mp4",
+    "video/quicktime": ".mov",
+    "video/webm": ".webm",
+}
 URL_IMAGE_EXT = (
     ".jpg",
     ".jpeg",
@@ -67,6 +72,7 @@ URL_IMAGE_EXT = (
     ".avif",
     ".bmp",
 )
+URL_VIDEO_EXT = (".mp4", ".mov", ".webm")
 
 
 class GalleryError(Exception):
@@ -76,6 +82,14 @@ class GalleryError(Exception):
 class DouyinTarget(NamedTuple):
     aweme_id: str
     kind: str  # "note" (image gallery), "video" or "short" (unresolved share link)
+
+
+class GalleryAsset(NamedTuple):
+    """One gallery item and its optional Live Photo / animated companion."""
+
+    image_candidates: list[str]
+    motion_candidates: list[str]
+    is_gif: bool
 
 
 def classify_douyin_url(url: str) -> DouyinTarget | None:
@@ -195,26 +209,80 @@ def fetch_aweme_detail(aweme_id: str, config: dict[str, Any]) -> dict[str, Any]:
     return detail
 
 
-def extract_image_urls(detail: dict[str, Any]) -> list[list[str]]:
-    """Return candidate URL lists (per image) for an image-gallery aweme."""
-    groups: list[list[str]] = []
+def _url_candidates(value: Any) -> list[str]:
+    """Normalize the URL container shapes used by Douyin's web/app payloads."""
+    candidates: list[str] = []
+    if isinstance(value, str):
+        if value.startswith("http"):
+            candidates.append(value)
+    elif isinstance(value, list):
+        for item in value:
+            candidates.extend(_url_candidates(item))
+    elif isinstance(value, dict):
+        for key in ("url_list", "urlList", "src", "url"):
+            candidates.extend(_url_candidates(value.get(key)))
+    return list(dict.fromkeys(candidates))
+
+
+def _is_gif_item(item: dict[str, Any], candidates: list[str]) -> bool:
+    markers = (
+        item.get("format"),
+        item.get("image_type"),
+        item.get("imageType"),
+        item.get("mime_type"),
+        item.get("mimeType"),
+        item.get("type"),
+    )
+    if any("gif" in str(value or "").lower() for value in markers):
+        return True
+    return any(urlsplit(url).path.lower().endswith(".gif") for url in candidates)
+
+
+def extract_gallery_assets(detail: dict[str, Any]) -> list[GalleryAsset]:
+    """Extract static images plus Live Photo/GIF motion resources per item."""
+    assets: list[GalleryAsset] = []
     for item in detail.get("images") or []:
-        urls = [str(url) for url in (item.get("url_list") or []) if str(url).startswith("http")]
-        if not urls:
-            urls = [
-                str(url)
-                for url in (item.get("download_url_list") or [])
-                if str(url).startswith("http")
-            ]
-        if urls:
-            groups.append(urls)
-    return groups
+        if not isinstance(item, dict):
+            continue
+        image_candidates = _url_candidates(item.get("url_list") or item.get("urlList"))
+        if not image_candidates:
+            image_candidates = _url_candidates(
+                item.get("download_url_list") or item.get("downloadUrlList")
+            )
+
+        video = item.get("video") or {}
+        motion_candidates: list[str] = []
+        if isinstance(video, dict):
+            # Current web payload uses play_addr.url_list. Older/app-shaped
+            # payloads may expose playAddr[{src}] or only download_addr.
+            for key in ("play_addr", "playAddr", "download_addr", "downloadAddr"):
+                motion_candidates.extend(_url_candidates(video.get(key)))
+        motion_candidates = list(dict.fromkeys(motion_candidates))
+
+        if image_candidates or motion_candidates:
+            assets.append(
+                GalleryAsset(
+                    image_candidates,
+                    motion_candidates,
+                    _is_gif_item(item, image_candidates),
+                )
+            )
+    return assets
+
+
+def extract_image_urls(detail: dict[str, Any]) -> list[list[str]]:
+    """Return static candidate URL lists (kept for parser compatibility)."""
+    return [
+        asset.image_candidates
+        for asset in extract_gallery_assets(detail)
+        if asset.image_candidates
+    ]
 
 
 def parse_gallery_detail(detail: dict[str, Any], original_url: str) -> dict[str, Any]:
     """Normalize an aweme detail payload into the parser info-dict shape."""
-    image_groups = extract_image_urls(detail)
-    if not image_groups:
+    assets = extract_gallery_assets(detail)
+    if not assets:
         raise GalleryError("该链接不是图集（未找到图片），请确认分享的是图文/图集内容。")
     aweme_id = str(detail.get("aweme_id") or "")
     description = str(detail.get("desc") or "").strip()
@@ -226,6 +294,14 @@ def parse_gallery_detail(detail: dict[str, Any], original_url: str) -> dict[str,
         )
     except (TypeError, ValueError, OSError):
         upload_date = ""
+    thumbnail = next(
+        (
+            asset.image_candidates[0]
+            for asset in assets
+            if asset.image_candidates
+        ),
+        "",
+    )
     return {
         "id": aweme_id,
         "title": description or f"抖音图集-{aweme_id}",
@@ -233,7 +309,7 @@ def parse_gallery_detail(detail: dict[str, Any], original_url: str) -> dict[str,
         "duration": None,
         "upload_date": upload_date,
         "description": description,
-        "thumbnail": image_groups[0][0],
+        "thumbnail": thumbnail,
         "webpage_url": f"https://www.douyin.com/note/{aweme_id}",
         "original_url": original_url,
         "site": "Douyin",
@@ -241,7 +317,9 @@ def parse_gallery_detail(detail: dict[str, Any], original_url: str) -> dict[str,
         "estimated_size": 0,
         "best_height": 0,
         "is_gallery": True,
-        "image_count": len(image_groups),
+        "image_count": len(assets),
+        "motion_count": sum(bool(asset.motion_candidates) for asset in assets),
+        "gif_count": sum(asset.is_gif for asset in assets),
     }
 
 
@@ -270,6 +348,18 @@ def _image_suffix(url: str, content_type: str | None = None) -> str:
         if path.endswith(ext):
             return ".jpg" if ext == ".jpeg" else ext
     return ".jpg"
+
+
+def _motion_suffix(url: str, content_type: str | None = None) -> str:
+    if content_type:
+        suffix = VIDEO_CONTENT_TYPE_EXT.get(content_type.split(";")[0].strip().lower())
+        if suffix:
+            return suffix
+    path = urlsplit(url).path.lower()
+    for ext in URL_VIDEO_EXT:
+        if path.endswith(ext):
+            return ext
+    return ".mp4"
 
 
 class GalleryDownloadWorker(QObject):
@@ -318,17 +408,23 @@ class GalleryDownloadWorker(QObject):
         try:
             self.status_changed.emit(self.task.task_id, "downloading")
             logger.info("开始下载图集：%s (%s)", self.task.title, self.task.url)
-            image_groups = self._fetch_image_groups()
+            assets = self._fetch_assets()
             folder = self._prepare_folder()
-            saved, total_bytes = self._download_images(image_groups, folder)
+            saved, total_bytes = self._download_assets(assets, folder)
             cleanup_task_temp_directory(self.task)
-            logger.info("图集下载完成：%s -> %s（%d 张）", self.task.title, folder, len(saved))
+            logger.info(
+                "图集下载完成：%s -> %s（%d 项媒体）",
+                self.task.title,
+                folder,
+                len(saved),
+            )
             self.finished.emit(
                 self.task.task_id,
                 {
                     "result_path": str(folder),
                     "total_bytes": total_bytes,
-                    "image_count": len(saved),
+                    "image_count": len(assets),
+                    "media_count": len(saved),
                 },
             )
         except DownloadCancelled:
@@ -351,13 +447,13 @@ class GalleryDownloadWorker(QObject):
             raise GalleryError("无法从任务链接中解析出抖音图集 ID，请重新解析后再下载。")
         return target.aweme_id
 
-    def _fetch_image_groups(self) -> list[list[str]]:
+    def _fetch_assets(self) -> list[GalleryAsset]:
         # Always refetch: CDN URLs expire and retry/restore paths have no cache.
         detail = fetch_aweme_detail(self._resolve_aweme_id(), self.config)
-        image_groups = extract_image_urls(detail)
-        if not image_groups:
+        assets = extract_gallery_assets(detail)
+        if not assets:
             raise GalleryError("该链接不是图集（未找到图片），可能内容已被删除或设为私密。")
-        return image_groups
+        return assets
 
     def _prepare_folder(self) -> Path:
         output_dir = Path(self.task.output_dir).expanduser()
@@ -370,35 +466,57 @@ class GalleryDownloadWorker(QObject):
                     stale.unlink(missing_ok=True)
         return folder
 
-    def _download_images(self, image_groups: list[list[str]], folder: Path) -> tuple[list[Path], int]:
-        total = len(image_groups)
-        width = max(2, len(str(total)))
+    def _download_assets(
+        self, assets: list[GalleryAsset], folder: Path
+    ) -> tuple[list[Path], int]:
+        total = sum(
+            bool(asset.image_candidates) + bool(asset.motion_candidates)
+            for asset in assets
+        )
+        width = max(2, len(str(len(assets))))
         downloaded_bytes = 0
         saved: list[Path] = []
         started = time.monotonic()
-        for index, candidates in enumerate(image_groups, start=1):
-            self._check_control()
-            path, size = self._download_one(candidates, folder, index, width)
-            saved.append(path)
-            downloaded_bytes += size
-            elapsed = max(time.monotonic() - started, 0.001)
-            self.progress.emit(
-                self.task.task_id,
-                {
-                    "progress": min(99.5, index * 100 / total),
-                    "downloaded_bytes": downloaded_bytes,
-                    "total_bytes": 0,
-                    "speed": downloaded_bytes / elapsed,
-                    "eta": None,
-                    "status": "downloading",
-                },
+        completed = 0
+        for index, asset in enumerate(assets, start=1):
+            resources = (
+                (asset.image_candidates, "", False),
+                (asset.motion_candidates, "_live", True),
             )
+            for candidates, name_suffix, is_motion in resources:
+                if not candidates:
+                    continue
+                self._check_control()
+                path, size = self._download_one(
+                    candidates, folder, index, width, name_suffix, is_motion
+                )
+                saved.append(path)
+                downloaded_bytes += size
+                completed += 1
+                elapsed = max(time.monotonic() - started, 0.001)
+                self.progress.emit(
+                    self.task.task_id,
+                    {
+                        "progress": min(99.5, completed * 100 / total),
+                        "downloaded_bytes": downloaded_bytes,
+                        "total_bytes": 0,
+                        "speed": downloaded_bytes / elapsed,
+                        "eta": None,
+                        "status": "downloading",
+                    },
+                )
         return saved, downloaded_bytes
 
     def _download_one(
-        self, candidates: list[str], folder: Path, index: int, width: int
+        self,
+        candidates: list[str],
+        folder: Path,
+        index: int,
+        width: int,
+        name_suffix: str = "",
+        is_motion: bool = False,
     ) -> tuple[Path, int]:
-        stem = f"{index:0{width}d}"
+        stem = f"{index:0{width}d}{name_suffix}"
         errors: list[str] = []
         for url in candidates:
             self._check_control()
@@ -411,7 +529,12 @@ class GalleryDownloadWorker(QObject):
             if not data:
                 errors.append("返回空内容")
                 continue
-            suffix = _image_suffix(url, headers.get("Content-Type") if headers else None)
+            content_type = headers.get("Content-Type") if headers else None
+            suffix = (
+                _motion_suffix(url, content_type)
+                if is_motion
+                else _image_suffix(url, content_type)
+            )
             target = folder / f"{stem}{suffix}"
             if self.task.conflict_action == "skip" and target.exists():
                 return target, target.stat().st_size
