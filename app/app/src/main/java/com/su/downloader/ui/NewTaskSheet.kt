@@ -165,6 +165,8 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 quality = quality,
                 fileFormat = format,
                 subtitleLanguages = langs,
+                subtitleDownload = config.subtitleDownload,
+                subtitleEmbed = config.subtitleEmbed,
                 site = info.site,
                 thumbnail = info.thumbnail,
                 conflictAction = config.conflictAction,
@@ -190,11 +192,14 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         // 用应用级作用域:弹窗关闭后解析继续
         session.job = SuApp.instance.appScope.launch {
             session.parsing = true
-            val cookieFile = CookieStore.cookieFile(context).takeIf { it.exists() }
             try {
+                // 启动迁移先于引擎 ready；等待后再取文件，首次解析也不会漏掉旧版 Cookie。
+                YdlEngine.awaitReady()
+                val cookieFile = CookieStore.cookieFile(context).takeIf { it.exists() }
                 val result = YdlEngine.parse(cleaned, config, cookieFile)
                 session.parsed = result
-                customName = Formatter.safeFilename(result.title)
+                // 解析后保留空输入框；需要编辑标题时由右侧按钮主动填入。
+                customName = ""
                 // "解析并自动下载":完成后按默认设置直接开下
                 if (session.autoDownloadNext) {
                     session.autoDownloadNext = false
@@ -213,7 +218,14 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                     lower.contains("fresh cookies") ->
                         msg + "\n提示:该站点要求提供 Cookie。到 设置→网络与认证→登录账号 打开对应站点,页面加载后点「保存并返回」即可(抖音无需账号)"
                     lower.contains("no video could be found") ->
-                        msg + "\n提示:X/Twitter 很多推文需要登录才能看。到 设置→网络与认证→登录账号 → X 登录后重试(也适用于需要登录的其他站点)"
+                        when {
+                            !(cleaned.contains("x.com/", true) || cleaned.contains("twitter.com/", true) ||
+                                lower.contains("[twitter]")) -> msg
+                            !CookieStore.hasUsableXAuth(context) ->
+                                msg + "\n提示:没有检测到能发送给 X API 的 auth_token 与 ct0。请到 设置→网络与认证→登录账号 → X 重新登录并保存 Cookie"
+                            else ->
+                                msg + "\n提示:已检测到可用的 X 登录 Cookie。请确认该账号能在登录页直接播放此内容；若仍失败，请到 设置→引擎→检查更新 后重试"
+                        }
                     listOf(
                         "nsig", "signature", "javascript", "throttl", "not a bot", "update yt-dlp", "please update",
                     ).any { lower.contains(it) } ->
@@ -368,6 +380,7 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                     TaskFilenameInput(
                         value = customName,
                         onValueChange = { customName = it },
+                        onFillTitle = { customName = Formatter.safeFilename(info.title) },
                     )
                 }
 
@@ -710,12 +723,28 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
 }
 
 @Composable
-private fun TaskFilenameInput(value: String, onValueChange: (String) -> Unit) {
+private fun TaskFilenameInput(
+    value: String,
+    onValueChange: (String) -> Unit,
+    onFillTitle: () -> Unit,
+) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
         label = { Text("文件名", fontSize = 12.sp) },
         placeholder = { Text("留空则使用视频标题", fontSize = 13.sp) },
+        trailingIcon = {
+            Text(
+                "标题",
+                color = MaterialTheme.colorScheme.primary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(onClick = onFillTitle)
+                    .padding(horizontal = 7.dp, vertical = 5.dp),
+            )
+        },
         singleLine = true,
         shape = RoundedCornerShape(13.dp),
         colors = glassTextFieldColors(),

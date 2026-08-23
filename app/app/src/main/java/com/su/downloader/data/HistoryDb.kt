@@ -55,7 +55,10 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("file_format", task.fileFormat)
         json.put("filename", task.filename)
         json.put("output_dir", task.outputDir)
+        json.put("filename_allocated", task.filenameAllocated)
         json.put("subtitle_languages", org.json.JSONArray(task.subtitleLanguages))
+        json.put("subtitle_download", task.subtitleDownload)
+        json.put("subtitle_embed", task.subtitleEmbed)
         return json.toString()
     }
 

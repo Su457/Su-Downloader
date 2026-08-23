@@ -4,12 +4,14 @@ import android.app.Application
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.os.Build
 import android.util.Log
 import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.PendingTasks
 import com.su.downloader.engine.QueueManager
 import com.su.downloader.engine.YdlEngine
+import com.su.downloader.service.DownloadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -37,28 +39,30 @@ class SuApp : Application() {
         appScope.launch(Dispatchers.IO) {
             // 旧版按站点分文件的 Cookie 迁移到共享 cookies.txt
             runCatching { com.su.downloader.data.CookieStore.migrateLegacy(this@SuApp) }
+            // 必须先原子读取并批量导入，再允许空队列持久化；否则 Activity.onStop 会误删快照。
+            val startupConfig = configStore.config.first()
+            val restored = PendingTasks.restore(this@SuApp)
+            queueManager.restorePending(restored, startupConfig)
             val engineOk = runCatching { YdlEngine.init(this@SuApp) }
                 .onFailure { Log.e(TAG, "engine init failed", it) }
                 .isSuccess
             if (engineOk) {
-                // 恢复上次退出时未完成的任务(与桌面版一致)
-                val restored = PendingTasks.restore(this@SuApp)
-                restored.forEach { queueManager.addTask(it) }
                 // 启动时静默升级 yt-dlp:修复各站点解析变化(可在设置关闭)
-                val autoUpdate = runCatching {
-                    configStore.config.first().autoUpdateYtdlp
-                }.getOrDefault(true)
-                if (autoUpdate) {
+                if (startupConfig.autoUpdateYtdlp) {
                     runCatching {
                         com.yausername.youtubedl_android.YoutubeDL.getInstance()
                             .updateYoutubeDL(this@SuApp, com.yausername.youtubedl_android.YoutubeDL.UpdateChannel.STABLE)
                     }.onFailure { Log.w(TAG, "yt-dlp auto update failed: ${it.message}") }
                 }
+                YdlEngine.markOperationalReady()
+                queueManager.enableScheduling()
+                if (queueManager.hasActiveWork) runCatching { DownloadService.start(this@SuApp) }
             }
         }
     }
 
     private fun createNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         manager.createNotificationChannel(
             NotificationChannel(

@@ -1,5 +1,8 @@
 package com.su.downloader.ui.components
 
+import android.content.Intent
+import android.provider.DocumentsContract
+
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
@@ -30,6 +33,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.su.downloader.ui.theme.LocalIsDark
 import com.su.downloader.ui.theme.StatusColors
+
 
 /**
  * 构造带 Referer / UA 的图片请求,绕过 B 站图床等防盗链;
@@ -109,17 +113,34 @@ fun openFolderSafe(context: android.content.Context, filePath: String) {
     val sdcard = android.os.Environment.getExternalStorageDirectory().absolutePath
     val path = dir.absolutePath
     if (path.startsWith(sdcard)) {
-        val docId = "primary:" + path.removePrefix(sdcard).removePrefix("/")
-        runCatching {
-            val uri = android.provider.DocumentsContract.buildDocumentUri(
-                "com.android.externalstorage.documents", docId,
+
+        val docId = "primary:" + path
+            .removePrefix(sdcard)
+            .removePrefix("/")
+
+        val uri = DocumentsContract.buildDocumentUri(
+            "com.android.externalstorage.documents",
+            docId
+        )
+
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(
+                uri,
+                "vnd.android.document/directory"
             )
-            context.startActivity(
-                android.content.Intent(android.content.Intent.ACTION_VIEW).apply {
-                    setDataAndType(uri, "vnd.android.document/directory")
-                    addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
-                },
-            )
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+
+        val pm = context.packageManager
+
+        val activities = pm.queryIntentActivities(
+            intent,
+            0
+        )
+
+        if (activities.isNotEmpty()) {
+            // 优先打开支持目录浏览的文件管理器
+            context.startActivity(intent)
             return
         }
     }

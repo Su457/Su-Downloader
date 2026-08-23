@@ -33,6 +33,7 @@ import androidx.compose.material.icons.outlined.Movie
 import androidx.compose.material.icons.outlined.MusicNote
 import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.RuleFolder
+import androidx.compose.material.icons.outlined.Subtitles
 import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Terminal
 import androidx.compose.material3.AlertDialog
@@ -181,6 +182,31 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
                 }
             }
 
+            // ---------- 字幕 ----------
+            SectionLabel("字幕")
+            GlassCard {
+                Column {
+                    SettingSwitch(
+                        icon = Icons.Outlined.Subtitles,
+                        name = "嵌入字幕",
+                        sub = "选「视频+字幕」时封进视频文件(MP4/MKV/WebM 软字幕轨)",
+                        checked = config.subtitleEmbed,
+                    ) { v -> save { it[ConfigKeys.subtitleEmbed] = v } }
+                    SettingSwitch(
+                        icon = Icons.Outlined.Subtitles,
+                        name = "同时保留独立字幕文件",
+                        sub = "嵌入开启时额外保留一份 .srt/.vtt",
+                        checked = config.subtitleDownload,
+                    ) { v -> save { it[ConfigKeys.subtitleDownload] = v } }
+                    SettingInput(
+                        icon = Icons.Outlined.Language,
+                        name = "字幕语言",
+                        placeholder = "zh-Hans,en",
+                        value = config.subtitleLanguage,
+                    ) { v -> save { it[ConfigKeys.subtitleLanguage] = v } }
+                }
+            }
+
             // ---------- 网络与认证 ----------
             SectionLabel("网络与认证")
             GlassCard {
@@ -204,13 +230,14 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
                             value = config.proxyUrl,
                         ) { v -> save { it[ConfigKeys.proxyUrl] = v } }
                     }
-                    var cookieRevision by remember { mutableStateOf(0) }
-                    val savedSites = remember(cookieRevision) { CookieStore.savedSites(context) }
-                    var confirmClearCookies by remember { mutableStateOf(false) }
+        var cookieRevision by remember { mutableStateOf(0) }
+        val savedSites = remember(cookieRevision) { CookieStore.savedSites(context) }
+        var confirmClearCookies by remember { mutableStateOf(false) }
+        var clearingCookies by remember { mutableStateOf(false) }
                     SettingAction(
                         icon = Icons.Outlined.Cookie,
                         name = "登录账号",
-                        sub = if (savedSites.isEmpty()) "未登录 · 支持 YouTube / Bilibili"
+                        sub = if (savedSites.isEmpty()) "未登录 · 支持 YouTube / Bilibili / X"
                         else "已登录:${savedSites.joinToString("、")}",
                         value = "前往",
                         onClick = onOpenLogin,
@@ -226,17 +253,28 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
                     }
                     if (confirmClearCookies) {
                         AlertDialog(
-                            onDismissRequest = { confirmClearCookies = false },
+                            onDismissRequest = { if (!clearingCookies) confirmClearCookies = false },
                             title = { Text("清除 Cookie") },
                             text = { Text("将删除所有站点的登录凭证,需要时可重新在内置浏览器登录。") },
                             confirmButton = {
-                                TextButton(onClick = {
-                                    CookieStore.clear(context)
-                                    cookieRevision++
-                                    confirmClearCookies = false
-                                }) { Text("清除", color = Color(0xFFFF919C)) }
+                                TextButton(
+                                    enabled = !clearingCookies,
+                                    onClick = {
+                                        clearingCookies = true
+                                        CookieStore.clear(context) {
+                                            cookieRevision++
+                                            clearingCookies = false
+                                            confirmClearCookies = false
+                                        }
+                                    },
+                                ) { Text(if (clearingCookies) "清除中…" else "清除", color = Color(0xFFFF919C)) }
                             },
-                            dismissButton = { TextButton(onClick = { confirmClearCookies = false }) { Text("取消") } },
+                            dismissButton = {
+                                TextButton(
+                                    enabled = !clearingCookies,
+                                    onClick = { confirmClearCookies = false },
+                                ) { Text("取消") }
+                            },
                         )
                     }
                     SettingInput(

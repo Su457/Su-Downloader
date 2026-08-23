@@ -191,21 +191,52 @@ fun HistoryScreen() {
                 HistoryRow(
                     record = record,
                     onRetry = {
-                        val options = runCatching { JSONObject(record.optionsJson) }.getOrNull()
-                        val task = DownloadTask(
-                            url = record.url,
-                            title = record.title,
-                            outputDir = options?.optString("output_dir")?.ifBlank { null }
-                                ?: SuApp.queueManager.config.defaultDirectory,
-                            filename = options?.optString("filename")?.ifBlank { null }
-                                ?: Formatter.safeFilename(record.title),
-                            downloadType = DownloadType.from(options?.optString("download_type")),
-                            quality = options?.optString("quality")?.ifBlank { null } ?: "best",
-                            fileFormat = options?.optString("file_format")?.ifBlank { null } ?: "mp4",
-                            site = record.site,
-                            thumbnail = record.thumbnail,
-                        )
-                        SuApp.queueManager.addTask(task)
+                        val existing = SuApp.queueManager.task(record.taskId)
+                        if (existing != null) {
+                            if (existing.status in TaskStatus.TERMINAL) {
+                                SuApp.queueManager.retry(record.taskId)
+                            }
+                        } else {
+                            val options = runCatching { JSONObject(record.optionsJson) }.getOrNull()
+                            val subtitleLanguages = buildList {
+                                val array = options?.optJSONArray("subtitle_languages")
+                                if (array != null) {
+                                    for (index in 0 until array.length()) {
+                                        array.optString(index).takeIf { it.isNotBlank() }?.let(::add)
+                                    }
+                                }
+                            }.ifEmpty {
+                                SuApp.queueManager.config.subtitleLanguage.split(',')
+                                    .map { it.trim() }.filter { it.isNotBlank() }
+                                    .ifEmpty { listOf("zh-Hans", "en") }
+                            }
+                            val task = DownloadTask(
+                                taskId = record.taskId,
+                                url = record.url,
+                                title = record.title,
+                                outputDir = options?.optString("output_dir")?.ifBlank { null }
+                                    ?: SuApp.queueManager.config.defaultDirectory,
+                                filename = options?.optString("filename")?.ifBlank { null }
+                                    ?: Formatter.safeFilename(record.title),
+                                downloadType = DownloadType.from(options?.optString("download_type")),
+                                quality = options?.optString("quality")?.ifBlank { null } ?: "best",
+                                fileFormat = options?.optString("file_format")?.ifBlank { null } ?: "mp4",
+                                subtitleLanguages = subtitleLanguages,
+                                subtitleDownload = if (options?.has("subtitle_download") == true) {
+                                    options.optBoolean("subtitle_download")
+                                } else SuApp.queueManager.config.subtitleDownload,
+                                subtitleEmbed = if (options?.has("subtitle_embed") == true) {
+                                    options.optBoolean("subtitle_embed")
+                                } else SuApp.queueManager.config.subtitleEmbed,
+                                filenameAllocated = record.status == TaskStatus.FAILED &&
+                                    if (options?.has("filename_allocated") == true) {
+                                        options.optBoolean("filename_allocated")
+                                    } else true,
+                                site = record.site,
+                                thumbnail = record.thumbnail,
+                            )
+                            SuApp.queueManager.addTask(task)
+                        }
                         runCatching { DownloadService.start(context) }
                     },
                     onDelete = { deleteTarget = record },

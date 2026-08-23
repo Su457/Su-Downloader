@@ -2,6 +2,7 @@ package com.su.downloader.data
 
 import android.content.Context
 import android.net.Uri
+import android.util.AtomicFile
 import android.webkit.CookieManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -14,6 +15,8 @@ import java.io.File
  */
 object CookieStore {
 
+    private val fileLock = Any()
+
     /** 内置登录支持的站点:显示名 → 站点域名 */
     val SITES = linkedMapOf(
         "YouTube" to "youtube.com",
@@ -22,6 +25,14 @@ object CookieStore {
         "抖音" to "douyin.com",
     )
 
+    /** X 迁移后仍可能保留 twitter.com 域 Cookie，两个根域需成组保存/清理。 */
+    private val DOMAIN_GROUPS = mapOf(
+        "x.com" to listOf("x.com", "twitter.com"),
+        "twitter.com" to listOf("x.com", "twitter.com"),
+    )
+
+    private const val HTTP_ONLY_PREFIX = "#HttpOnly_"
+
     data class CookieSaveResult(val savedCount: Int, val hasAuthKey: Boolean)
 
     fun cookiesDir(context: Context): File = File(context.filesDir, "cookies").apply { mkdirs() }
@@ -29,24 +40,101 @@ object CookieStore {
     /** 所有站点共用的 Cookie 文件 */
     fun cookieFile(context: Context): File = File(cookiesDir(context), "cookies.txt")
 
-    /** 行 → 域名(去掉前导点);注释行返回 null */
+    private fun isCookieLine(line: String): Boolean =
+        line.isNotBlank() && (!line.startsWith("#") || line.startsWith(HTTP_ONLY_PREFIX)) &&
+            line.split('\t').size == 7
+
+    /** 行 → 域名(去掉 HttpOnly 标记与前导点);普通注释行返回 null */
     private fun lineDomain(line: String): String? {
-        if (line.isBlank() || line.startsWith("#")) return null
-        val d = line.substringBefore('\t').removePrefix(".").trim().lowercase()
+        if (!isCookieLine(line)) return null
+        val d = line.substringBefore('\t').removePrefix(HTTP_ONLY_PREFIX)
+            .removePrefix(".").trim().lowercase()
         return d.ifBlank { null }
     }
 
     private fun lineName(line: String): String? =
         line.split('\t').getOrNull(5)?.trim()?.ifBlank { null }
 
-    /** 该 Cookie 行是否属于 [host] 及其父域 */
-    private fun sameSite(lineDomain: String, host: String): Boolean {
-        var h = host.lowercase()
-        while (true) {
-            if (h == lineDomain) return true
-            if (!h.contains('.')) return false
-            h = h.substringAfter('.')
+    private fun lineValue(line: String): String? =
+        line.split('\t').getOrNull(6)?.trim()?.ifBlank { null }
+
+    private fun readLinesOrThrow(file: File): List<String> {
+        val backup = File(file.path + ".bak")
+        if (!file.exists() && !backup.exists()) return emptyList()
+        return if (backup.exists()) {
+            AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readLines() }
+        } else {
+            file.readLines(Charsets.UTF_8)
         }
+    }
+
+    private fun readLines(file: File): List<String> =
+        runCatching { readLinesOrThrow(file) }.getOrDefault(emptyList())
+
+    private fun writeAtomically(file: File, text: String) {
+        val atomic = AtomicFile(file)
+        var output: java.io.FileOutputStream? = null
+        try {
+            output = atomic.startWrite()
+            output.write(text.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(output)
+        } catch (error: Throwable) {
+            atomic.failWrite(output)
+            throw error
+        }
+    }
+
+    /** 根域、父域和子域都视为同一站点；裸 TLD 永远不参与匹配。 */
+    private fun sameSite(lineDomain: String, host: String): Boolean {
+        val domain = lineDomain.removePrefix(".").lowercase()
+        val normalizedHost = host.removePrefix("www.").lowercase()
+        if (!domain.contains('.') || !normalizedHost.contains('.')) return false
+        return domain == normalizedHost || domain.endsWith(".$normalizedHost") ||
+            normalizedHost.endsWith(".$domain")
+    }
+
+    private fun relatedDomains(host: String): List<String> {
+        val canonical = host.removePrefix("www.").lowercase()
+        return DOMAIN_GROUPS[canonical] ?: listOf(canonical)
+    }
+
+    /** Netscape Cookie 的标准 domain-match；用于确认 Cookie 真能发送给 api.x.com。 */
+    internal fun domainMatchesHost(cookieDomain: String, requestHost: String): Boolean {
+        val domain = cookieDomain.removePrefix(".").lowercase()
+        val host = requestHost.lowercase()
+        return domain.contains('.') && (host == domain || host.endsWith(".$domain"))
+    }
+
+    internal fun normalizedLegacyLine(line: String): String {
+        if (!isCookieLine(line)) return line
+        val parts = line.split('\t').toMutableList()
+        val httpOnly = parts[0].startsWith(HTTP_ONLY_PREFIX)
+        val domain = lineDomain(line)
+        val canonical = when (domain) {
+            "www.x.com" -> "x.com"
+            "www.twitter.com" -> "twitter.com"
+            else -> return line
+        }
+        parts[0] = (if (httpOnly) HTTP_ONLY_PREFIX else "") + ".$canonical"
+        parts[1] = "TRUE"
+        return parts.joinToString("\t")
+    }
+
+    private fun cookieNameValuePairs(raw: String): List<Pair<String, String>> =
+        raw.split(';').mapNotNull { entry ->
+            val index = entry.indexOf('=')
+            if (index <= 0) null else {
+                val name = entry.substring(0, index).trim()
+                val value = entry.substring(index + 1).trim()
+                if (name.isBlank() || value.isBlank()) null else name to value
+            }
+        }
+
+    /** Netscape 允许 expiry 为空表示会话 Cookie；非空非数字才是损坏记录。 */
+    private fun isUnexpired(expiryText: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean {
+        val raw = expiryText.trim()
+        if (raw.isBlank() || raw == "0") return true
+        return raw.toLongOrNull()?.let { it > nowSeconds } == true
     }
 
     /**
@@ -54,66 +142,151 @@ object CookieStore {
      * 幂等,可安全地每次启动调用。
      */
     fun migrateLegacy(context: Context) {
-        val dir = cookiesDir(context)
-        val target = cookieFile(context)
-        val merged = mutableListOf<String>()
-        val seen = HashSet<String>()
+        synchronized(fileLock) {
+            val dir = cookiesDir(context)
+            val target = cookieFile(context)
+            data class Candidate(val line: String, val canonical: Boolean, val expiryRank: Long)
+            val selected = linkedMapOf<String, Candidate>()
 
-        fun addLine(line: String) {
-            val parts = line.split('\t')
-            if (parts.size != 7) return
-            val key = parts[0].removePrefix(".") + "|" + parts[5]
-            if (seen.add(key)) merged += line
-        }
+            fun addLine(source: String): Boolean {
+                val line = normalizedLegacyLine(source)
+                if (!isCookieLine(line) || lineValue(line) == null) return false
+                val parts = line.split('\t')
+                if (!isUnexpired(parts[4])) return false
+                val key = lineDomain(line) + "|" + parts[2] + "|" + parts[5]
+                val candidate = Candidate(
+                    line = line,
+                    canonical = normalizedLegacyLine(source) == source,
+                    expiryRank = parts[4].trim().toLongOrNull() ?: 0L,
+                )
+                val previous = selected[key]
+                if (previous == null ||
+                    (!previous.canonical && candidate.canonical) ||
+                    previous.canonical == candidate.canonical && candidate.expiryRank >= previous.expiryRank
+                ) {
+                    selected[key] = candidate
+                }
+                return true
+            }
 
-        if (target.exists()) {
-            runCatching { target.readLines() }.getOrDefault(emptyList())
-                .filter { it.isNotBlank() && !it.startsWith("#") }
-                .forEach { addLine(it) }
-        }
-        dir.listFiles { f -> f.name.endsWith(".cookies.txt") && f.name != "cookies.txt" }?.forEach { legacy ->
-            runCatching { legacy.readLines() }.getOrDefault(emptyList())
-                .filter { it.isNotBlank() && !it.startsWith("#") }
-                .forEach { addLine(it) }
-            legacy.delete()
-        }
-        if (merged.isNotEmpty()) {
-            target.writeText((listOf("# Netscape HTTP Cookie File") + merged).joinToString("\n", postfix = "\n"))
+            val targetExists = target.exists() || File(target.path + ".bak").exists()
+            val targetLines = if (targetExists) {
+                runCatching { readLinesOrThrow(target) }.getOrElse { return@synchronized }
+            } else emptyList()
+            targetLines.filter(::isCookieLine).forEach(::addLine)
+            val legacyFiles = dir.listFiles { f ->
+                f.name.endsWith(".cookies.txt") && f.name != "cookies.txt"
+            }.orEmpty()
+            val successfullyMerged = mutableListOf<File>()
+            legacyFiles.forEach { legacy ->
+                val lines = runCatching { legacy.readLines() }.getOrNull() ?: return@forEach
+                var hadValidLine = false
+                lines.filter(::isCookieLine).forEach { hadValidLine = addLine(it) || hadValidLine }
+                if (hadValidLine) successfullyMerged += legacy
+            }
+            val merged = selected.values.map { it.line }
+            if (merged.isNotEmpty()) {
+                writeAtomically(
+                    target,
+                    (listOf("# Netscape HTTP Cookie File") + merged).joinToString("\n", postfix = "\n"),
+                )
+                // 只有共享文件安全落盘后才消费旧文件，避免迁移中断导致登录信息丢失。
+                successfullyMerged.forEach { it.delete() }
+            }
         }
     }
 
     /** 已保存登录的站点(域名 → 显示名) */
     fun savedSites(context: Context): List<String> {
         val file = cookieFile(context)
-        if (!file.exists()) return emptyList()
-        val domains = runCatching { file.readLines() }.getOrDefault(emptyList())
+        if (!file.exists() && !File(file.path + ".bak").exists()) return emptyList()
+        val domains = synchronized(fileLock) { readLines(file) }
             .mapNotNull { lineDomain(it) }
             .filter { it.contains('.') }  // 过滤爬域爬到的裸 TLD(com 等)
             .distinct()
-        return domains.map { domain ->
-            SITES.entries.firstOrNull { domain.endsWith(it.value) }?.key ?: domain
+        return buildList {
+            if (domains.any { it == "x.com" || it.endsWith(".x.com") || it == "twitter.com" || it.endsWith(".twitter.com") } &&
+                hasUsableCookie(file, "api.x.com", "auth_token") &&
+                hasUsableCookie(file, "api.x.com", "ct0")
+            ) add("X")
+            domains.forEach { domain ->
+                if (domain == "x.com" || domain.endsWith(".x.com") ||
+                    domain == "twitter.com" || domain.endsWith(".twitter.com")
+                ) return@forEach
+                add(SITES.entries.firstOrNull { domain.endsWith(it.value) }?.key ?: domain)
+            }
         }.distinct()
     }
 
-    /** 清除 Cookie;[site] 为站点显示名或域名,null 表示全部清除 */
-    fun clear(context: Context, site: String? = null) {
-        val file = cookieFile(context)
-        if (site == null) {
-            file.delete()
-            return
+    fun hasUsableXAuth(context: Context): Boolean =
+        hasUsableCookie(cookieFile(context), "api.x.com", "auth_token") &&
+            hasUsableCookie(cookieFile(context), "api.x.com", "ct0")
+
+    internal fun hasUsableCookie(file: File, requestHost: String, requiredName: String): Boolean {
+        val nowSeconds = System.currentTimeMillis() / 1000
+        return synchronized(fileLock) { readLines(file) }.any { line ->
+            if (!isCookieLine(line)) return@any false
+            val parts = line.split('\t')
+            isUnexpired(parts[4], nowSeconds) && parts[5] == requiredName && parts[6].isNotBlank() &&
+                lineDomain(line)?.let { domainMatchesHost(it, requestHost) } == true
         }
-        val domain = SITES[site] ?: site.lowercase()
-        if (!file.exists()) return
-        val kept = runCatching { file.readLines() }.getOrDefault(emptyList())
-            .filter { lineDomain(it)?.let { d -> !sameSite(d, domain) } != false }
-        if (kept.none { it.isNotBlank() && !it.startsWith("#") }) file.delete()
-        else file.writeText(kept.joinToString("\n", postfix = "\n"))
+    }
+
+    /** 清除 Cookie;[site] 为站点显示名或域名,null 表示全部清除 */
+    fun clear(context: Context, site: String? = null, onComplete: (() -> Unit)? = null) {
+        val file = cookieFile(context)
+        synchronized(fileLock) {
+            if (site == null) {
+                AtomicFile(file).delete()
+                // “清除登录凭证”同时退出内置浏览器，避免旧 WebView Cookie 被自动重新导出。
+                CookieManager.getInstance().removeAllCookies {
+                    CookieManager.getInstance().flush()
+                    onComplete?.invoke()
+                }
+                return
+            }
+            val domains = relatedDomains(SITES[site] ?: site.lowercase())
+            val existing = runCatching { readLinesOrThrow(file) }.getOrElse { return }
+            val kept = existing
+                .filter { lineDomain(it)?.let { d -> domains.none { host -> sameSite(d, host) } } != false }
+            if (kept.none(::isCookieLine)) AtomicFile(file).delete()
+            else writeAtomically(file, kept.joinToString("\n", postfix = "\n"))
+            onComplete?.invoke()
+        }
+    }
+
+    fun webViewHasCookie(siteUrl: String, requiredName: String): Boolean {
+        val host = Uri.parse(siteUrl).host?.removePrefix("www.") ?: return false
+        val manager = CookieManager.getInstance()
+        return relatedDomains(host).any { domain ->
+            listOf(domain, "www.$domain").any { queryHost ->
+                listOf("https", "http").any { scheme ->
+                    manager.getCookie("$scheme://$queryHost")
+                        ?.let(::cookieNameValuePairs)?.any { it.first == requiredName } == true
+                }
+            }
+        }
+    }
+
+    /** 每个 yt-dlp 进程只拿独立副本，防止其退出时并发重写共享 cookies.txt。 */
+    fun createYtdlpSnapshot(source: File?, directory: File, prefix: String): File? = synchronized(fileLock) {
+        if (source == null) return@synchronized null
+        val lines = readLines(source).filter(::isCookieLine)
+        if (lines.isEmpty()) return@synchronized null
+        directory.mkdirs()
+        val snapshot = File.createTempFile("su-$prefix-", ".cookies.txt", directory)
+        try {
+            snapshot.writeText((listOf("# Netscape HTTP Cookie File") + lines).joinToString("\n", postfix = "\n"))
+            snapshot
+        } catch (error: Throwable) {
+            snapshot.delete()
+            throw error
+        }
     }
 
     /**
-     * 从 WebView 抓取 [siteUrl] 所属域名(及其父域)的全部 Cookie,
-     * 合并进共享 cookies.txt:只替换该站点旧条目,其他站点保留。
-     * 始终从站点自身域名收 Cookie(与 WebView 当前停留页面无关)。
+     * 从 WebView 抓取 [siteUrl] 对应的规范根域 Cookie，合并进共享 cookies.txt。
+     * X 同时检查 x.com/twitter.com，但不会再把父域 Cookie 错写成 .www.x.com。
      *
      * @param requiredKey 登录成功才有的 Cookie 键(如 SAPISID/SESSDATA);
      *        新抓取缺关键键而共享文件里该站点已有 → 保留旧条目不覆盖
@@ -125,55 +298,75 @@ object CookieStore {
     ): CookieSaveResult = withContext(Dispatchers.IO) {
         val manager = CookieManager.getInstance()
         manager.flush()
-        val host = Uri.parse(siteUrl).host ?: return@withContext CookieSaveResult(0, false)
+        val host = Uri.parse(siteUrl).host?.removePrefix("www.")
+            ?: return@withContext CookieSaveResult(0, false)
+        val domains = relatedDomains(host)
 
-        val cookies = LinkedHashMap<String, Pair<String, String>>() // name -> (value, domain)
-        var domain = host
-        while (true) {
-            for (scheme in listOf("https", "http")) {
-                manager.getCookie("$scheme://$domain")?.let { raw ->
-                    raw.split(";").forEach { entry ->
-                        val idx = entry.indexOf('=')
-                        if (idx > 0) {
-                            val name = entry.substring(0, idx).trim()
-                            val value = entry.substring(idx + 1).trim()
-                            if (name.isNotEmpty() && !cookies.containsKey(name)) {
-                                cookies[name] = value to domain
-                            }
-                        }
+        // 先查规范根域；www 查询仅补充遗漏项，写入时仍归到正确根域。
+        val cookies = LinkedHashMap<String, Triple<String, String, String>>() // domain|name -> name,value,domain
+        domains.forEach { domain ->
+            listOf(domain, "www.$domain").forEach { queryHost ->
+                listOf("https", "http").forEach { scheme ->
+                    manager.getCookie("$scheme://$queryHost")?.let(::cookieNameValuePairs)?.forEach { (name, value) ->
+                        cookies.putIfAbsent("$domain|$name", Triple(name, value, domain))
                     }
                 }
             }
-            if (!domain.contains('.')) break
-            domain = domain.substringAfter('.')
         }
 
-        val hasKey = requiredKey != null && cookies.containsKey(requiredKey)
+        val authRequestHost = if (host == "x.com" || host == "twitter.com") "api.x.com" else host
+        val requiredKeys = when {
+            requiredKey == null -> emptySet()
+            (host == "x.com" || host == "twitter.com") && requiredKey == "auth_token" ->
+                setOf("auth_token", "ct0")
+            else -> setOf(requiredKey)
+        }
+        val hasKey = requiredKeys.isNotEmpty() && requiredKeys.all { required ->
+            cookies.values.any { (name, _, domain) ->
+                name == required && domainMatchesHost(domain, authRequestHost)
+            }
+        }
         val file = cookieFile(context)
-        val existing = runCatching { if (file.exists()) file.readLines() else emptyList() }.getOrDefault(emptyList())
+        synchronized(fileLock) {
+            val existing = runCatching { readLinesOrThrow(file) }.getOrElse {
+                return@withContext CookieSaveResult(0, false)
+            }
 
-        // 保护:新抓取缺关键登录凭证而旧条目里有 → 不动旧条目
-        val oldSiteHasKey = requiredKey != null && existing.any {
-            lineDomain(it)?.let { d -> sameSite(d, host) } == true && lineName(it) == requiredKey
-        }
-        if (requiredKey != null && !hasKey && oldSiteHasKey) {
-            return@withContext CookieSaveResult(0, false)
-        }
+            // 只保护仍有效的旧凭证；空值、过期值和损坏 expiry 都不算登录。
+            val oldSiteHasKey = requiredKeys.isNotEmpty() && requiredKeys.all { required ->
+                existing.any { line ->
+                    if (!isCookieLine(line) || lineName(line) != required || lineValue(line) == null) return@any false
+                    isUnexpired(line.split('\t')[4]) &&
+                        lineDomain(line)?.let { domainMatchesHost(it, authRequestHost) } == true
+                }
+            }
+            if (requiredKey != null && !hasKey && oldSiteHasKey) {
+                return@withContext CookieSaveResult(0, false)
+            }
 
-        if (cookies.isEmpty()) {
-            return@withContext CookieSaveResult(0, false)
-        }
+            // X 的 auth_token/ct0 必须成组替换，避免轮询中间态破坏原本可用的登录。
+            if (requiredKeys.size > 1 && !hasKey) {
+                return@withContext CookieSaveResult(0, false)
+            }
 
-        // 替换该站点旧条目,保留其他站点
-        val kept = existing.filter { line ->
-            lineDomain(line)?.let { d -> !sameSite(d, host) } != false
-        }.filter { it.isNotBlank() && !it.startsWith("#") }
+            if (cookies.isEmpty()) {
+                return@withContext CookieSaveResult(0, false)
+            }
 
-        val expiry = System.currentTimeMillis() / 1000 + 3600L * 24 * 730
-        val newLines = cookies.map { (name, pair) ->
-            ".${pair.second}\tTRUE\t/\tTRUE\t$expiry\t$name\t${pair.first}"
+            // 替换该站点旧条目,保留其他站点
+            val kept = existing.filter { line ->
+                lineDomain(line)?.let { d -> domains.none { domain -> sameSite(d, domain) } } != false
+            }.filter(::isCookieLine)
+
+            val expiry = System.currentTimeMillis() / 1000 + 3600L * 24 * 730
+            val newLines = cookies.values.map { (name, value, domain) ->
+                ".$domain\tTRUE\t/\tTRUE\t$expiry\t$name\t$value"
+            }
+            writeAtomically(
+                file,
+                (listOf("# Netscape HTTP Cookie File") + kept + newLines).joinToString("\n", postfix = "\n"),
+            )
+            CookieSaveResult(cookies.size, hasKey)
         }
-        file.writeText((listOf("# Netscape HTTP Cookie File") + kept + newLines).joinToString("\n", postfix = "\n"))
-        CookieSaveResult(cookies.size, hasKey)
     }
 }

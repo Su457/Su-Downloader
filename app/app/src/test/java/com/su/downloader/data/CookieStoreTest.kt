@@ -1,0 +1,68 @@
+package com.su.downloader.data
+
+import java.nio.file.Files
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CookieStoreTest {
+
+    @Test
+    fun `x auth cookie must domain-match api host`() {
+        assertFalse(CookieStore.domainMatchesHost(".www.x.com", "api.x.com"))
+        assertTrue(CookieStore.domainMatchesHost(".x.com", "api.x.com"))
+        assertTrue(CookieStore.domainMatchesHost(".twitter.com", "api.twitter.com"))
+    }
+
+    @Test
+    fun `legacy app x cookie is normalized to root domain`() {
+        val source = ".www.x.com\tTRUE\t/\tTRUE\t9999999999\tauth_token\tsecret"
+        val normalized = CookieStore.normalizedLegacyLine(source)
+        assertTrue(normalized.startsWith(".x.com\tTRUE"))
+
+        val httpOnly = "#HttpOnly_.www.x.com\tTRUE\t/\tTRUE\t9999999999\tauth_token\tsecret"
+        assertTrue(CookieStore.normalizedLegacyLine(httpOnly).startsWith("#HttpOnly_.x.com\tTRUE"))
+    }
+
+    @Test
+    fun `usable auth check rejects wrong domain and expired cookie`() {
+        val file = Files.createTempFile("su-cookie-test", ".txt").toFile()
+        try {
+            file.writeText("# Netscape HTTP Cookie File\n.www.x.com\tTRUE\t/\tTRUE\t9999999999\tauth_token\tsecret\n")
+            assertFalse(CookieStore.hasUsableCookie(file, "api.x.com", "auth_token"))
+
+            file.writeText("# Netscape HTTP Cookie File\n.x.com\tTRUE\t/\tTRUE\t1\tauth_token\tsecret\n")
+            assertFalse(CookieStore.hasUsableCookie(file, "api.x.com", "auth_token"))
+
+            file.writeText("# Netscape HTTP Cookie File\n.x.com\tTRUE\t/\tTRUE\t9999999999\tauth_token\tsecret\n")
+            assertTrue(CookieStore.hasUsableCookie(file, "api.x.com", "auth_token"))
+
+            file.writeText("# Netscape HTTP Cookie File\n.x.com\tTRUE\t/\tTRUE\t9999999999\tauth_token\t\n")
+            assertFalse(CookieStore.hasUsableCookie(file, "api.x.com", "auth_token"))
+
+            file.writeText("# Netscape HTTP Cookie File\n.x.com\tTRUE\t/\tTRUE\tbroken\tauth_token\tsecret\n")
+            assertFalse(CookieStore.hasUsableCookie(file, "api.x.com", "auth_token"))
+
+            file.writeText("# Netscape HTTP Cookie File\n.x.com\tTRUE\t/\tTRUE\t\tauth_token\tsecret\n")
+            assertTrue(CookieStore.hasUsableCookie(file, "api.x.com", "auth_token"))
+        } finally {
+            file.delete()
+        }
+    }
+
+    @Test
+    fun `yt dlp receives a private cookie snapshot`() {
+        val root = Files.createTempDirectory("su-cookie-snapshot").toFile()
+        val source = root.resolve("cookies.txt")
+        try {
+            source.writeText("# Netscape HTTP Cookie File\n.x.com\tTRUE\t/\tTRUE\t0\tauth_token\tsecret\n")
+            val snapshot = CookieStore.createYtdlpSnapshot(source, root.resolve("work"), "test")!!
+            assertNotEquals(source.absolutePath, snapshot.absolutePath)
+            snapshot.writeText("changed by yt-dlp")
+            assertTrue(source.readText().contains("auth_token\tsecret"))
+        } finally {
+            root.deleteRecursively()
+        }
+    }
+}

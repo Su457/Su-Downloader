@@ -19,9 +19,9 @@ data class AppConfig(
     val autoClassify: Boolean = true,
     val conflictAction: String = "rename",
     val rateLimit: String = "",
-    // subtitles
+    // subtitles(安卓端嵌入默认开启:选「视频+字幕」即封进视频,对齐用户预期)
     val subtitleDownload: Boolean = false,
-    val subtitleEmbed: Boolean = false,
+    val subtitleEmbed: Boolean = true,
     val subtitleLanguage: String = "zh-Hans,en",
     // network
     val proxyEnabled: Boolean = false,

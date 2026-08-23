@@ -1,6 +1,7 @@
 package com.su.downloader.engine
 
 import android.content.Context
+import com.su.downloader.data.CookieStore
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
@@ -10,6 +11,7 @@ import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -21,14 +23,29 @@ import java.io.File
 object YdlEngine {
 
     private val ready = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private val operationalReady = kotlinx.coroutines.CompletableDeferred<Unit>()
+    private lateinit var appContext: Context
 
     /** 等待引擎就绪;初始化失败会抛出异常,调用方按失败处理 */
-    suspend fun awaitReady() = ready.await()
+    suspend fun awaitReady() {
+        ready.await()
+        operationalReady.await()
+    }
+
+    /** 启动时的 yt-dlp 静默更新完成后放行解析与下载，避免读取正在替换的引擎文件。 */
+    fun markOperationalReady() {
+        operationalReady.complete(Unit)
+    }
 
     private val AUDIO_CODEC_WHITELIST = setOf("mp3", "flac", "m4a", "opus", "wav")
 
     fun init(context: Context) {
         try {
+            appContext = context.applicationContext
+            File(appContext.cacheDir, "yt-cookie-snapshots").apply {
+                deleteRecursively()
+                mkdirs()
+            }
             YoutubeDL.init(context)
             com.yausername.ffmpeg.FFmpeg.init(context)
             ready.complete(Unit)
@@ -84,12 +101,27 @@ object YdlEngine {
      */
     suspend fun parse(url: String, config: AppConfig, cookieFile: File?): ParsedVideo {
         awaitReady()
+        val cookieSnapshot = withContext(Dispatchers.IO) {
+            CookieStore.createYtdlpSnapshot(
+                cookieFile,
+                File(appContext.cacheDir, "yt-cookie-snapshots"),
+                "parse",
+            )
+        }
         return try {
-            parseOnce(url, config, cookieFile)
-        } catch (e: Exception) {
-            if (cookieFile != null && looksLikeAuthError(e.message.orEmpty())) {
-                parseOnce(url, config, null)
-            } else throw e
+            try {
+                parseOnce(url, config, cookieSnapshot)
+            } catch (e: Exception) {
+                // X 的敏感内容必须保留登录态；匿名重试只会把真实认证错误覆盖成“No video”。
+                val isX = url.contains("x.com/", ignoreCase = true) ||
+                    url.contains("twitter.com/", ignoreCase = true) ||
+                    e.message.orEmpty().contains("[twitter]", ignoreCase = true)
+                if (cookieSnapshot != null && !isX && looksLikeAuthError(e.message.orEmpty())) {
+                    parseOnce(url, config, null)
+                } else throw e
+            }
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
         }
     }
 
@@ -184,10 +216,15 @@ object YdlEngine {
             )
         }
 
-    /** 与桌面版 QUALITY_FORMATS 一致的画质 → yt-dlp 格式串映射 */
-    private fun qualityFormat(quality: String): String = when (quality) {
-        "best", "" -> "bv*+ba/b"
-        else -> "bestvideo[height<=$quality]+bestaudio/best[height<=$quality]"
+    /** 画质与目标容器共同约束格式；末尾保留通用回退以兼容非 YouTube 站点。 */
+    private fun qualityFormat(quality: String, container: String): String {
+        val height = if (quality.isBlank() || quality == "best") "" else "[height<=$quality]"
+        val generic = "bv*$height+ba/b$height"
+        return when (container.lowercase()) {
+            "mp4" -> "bv*[ext=mp4]$height+ba[ext=m4a]/b[ext=mp4]$height/$generic"
+            "webm" -> "bv*[ext=webm]$height+ba[ext=webm]/b[ext=webm]$height/$generic"
+            else -> generic
+        }
     }
 
     /**
@@ -202,9 +239,7 @@ object YdlEngine {
     ): YoutubeDLRequest {
         val request = YoutubeDLRequest(task.url)
 
-        val isAudio = task.downloadType == DownloadType.AUDIO ||
-            task.downloadType == DownloadType.MP3 ||
-            task.fileFormat in AUDIO_CODEC_WHITELIST
+        val isAudio = isAudioTask(task)
 
         if (isAudio) {
             request.addOption("-f", "ba/b")
@@ -212,8 +247,10 @@ object YdlEngine {
             request.addOption("--audio-format", task.fileFormat)
             request.addOption("--audio-quality", "0")
         } else {
-            request.addOption("-f", qualityFormat(task.quality))
+            request.addOption("-f", qualityFormat(task.quality, task.fileFormat))
             request.addOption("--merge-output-format", task.fileFormat)
+            // merge-output-format 在无需合并的单流上会被忽略；remux 保证字幕转换所依据的最终容器。
+            request.addOption("--remux-video", task.fileFormat)
         }
 
         request.addOption("-o", File(task.outputDir, "${task.filename}.%(ext)s").absolutePath)
@@ -222,14 +259,32 @@ object YdlEngine {
         request.addOption("--socket-timeout", 20)
         request.addOption("--retries", config.retries)
         request.addOption("--paths", "temp:${tempDir.absolutePath}")
-
-        // 字幕(与桌面版一致:下载 srt/best,可选嵌入)
-        if (task.downloadType == DownloadType.VIDEO_SUBS || config.subtitleDownload) {
+        // 字幕配置在创建任务时固化，排队/重启期间修改全局设置不会改变旧任务行为。
+        if (requestsSubtitles(task)) {
             request.addOption("--write-subs")
             request.addOption("--write-auto-subs")
             request.addOption("--sub-langs", task.subtitleLanguages.joinToString(","))
-            request.addOption("--sub-format", "srt/best")
-            if (config.subtitleEmbed) request.addOption("--embed-subs")
+            val container = task.fileFormat.lowercase()
+            request.addOption(
+                "--sub-format",
+                when (container) {
+                    "webm" -> "vtt/best"
+                    "mkv" -> "ass/srt/vtt/best"
+                    else -> "srt/best"
+                },
+            )
+            if (task.subtitleEmbed) {
+                // MP4/WebM 对字幕编码有限制；MKV 可直接保留 ASS/VTT 样式，不强制转 SRT。
+                when (container) {
+                    "webm" -> request.addOption("--convert-subs", "vtt")
+                    "mp4" -> request.addOption("--convert-subs", "srt")
+                }
+                request.addOption("--embed-subs")
+                if (!task.subtitleDownload) {
+                    // 嵌入后不保留 sidecar；与“同时保留独立字幕文件”开关语义一致。
+                    request.addOption("--compat-options", "no-keep-subs")
+                }
+            }
         }
 
         // 文件冲突策略(rename 已在入队前通过唯一文件名处理)
@@ -243,10 +298,23 @@ object YdlEngine {
         if (rate.isNotEmpty() && rate != "0") request.addOption("--limit-rate", rate)
 
         applySharedOptions(request, config, cookieFile)
+        // 这些输出是队列进度正确性的协议，放在高级参数之后，避免 --quiet/--no-progress 覆盖。
+        request.addOption("--print", ProgressOutputParser.PLAN_TEMPLATE)
+        request.addOption("--progress-template", ProgressOutputParser.PROGRESS_TEMPLATE)
+        request.addOption("--no-color")
+        request.addOption("--no-quiet")
+        request.addOption("--progress")
+        request.addOption("--newline")
+        request.addOption("--progress-delta", "0.2")
         return request
     }
 
-    private val sizeUnit = mapOf("KiB" to 1024.0, "MiB" to 1024.0 * 1024, "GiB" to 1024.0 * 1024 * 1024, "TiB" to 1024.0 * 1024 * 1024 * 1024)
+    private fun isAudioTask(task: DownloadTask): Boolean =
+        task.downloadType == DownloadType.AUDIO || task.downloadType == DownloadType.MP3 ||
+            task.fileFormat.lowercase() in AUDIO_CODEC_WHITELIST
+
+    fun requestsSubtitles(task: DownloadTask): Boolean =
+        !isAudioTask(task) && task.downloadType == DownloadType.VIDEO_SUBS
 
     /** 已知站点(与桌面版 parser.py 偏好主机一致) */
     private val KNOWN_HOSTS = listOf(
@@ -294,28 +362,39 @@ object YdlEngine {
         return url
     }
 
-    data class ProgressLine(val downloadedBytes: Long, val totalBytes: Long, val speed: Long)
+    /** 解析 yt-dlp 进度行，包含百分比/字节/速度/ETA，覆盖完成行与 Unknown。 */
+    fun parseProgressLine(line: String): ParsedProgressLine? = ProgressOutputParser.parseProgress(line)
 
-    /** 解析 yt-dlp 进度行:[download]  45.3% of  ~283.45MiB at  3.21MiB/s ETA 00:01:21 */
-    fun parseProgressLine(line: String): ProgressLine? {
-        val m = Regex(
-            "\\[download\\]\\s+(\\d+(?:\\.\\d+)?)%\\s+of\\s+~?\\s*([\\d.]+)(KiB|MiB|GiB|TiB)(?:\\s+at\\s+~?\\s*([\\d.]+)(KiB|MiB|GiB|TiB)/s)?"
-        ).find(line) ?: return null
-        val total = (m.groupValues[2].toDouble() * (sizeUnit[m.groupValues[3]] ?: 1.0)).toLong()
-        val speed = if (m.groupValues[4].isNotBlank()) {
-            (m.groupValues[4].toDouble() * (sizeUnit[m.groupValues[5]] ?: 1.0)).toLong()
-        } else 0L
-        return ProgressLine(
-            downloadedBytes = (m.groupValues[1].toDouble() / 100.0 * total).toLong(),
-            totalBytes = total,
-            speed = speed,
-        )
+    data class ProcessingInfo(val label: String, val isFinalMediaStage: Boolean)
+
+    /** 后处理阶段；字幕/缩略图转换可能发生在媒体下载前，不能锁死后续下载进度。 */
+    fun processingInfo(line: String): ProcessingInfo? = when {
+        line.startsWith("[EmbedSubtitle]") -> ProcessingInfo("嵌入字幕", true)
+        line.startsWith("[Merger]") -> ProcessingInfo("合并音视频", true)
+        line.startsWith("[ExtractAudio]") -> ProcessingInfo("提取音频", true)
+        line.startsWith("[Metadata]") -> ProcessingInfo("写入元数据", true)
+        line.startsWith("[VideoRemuxer]") -> ProcessingInfo("转换封装", true)
+        line.startsWith("[VideoConvertor]") -> ProcessingInfo("转换视频", true)
+        line.startsWith("[Fixup") -> ProcessingInfo("修复媒体文件", true)
+        line.startsWith("[ModifyChapters]") -> ProcessingInfo("写入章节", true)
+        line.startsWith("[SplitChapters]") -> ProcessingInfo("拆分章节", true)
+        line.startsWith("[MoveFiles]") -> ProcessingInfo("整理文件", true)
+        line.startsWith("[SubtitleConvertor]") -> ProcessingInfo("转换字幕", false)
+        line.startsWith("[ThumbnailsConvertor]") -> ProcessingInfo("转换封面", false)
+        else -> null
     }
 
-    /** 是否进入合并/转码/嵌入阶段 */
-    fun isProcessingLine(line: String): Boolean =
-        line.contains("[Merger]") || line.contains("[ExtractAudio]") ||
-            line.contains("[EmbedSubtitle]") || line.contains("[Metadata]")
+    fun isProcessingLine(line: String): Boolean = processingInfo(line) != null
+
+    fun isProgressBoundaryLine(line: String): Boolean = ProgressOutputParser.isBoundaryLine(line)
+
+    fun isSubtitleEmbedSuccessLine(line: String): Boolean =
+        line.startsWith("[EmbedSubtitle]") && line.contains("Embedding subtitles in", ignoreCase = true)
+
+    fun isNoSubtitlesLine(line: String): Boolean =
+        line.contains("There are no subtitles", ignoreCase = true) ||
+            line.contains("doesn't have subtitles", ignoreCase = true) ||
+            line.contains("aren't any subtitles", ignoreCase = true)
 
     /**
      * 下载结束后在输出目录里找最终文件。
@@ -324,14 +403,25 @@ object YdlEngine {
     fun findResultFile(task: DownloadTask, existingBefore: Set<String> = emptySet()): File? {
         val dir = File(task.outputDir)
         if (!dir.isDirectory) return null
+        val mediaExtensions = setOf(
+            "mp4", "mkv", "webm", "mov", "m4v", "avi", "flv", "ts", "m2ts",
+            "mp3", "m4a", "flac", "opus", "ogg", "oga", "wav", "aac",
+        )
+        fun isMedia(file: File): Boolean =
+            file.isFile && file.extension.lowercase() in mediaExtensions &&
+                !file.name.endsWith(".part") && !file.name.contains(".ytdl")
+        fun best(candidates: List<File>): File? = candidates.maxWithOrNull(
+            compareBy<File> { if (it.extension.equals(task.fileFormat, true)) 1 else 0 }
+                .thenBy { it.lastModified() },
+        )
         val exact = dir.listFiles()
-            ?.filter { it.isFile && it.nameWithoutExtension == task.filename && !it.name.endsWith(".part") }
-            ?.maxByOrNull { it.lastModified() }
+            ?.filter { isMedia(it) && it.nameWithoutExtension == task.filename }
+            ?.let(::best)
         if (exact != null) return exact
         if (task.filename.contains("%(")) {
             return dir.listFiles()
-                ?.filter { it.isFile && !existingBefore.contains(it.absolutePath) && !it.name.endsWith(".part") && !it.name.contains(".ytdl") }
-                ?.maxByOrNull { it.lastModified() }
+                ?.filter { isMedia(it) && !existingBefore.contains(it.absolutePath) }
+                ?.let(::best)
         }
         return null
     }

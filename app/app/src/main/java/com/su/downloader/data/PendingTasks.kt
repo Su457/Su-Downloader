@@ -1,6 +1,7 @@
 package com.su.downloader.data
 
 import android.content.Context
+import android.util.AtomicFile
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.TaskStatus
@@ -16,51 +17,116 @@ import java.io.File
  */
 object PendingTasks {
 
+    data class RestoreResult(
+        val tasks: List<DownloadTask>,
+        /** false 表示损坏快照也无法另存保护，此时禁止空队列覆盖原文件。 */
+        val canPersist: Boolean,
+    )
+
+    private val fileLock = Any()
+
     private fun file(context: Context): File = File(context.filesDir, "pending_tasks.json")
 
-    suspend fun save(context: Context, tasks: List<DownloadTask>) = withContext(Dispatchers.IO) {
-        val running = tasks.filter { it.status in TaskStatus.RUNNING && it.status != TaskStatus.CANCELLING }
-        val f = file(context)
-        if (running.isEmpty()) {
-            f.delete()
-            return@withContext
+    private fun writeAtomically(file: File, text: String) {
+        val atomic = AtomicFile(file)
+        var output: java.io.FileOutputStream? = null
+        try {
+            output = atomic.startWrite()
+            output.write(text.toByteArray(Charsets.UTF_8))
+            atomic.finishWrite(output)
+        } catch (error: Throwable) {
+            atomic.failWrite(output)
+            throw error
         }
-        val array = JSONArray()
-        for (t in running) {
-            array.put(JSONObject().apply {
-                put("url", t.url)
-                put("title", t.title)
-                put("output_dir", t.outputDir)
-                put("filename", t.filename)
-                put("download_type", t.downloadType.name)
-                put("quality", t.quality)
-                put("file_format", t.fileFormat)
-                put("subtitle_languages", JSONArray(t.subtitleLanguages))
-                put("site", t.site)
-                put("thumbnail", t.thumbnail)
-                put("conflict_action", t.conflictAction)
-            })
-        }
-        f.writeText(array.toString())
     }
 
-    suspend fun restore(context: Context): List<DownloadTask> = withContext(Dispatchers.IO) {
-        val f = file(context)
-        if (!f.exists()) return@withContext emptyList()
-        val restored = mutableListOf<DownloadTask>()
-        runCatching {
-            val array = JSONArray(f.readText())
+    private fun preserveCorrupt(context: Context, text: String? = null): Boolean = runCatching {
+        val target = File(context.filesDir, "pending_tasks.corrupt.json")
+        if (text != null) {
+            writeAtomically(target, text)
+        } else {
+            val source = listOf(File(file(context).path + ".bak"), file(context)).firstOrNull { it.isFile }
+                ?: return@runCatching false
+            source.copyTo(target, overwrite = true)
+        }
+        true
+    }.getOrDefault(false)
+
+    suspend fun save(context: Context, tasks: () -> List<DownloadTask>) = withContext(Dispatchers.IO) {
+        synchronized(fileLock) {
+            // 在真正持有文件锁后再取最新队列，旧的异步保存不能复活已完成任务。
+            val running = tasks().filter { it.status in TaskStatus.RUNNING && it.status != TaskStatus.CANCELLING }
+            val atomic = AtomicFile(file(context))
+            if (running.isEmpty()) {
+                atomic.delete()
+                return@synchronized
+            }
+            val array = JSONArray()
+            for (t in running) {
+                array.put(JSONObject().apply {
+                    put("task_id", t.taskId)
+                    put("url", t.url)
+                    put("title", t.title)
+                    put("output_dir", t.outputDir)
+                    put("filename", t.filename)
+                    put("download_type", t.downloadType.name)
+                    put("quality", t.quality)
+                    put("file_format", t.fileFormat)
+                    put("subtitle_languages", JSONArray(t.subtitleLanguages))
+                    put("subtitle_download", t.subtitleDownload)
+                    put("subtitle_embed", t.subtitleEmbed)
+                    put("site", t.site)
+                    put("thumbnail", t.thumbnail)
+                    put("conflict_action", t.conflictAction)
+                    put("filename_allocated", t.filenameAllocated)
+                    put("status", t.status)
+                    put("progress", t.progress.toDouble())
+                    put("downloaded_bytes", t.downloadedBytes)
+                    put("total_bytes", t.totalBytes)
+                    put("created_at", t.createdAt)
+                })
+            }
+            writeAtomically(file(context), array.toString())
+        }
+    }
+
+    suspend fun restore(context: Context): RestoreResult = withContext(Dispatchers.IO) {
+        synchronized(fileLock) {
+            val f = file(context)
+            if (!f.exists() && !File(f.path + ".bak").exists()) {
+                return@synchronized RestoreResult(emptyList(), canPersist = true)
+            }
+            val restored = mutableListOf<DownloadTask>()
+            val source = runCatching {
+                AtomicFile(f).openRead().bufferedReader(Charsets.UTF_8).use { it.readText() }
+            }.getOrElse {
+                return@synchronized RestoreResult(emptyList(), preserveCorrupt(context))
+            }
+            val array = runCatching { JSONArray(source) }.getOrElse {
+                return@synchronized RestoreResult(emptyList(), preserveCorrupt(context, source))
+            }
+            var hadInvalidEntry = false
             for (i in 0 until array.length()) {
-                val o = array.getJSONObject(i)
+                val o = array.optJSONObject(i)
+                if (o == null) {
+                    hadInvalidEntry = true
+                    continue
+                }
                 val url = o.optString("url")
                 val title = o.optString("title")
                 val outputDir = o.optString("output_dir")
                 val filename = o.optString("filename")
-                if (url.isBlank() || title.isBlank() || outputDir.isBlank() || filename.isBlank()) continue
+                if (url.isBlank() || title.isBlank() || outputDir.isBlank() || filename.isBlank()) {
+                    hadInvalidEntry = true
+                    continue
+                }
                 val langs = mutableListOf<String>()
                 val langArray = o.optJSONArray("subtitle_languages")
                 if (langArray != null) for (j in 0 until langArray.length()) langs += langArray.optString(j)
                 restored += DownloadTask(
+                    taskId = o.optString("task_id").ifBlank {
+                        java.util.UUID.randomUUID().toString().replace("-", "")
+                    },
                     url = url,
                     title = title,
                     outputDir = outputDir,
@@ -69,13 +135,41 @@ object PendingTasks {
                     quality = o.optString("quality").ifBlank { "best" },
                     fileFormat = o.optString("file_format").ifBlank { "mp4" },
                     subtitleLanguages = langs.ifEmpty { listOf("zh-Hans", "en") },
+                    subtitleDownload = o.optBoolean("subtitle_download", false),
+                    subtitleEmbed = o.optBoolean("subtitle_embed", true),
                     site = o.optString("site").ifBlank { "Other" },
                     thumbnail = o.optString("thumbnail"),
                     conflictAction = o.optString("conflict_action").ifBlank { "rename" },
+                    filenameAllocated = if (o.has("filename_allocated")) {
+                        o.optBoolean("filename_allocated")
+                    } else if (o.has("status")) {
+                        o.optString("status") in setOf(
+                            TaskStatus.STARTING,
+                            TaskStatus.DOWNLOADING,
+                            TaskStatus.PROCESSING,
+                            TaskStatus.PAUSED,
+                        )
+                    } else {
+                        // 最旧快照无状态字段：只有发现本任务产物时才视为已分配，绝对目录本身不充分。
+                        val dir = File(outputDir)
+                        dir.isDirectory && dir.listFiles()?.any { candidate ->
+                            val stem = candidate.nameWithoutExtension
+                            stem == filename || stem.startsWith("$filename.")
+                        } == true
+                    },
+                    status = if (o.optString("status") == TaskStatus.PAUSED) TaskStatus.PAUSED else TaskStatus.QUEUED,
+                    progress = o.optDouble("progress", 0.0).toFloat().coerceIn(0f, 99.5f),
+                    downloadedBytes = o.optLong("downloaded_bytes", 0L).coerceAtLeast(0L),
+                    totalBytes = o.optLong("total_bytes", 0L).coerceAtLeast(0L),
+                    createdAt = o.optString("created_at").ifBlank {
+                        java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", java.util.Locale.CHINA)
+                            .format(java.util.Date())
+                    },
                 )
             }
+            // 不在这里消费文件：队列导入后首次原子保存会替换它，避免恢复与 addTask 之间再次退出而丢任务。
+            val canPersist = !hadInvalidEntry || preserveCorrupt(context, source)
+            RestoreResult(restored, canPersist)
         }
-        f.delete()
-        restored
     }
 }

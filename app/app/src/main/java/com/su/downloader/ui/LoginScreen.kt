@@ -101,7 +101,7 @@ private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
                 // B 站直接进登录页,避开"首页 → 点登录 → 跳转"这段最容易白屏的链路
                 val startUrl = when (name) {
                     "Bilibili" -> "https://passport.bilibili.com/login"
-                    else -> "https://www.$domain"
+                    else -> "https://$domain"
                 }
                 onChoose(Triple(name, startUrl, AUTH_KEYS[name] ?: ""))
             }
@@ -250,12 +250,14 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     val authKey = target.third.ifBlank { null }
 
     // Cookie 始终从站点自身域名收(登录起始页可能是 passport/accounts 等子域)
-    val cookieUrl = CookieStore.SITES[target.first]?.let { "https://www.$it" } ?: target.second
+    val cookieUrl = CookieStore.SITES[target.first]?.let { "https://$it" } ?: target.second
 
     fun trySave(manual: Boolean) {
         scope.launch {
             val result = CookieStore.saveFromWebView(context, cookieUrl, authKey)
-            if (result.savedCount > 0 && (authKey == null || result.hasAuthKey)) {
+            val credentialsReady = result.savedCount > 0 && (authKey == null || result.hasAuthKey) &&
+                (target.first != "X" || CookieStore.hasUsableXAuth(context))
+            if (credentialsReady) {
                 saved = true
                 kotlinx.coroutines.delay(1100)
                 onDone()
@@ -275,8 +277,9 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     LaunchedEffect(target) {
         while (isActive && !saved) {
             if (authKey != null) {
-                val cookies = CookieManager.getInstance().getCookie(cookieUrl)
-                if (cookies != null && cookies.contains("$authKey=")) {
+                if (CookieStore.webViewHasCookie(cookieUrl, authKey) &&
+                    (target.first != "X" || CookieStore.webViewHasCookie(cookieUrl, "ct0"))
+                ) {
                     trySave(manual = false)
                 }
             }

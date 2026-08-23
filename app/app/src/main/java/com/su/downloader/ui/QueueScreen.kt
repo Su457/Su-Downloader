@@ -1,6 +1,7 @@
 package com.su.downloader.ui
 
 import android.content.Intent
+import android.os.Build
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -81,7 +82,10 @@ fun QueueScreen() {
             item { QueueHeader(activeCount = tasks.count { it.status in TaskStatus.ACTIVE || it.status == TaskStatus.QUEUED }) }
 
             // 未授予"所有文件"权限时提示:文件默认藏在应用私有目录,不便查找
-            if (!bannerDismissed && !android.os.Environment.isExternalStorageManager()) {
+            if (
+                !bannerDismissed && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
+                !android.os.Environment.isExternalStorageManager()
+            ) {
                 item {
                     GlassCard(Modifier.fillMaxWidth()) {
                         Row(
@@ -328,12 +332,12 @@ fun TaskCard(task: DownloadTask) {
                     com.su.downloader.ui.components.openFolderSafe(context, task.resultPath)
                 }
                 if (showDelete) TaskActionButton(
-                    "删除",
+                    "移除",
                     Icons.Outlined.Delete,
                     modifier = Modifier.weight(1f),
                     danger = true,
                 ) {
-                    SuApp.queueManager.remove(task.taskId)
+                    SuApp.queueManager.removeFromQueue(task.taskId)
                 }
             }
         }

@@ -58,9 +58,14 @@ data class DownloadTask(
     val quality: String = "best",
     val fileFormat: String = "mp4",
     val subtitleLanguages: List<String> = listOf("zh-Hans", "en"),
+    /** 创建任务时固化，避免排队/重启后受全局设置变化影响。 */
+    val subtitleDownload: Boolean = false,
+    val subtitleEmbed: Boolean = true,
     val site: String = "Other",
     val thumbnail: String = "",
     val conflictAction: String = "rename",
+    /** 首次启动时完成唯一文件名分配后固化；字幕阶段 0% 退出后恢复也不能再次改名。 */
+    val filenameAllocated: Boolean = false,
     val status: String = TaskStatus.QUEUED,
     val progress: Float = 0f,
     val speed: Long = 0L,
@@ -70,6 +75,8 @@ data class DownloadTask(
     val createdAt: String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date()),
     val resultPath: String = "",
     val error: String = "",
+    /** 处理阶段说明(合并/嵌入字幕等)或完成后的附加提示(未找到字幕等);不参与持久化 */
+    val stageNote: String = "",
 ) {
     val isActive: Boolean get() = status in TaskStatus.ACTIVE
 
@@ -77,8 +84,11 @@ data class DownloadTask(
     fun detailText(): String = when (status) {
         TaskStatus.QUEUED -> "等待空闲下载槽位"
         TaskStatus.STARTING -> "正在准备下载…"
-        TaskStatus.PROCESSING -> "下载完成,正在合并音视频或转换格式…"
-        TaskStatus.COMPLETED -> "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)}"
+        TaskStatus.PROCESSING ->
+            if (stageNote.isNotBlank()) "下载完成,正在$stageNote…" else "下载完成,正在合并音视频或转换格式…"
+        TaskStatus.COMPLETED ->
+            if (stageNote.isNotBlank()) "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)} · $stageNote"
+            else "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)}"
         TaskStatus.CANCELLED -> "任务已取消 · 已下载 ${Formatter.humanBytes(downloadedBytes)}"
         TaskStatus.CANCELLING -> "正在停止并释放文件…"
         TaskStatus.PAUSED -> "已暂停 · ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)} · ${Formatter.humanPercent(progress)}"

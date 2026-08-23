@@ -1,0 +1,113 @@
+package com.su.downloader.engine
+
+import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.DownloadType
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class YdlEngineRequestTest {
+
+    @Test
+    fun `mp4 subtitle task embeds and removes sidecar when keep is off`() {
+        val request = request(task(format = "mp4", embed = true, keep = false))
+        assertTrue(request.hasOption("--write-subs"))
+        assertTrue(request.hasOption("--write-auto-subs"))
+        assertTrue(request.hasOption("--embed-subs"))
+        assertEquals("srt", request.getOption("--convert-subs"))
+        assertEquals("no-keep-subs", request.getOption("--compat-options"))
+        assertEquals("mp4", request.getOption("--remux-video"))
+        assertTrue(request.getOption("-f").orEmpty().contains("ext=mp4"))
+    }
+
+    @Test
+    fun `keep switch and embed switch have independent semantics`() {
+        val keep = request(task(format = "mkv", embed = true, keep = true))
+        assertTrue(keep.hasOption("--embed-subs"))
+        assertFalse(keep.hasOption("--compat-options"))
+        assertEquals("ass/srt/vtt/best", keep.getOption("--sub-format"))
+        assertFalse(keep.hasOption("--convert-subs"))
+
+        val sidecarOnly = request(task(format = "mp4", embed = false, keep = false))
+        assertTrue(sidecarOnly.hasOption("--write-subs"))
+        assertFalse(sidecarOnly.hasOption("--embed-subs"))
+        assertFalse(sidecarOnly.hasOption("--convert-subs"))
+    }
+
+    @Test
+    fun `webm converts subtitles to vtt before embedding`() {
+        val request = request(task(format = "webm", embed = true, keep = false))
+        assertEquals("vtt/best", request.getOption("--sub-format"))
+        assertEquals("vtt", request.getOption("--convert-subs"))
+        assertEquals("webm", request.getOption("--remux-video"))
+    }
+
+    @Test
+    fun `keep preference alone does not add subtitles to video or audio tasks`() {
+        val video = request(task(type = DownloadType.VIDEO, format = "mp4", embed = true, keep = true))
+        assertFalse(video.hasOption("--write-subs"))
+
+        val audio = request(task(type = DownloadType.VIDEO_SUBS, format = "mp3", embed = true, keep = true))
+        assertFalse(audio.hasOption("--write-subs"))
+        assertFalse(audio.hasOption("--embed-subs"))
+    }
+
+    @Test
+    fun `request forces structured progress after advanced options`() {
+        val request = request(
+            task(),
+            AppConfig(ytDlpArgs = "--quiet --no-progress"),
+        )
+        val command = request.buildCommand()
+        assertTrue(request.hasOption("--progress-template"))
+        assertTrue(command.lastIndexOf("--no-quiet") > command.lastIndexOf("--quiet"))
+        assertTrue(command.lastIndexOf("--progress") > command.lastIndexOf("--no-progress"))
+        assertEquals("0.2", request.getOption("--progress-delta"))
+    }
+
+    @Test
+    fun `result lookup never chooses subtitle or thumbnail`() {
+        val dir = java.nio.file.Files.createTempDirectory("su-result-test").toFile()
+        try {
+            File(dir, "video.srt").writeText("subtitle")
+            File(dir, "video.jpg").writeText("cover")
+            val media = File(dir, "video.mp4").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val exact = YdlEngine.findResultFile(
+                task().copy(outputDir = dir.absolutePath),
+            )
+            assertEquals(media.absolutePath, exact?.absolutePath)
+
+            val templateMedia = File(dir, "resolved.webm").apply { writeBytes(byteArrayOf(1)) }
+            File(dir, "resolved.en.vtt").writeText("subtitle")
+            val template = YdlEngine.findResultFile(
+                task(format = "webm").copy(outputDir = dir.absolutePath, filename = "%(title)s"),
+                existingBefore = setOf(media.absolutePath),
+            )
+            assertEquals(templateMedia.absolutePath, template?.absolutePath)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    private fun request(task: DownloadTask, config: AppConfig = AppConfig()) =
+        YdlEngine.buildDownloadRequest(task, config, null, File("build/test-temp"))
+
+    private fun task(
+        type: DownloadType = DownloadType.VIDEO_SUBS,
+        format: String = "mp4",
+        embed: Boolean = true,
+        keep: Boolean = false,
+    ) = DownloadTask(
+        url = "https://example.com/video",
+        title = "video",
+        outputDir = "build/test-output",
+        filename = "video",
+        downloadType = type,
+        fileFormat = format,
+        subtitleDownload = keep,
+        subtitleEmbed = embed,
+    )
+}

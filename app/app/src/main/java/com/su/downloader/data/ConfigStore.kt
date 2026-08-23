@@ -58,7 +58,7 @@ class ConfigStore(private val context: Context) {
             conflictAction = p[Keys.conflictAction] ?: "rename",
             rateLimit = p[Keys.rateLimit] ?: "",
             subtitleDownload = p[Keys.subtitleDownload] ?: false,
-            subtitleEmbed = p[Keys.subtitleEmbed] ?: false,
+            subtitleEmbed = p[Keys.subtitleEmbed] ?: true,
             subtitleLanguage = p[Keys.subtitleLanguage] ?: "zh-Hans,en",
             proxyEnabled = p[Keys.proxyEnabled] ?: false,
             proxyType = p[Keys.proxyType] ?: "http",

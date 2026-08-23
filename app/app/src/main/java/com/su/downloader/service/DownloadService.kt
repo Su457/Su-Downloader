@@ -186,6 +186,8 @@ class DownloadService : Service() {
     }
 
     override fun onDestroy() {
+        // 周期快照之外再做一次 best-effort 保存；使用应用作用域，避免被本服务 scope.cancel() 一并取消。
+        SuApp.instance.appScope.launch { SuApp.queueManager.persistNow() }
         scope.cancel()
         super.onDestroy()
     }
