@@ -201,8 +201,11 @@ private fun QueueHeader(activeCount: Int) {
             )
         }
         Spacer(Modifier.weight(1f))
-        GlassIconButton(icon = { Icon(Icons.Filled.Pause, null, tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
-            SuApp.queueManager.pauseAll()
+        // 单任务可直接操作卡片；只有并发任务时才显示“全部暂停”。
+        if (activeCount >= 2) {
+            GlassIconButton(icon = { Icon(Icons.Filled.Pause, "全部暂停", tint = MaterialTheme.colorScheme.onSurfaceVariant) }) {
+                SuApp.queueManager.pauseAll()
+            }
         }
     }
 }

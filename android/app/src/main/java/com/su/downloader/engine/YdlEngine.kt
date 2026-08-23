@@ -201,6 +201,9 @@ object YdlEngine {
                 }
             }
 
+            val rootWidth = root.optInt("width", 0)
+            val rootHeight = root.optInt("height", 0)
+
             ParsedVideo(
                 id = root.optString("id"),
                 title = root.optString("title").ifBlank { "未命名视频" },
@@ -212,9 +215,28 @@ object YdlEngine {
                 site = root.optString("extractor_key").ifBlank { "Other" },
                 formats = formats,
                 estimatedSize = formats.maxOfOrNull { it.filesize } ?: 0L,
-                bestHeight = formats.maxOfOrNull { it.height } ?: 0,
+                bestVideoEdge = bestVideoEdge(formats, rootWidth, rootHeight),
             )
         }
+
+    /**
+     * 用画面短边描述清晰度，避免把 1080x1920 的竖屏视频误判成 2K。
+     * 个别提取器只在顶层返回宽高，因此保留 rootWidth/rootHeight 作为回退。
+     */
+    fun bestVideoEdge(formats: List<FormatInfo>, rootWidth: Int = 0, rootHeight: Int = 0): Int {
+        fun shortEdge(width: Int, height: Int): Int = when {
+            width > 0 && height > 0 -> minOf(width, height)
+            height > 0 -> height
+            width > 0 -> width
+            else -> 0
+        }
+
+        val formatEdge = formats.asSequence()
+            .filter { it.vcodec != "none" }
+            .maxOfOrNull { shortEdge(it.width, it.height) }
+            ?: 0
+        return maxOf(formatEdge, shortEdge(rootWidth, rootHeight))
+    }
 
     /** 画质与目标容器共同约束格式；末尾保留通用回退以兼容非 YouTube 站点。 */
     private fun qualityFormat(quality: String, container: String): String {

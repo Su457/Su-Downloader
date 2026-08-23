@@ -74,6 +74,7 @@ import com.su.downloader.service.DownloadService
 import com.su.downloader.ui.components.GlassCard
 import com.su.downloader.ui.components.glassTextFieldColors
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 
 /**
@@ -190,7 +191,8 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         val cleaned = YdlEngine.extractMediaUrl(session.url)
         session.url = cleaned
         // 用应用级作用域:弹窗关闭后解析继续
-        session.job = SuApp.instance.appScope.launch {
+        // 应用级任务仍可跨弹窗存活，但 UI 状态、Toast 与关闭弹窗必须在主线程执行。
+        session.job = SuApp.instance.appScope.launch(Dispatchers.Main.immediate) {
             session.parsing = true
             try {
                 // 启动迁移先于引擎 ready；等待后再取文件，首次解析也不会漏掉旧版 Cookie。
@@ -642,6 +644,15 @@ private fun TaskParseActions(onParse: () -> Unit) {
 
 @Composable
 private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
+    val qualityLabel = when {
+        info.bestVideoEdge >= 2160 -> "最高 4K"
+        info.bestVideoEdge >= 1440 -> "最高 2K"
+        info.bestVideoEdge >= 1080 -> "最高 1080p"
+        info.bestVideoEdge >= 720 -> "最高 720p"
+        info.bestVideoEdge >= 480 -> "最高 480p"
+        info.bestVideoEdge > 0 -> "最高 ${info.bestVideoEdge}p"
+        else -> ""
+    }
     GlassCard {
         Column(Modifier.padding(12.dp)) {
             Box(
@@ -678,10 +689,7 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
                     )
                 }
                 QualityBadge(
-                    label = if (info.bestHeight >= 2160) "4K 可用"
-                    else if (info.bestHeight >= 1440) "2K 可用"
-                    else if (info.bestHeight >= 1080) "1080p"
-                    else "",
+                    label = qualityLabel,
                     modifier = Modifier.align(Alignment.TopStart),
                 )
                 Box(

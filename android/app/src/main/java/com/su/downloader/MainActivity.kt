@@ -14,7 +14,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +26,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Download
@@ -34,7 +34,6 @@ import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -167,10 +166,7 @@ private fun SuBottomBar(navController: NavHostController, current: String) {
             NavItem("settings", "设置", Icons.Outlined.Settings),
         )
     }
-    val dark = LocalIsDark.current
-    val barShape = RoundedCornerShape(24.dp)
-
-    // 悬浮玻璃导航条:半透明深色 + 发丝描边,融入渐变背景(对齐设计稿)
+    // 透明悬浮导航；选中态只强调图标和短指示线，避免整块矩形割裂背景。
     Box(
         Modifier
             .fillMaxWidth()
@@ -226,7 +222,6 @@ private fun SuNavigationItem(
             .padding(horizontal = 7.dp, vertical = 8.dp)
             .height(46.dp)
             .clip(RoundedCornerShape(15.dp))
-            .background(container)
             .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
@@ -237,13 +232,32 @@ private fun SuNavigationItem(
             },
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(item.icon, contentDescription = item.label, tint = content, modifier = Modifier.size(21.dp))
+            Box(
+                Modifier
+                    .size(31.dp)
+                    .clip(RoundedCornerShape(11.dp))
+                    .background(container),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(item.icon, contentDescription = item.label, tint = content, modifier = Modifier.size(21.dp))
+            }
             Text(
                 item.label,
                 fontSize = 11.5.sp,
                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 color = content,
-                modifier = Modifier.padding(start = 7.dp),
+                modifier = Modifier.padding(start = 5.dp),
+            )
+        }
+        if (selected) {
+            Box(
+                Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 2.dp)
+                    .width(18.dp)
+                    .height(2.dp)
+                    .clip(RoundedCornerShape(1.dp))
+                    .background(content),
             )
         }
     }

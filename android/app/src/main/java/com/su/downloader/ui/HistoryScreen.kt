@@ -1,8 +1,12 @@
 package com.su.downloader.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.snap
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -10,10 +14,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -35,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,11 +53,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.su.downloader.SuApp
@@ -65,6 +76,7 @@ import com.su.downloader.ui.components.StatusChip
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 import java.io.File
+import kotlin.math.roundToInt
 
 /** 页面 03 · 历史记录 */
 @Composable
@@ -125,70 +137,77 @@ fun HistoryScreen() {
         }
     }
 
-    Column(Modifier.fillMaxSize()) {
-        HistoryHeader(
-            total = records.size,
-            shown = filtered.size,
-            onClear = { confirmClear = true },
-        )
+    // 标题、搜索、筛选和记录共用一个滚动容器，卡片不会再被固定头部硬裁切。
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(bottom = 120.dp),
+    ) {
+        item(key = "header") {
+            HistoryHeader(
+                total = records.size,
+                shown = filtered.size,
+                onClear = { confirmClear = true },
+            )
+        }
 
-        OutlinedTextField(
-            value = search,
-            onValueChange = { search = it },
-            placeholder = { Text("搜索标题、链接或保存位置…", fontSize = 13.sp) },
-            leadingIcon = {
-                Icon(
-                    Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(20.dp),
-                )
-            },
-            trailingIcon = if (search.isNotEmpty()) {
-                {
-                    Box(
-                        Modifier
-                            .size(30.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .clickable { search = "" },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Icon(
-                            Icons.Outlined.Close,
-                            contentDescription = "清除搜索",
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.size(17.dp),
-                        )
+        item(key = "search") {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("搜索标题、链接或保存位置…", fontSize = 13.sp) },
+                leadingIcon = {
+                    Icon(
+                        Icons.Outlined.Search,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                },
+                trailingIcon = if (search.isNotEmpty()) {
+                    {
+                        Box(
+                            Modifier
+                                .size(30.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .clickable { search = "" },
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                Icons.Outlined.Close,
+                                contentDescription = "清除搜索",
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(17.dp),
+                            )
+                        }
                     }
-                }
-            } else null,
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp),
-            shape = RoundedCornerShape(16.dp),
-            colors = com.su.downloader.ui.components.glassTextFieldColors(),
-        )
+                } else null,
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp),
+                shape = RoundedCornerShape(16.dp),
+                colors = com.su.downloader.ui.components.glassTextFieldColors(),
+            )
+        }
 
-        HistoryFilters(
-            options = listOf(
-                Triple("all", "全部", records.size),
-                Triple("video", "视频", counts[0]),
-                Triple("audio", "音频", counts[1]),
-                Triple("completed", "已完成", counts[2]),
-                Triple("failed", "失败", counts[3]),
-            ),
-            selected = filter,
-            onSelect = { filter = it },
-        )
+        item(key = "filters") {
+            HistoryFilters(
+                options = listOf(
+                    Triple("all", "全部", records.size),
+                    Triple("video", "视频", counts[0]),
+                    Triple("audio", "音频", counts[1]),
+                    Triple("completed", "已完成", counts[2]),
+                    Triple("failed", "失败", counts[3]),
+                ),
+                selected = filter,
+                onSelect = { filter = it },
+            )
+        }
 
-        LazyColumn(
-            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 8.dp, bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            items(filtered, key = { it.id }) { record ->
+        items(filtered, key = { it.id }) { record ->
                 HistoryRow(
+                    modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp),
                     record = record,
                     onRetry = {
                         val existing = SuApp.queueManager.task(record.taskId)
@@ -244,18 +263,17 @@ fun HistoryScreen() {
                         com.su.downloader.ui.components.openFileSafe(context, record.savePath)
                     },
                 )
-            }
-            if (filtered.isEmpty()) {
-                item {
-                    HistoryEmptyState(
-                        title = if (records.isEmpty()) "还没有历史记录" else "没有匹配的记录",
-                        subtitle = when {
-                            records.isEmpty() -> "完成或失败的下载会显示在这里"
-                            search.isNotBlank() -> "换个关键词试试"
-                            else -> "当前分类下暂时没有记录"
-                        },
-                    )
-                }
+        }
+        if (filtered.isEmpty()) {
+            item(key = "empty") {
+                HistoryEmptyState(
+                    title = if (records.isEmpty()) "还没有历史记录" else "没有匹配的记录",
+                    subtitle = when {
+                        records.isEmpty() -> "完成或失败的下载会显示在这里"
+                        search.isNotBlank() -> "换个关键词试试"
+                        else -> "当前分类下暂时没有记录"
+                    },
+                )
             }
         }
     }
@@ -467,7 +485,13 @@ private fun HistoryEmptyState(title: String, subtitle: String) {
 }
 
 @Composable
-private fun HistoryRow(record: HistoryRecord, onRetry: () -> Unit, onDelete: () -> Unit, onOpen: () -> Unit) {
+private fun HistoryRow(
+    record: HistoryRecord,
+    onRetry: () -> Unit,
+    onDelete: () -> Unit,
+    onOpen: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val downloadType = HistoryDb.downloadTypeOf(record.optionsJson)
     val typeLabel = when (downloadType) {
@@ -476,113 +500,175 @@ private fun HistoryRow(record: HistoryRecord, onRetry: () -> Unit, onDelete: () 
         DownloadType.VIDEO_SUBS -> "视频+字幕"
         DownloadType.VIDEO -> "视频"
     }
-    GlassCard(
-        Modifier
+    val revealWidth = 76.dp
+    val revealPx = with(LocalDensity.current) { revealWidth.toPx() }
+    var targetOffset by remember(record.id) { mutableFloatStateOf(0f) }
+    var dragging by remember(record.id) { mutableStateOf(false) }
+    val offsetX by animateFloatAsState(
+        targetValue = targetOffset,
+        animationSpec = if (dragging) snap() else tween(170),
+        label = "historySwipeOffset",
+    )
+    val swipeModifier = if (record.status in TaskStatus.TERMINAL) {
+        Modifier.pointerInput(record.id, revealPx) {
+            detectHorizontalDragGestures(
+                onDragStart = { dragging = true },
+                onHorizontalDrag = { change, amount ->
+                    change.consume()
+                    targetOffset = (targetOffset + amount).coerceIn(-revealPx, 0f)
+                },
+                onDragEnd = {
+                    dragging = false
+                    targetOffset = if (targetOffset <= -revealPx * 0.34f) -revealPx else 0f
+                },
+                onDragCancel = {
+                    dragging = false
+                    targetOffset = 0f
+                },
+            )
+        }
+    } else Modifier
+
+    Box(
+        modifier
             .fillMaxWidth()
-            .clickable(enabled = record.status == TaskStatus.COMPLETED) { onOpen() },
+            .clip(RoundedCornerShape(18.dp)),
     ) {
-        Column(
-            Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(11.dp),
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.13f)),
+            contentAlignment = Alignment.CenterEnd,
         ) {
-            Row(verticalAlignment = Alignment.Top) {
-                Box(
-                    Modifier
-                        .size(width = 86.dp, height = 66.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
-                ) {
-                    if (record.thumbnail.isNotBlank()) {
-                        val thumbModel = androidx.compose.runtime.remember(record.thumbnail) {
-                            com.su.downloader.ui.components.imageRequestOf(context, record.thumbnail)
-                        }
-                        AsyncImage(
-                            model = thumbModel,
-                            contentDescription = null,
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize(),
-                        )
-                    }
+            Column(
+                Modifier
+                    .width(revealWidth)
+                    .fillMaxHeight()
+                    .clickable {
+                        targetOffset = 0f
+                        onDelete()
+                    },
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+            ) {
+                Icon(
+                    Icons.Outlined.Delete,
+                    contentDescription = "删除记录",
+                    tint = Color(0xFFFF919C),
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    "删除",
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFFFF919C),
+                    modifier = Modifier.padding(top = 4.dp),
+                )
+            }
+        }
+
+        GlassCard(
+            Modifier
+                .fillMaxWidth()
+                .offset { IntOffset(offsetX.roundToInt(), 0) }
+                .then(swipeModifier)
+                .clickable(enabled = record.status == TaskStatus.COMPLETED) {
+                    if (targetOffset < 0f) targetOffset = 0f else onOpen()
+                },
+        ) {
+            Column(
+                Modifier.padding(12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
                     Box(
                         Modifier
-                            .align(Alignment.BottomStart)
-                            .padding(5.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(Color(0xC90A0F1E))
-                            .padding(horizontal = 6.dp, vertical = 2.dp),
+                            .size(width = 80.dp, height = 62.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F)))),
                     ) {
-                        Text(typeLabel, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        if (record.thumbnail.isNotBlank()) {
+                            val thumbModel = androidx.compose.runtime.remember(record.thumbnail) {
+                                com.su.downloader.ui.components.imageRequestOf(context, record.thumbnail)
+                            }
+                            AsyncImage(
+                                model = thumbModel,
+                                contentDescription = null,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        Box(
+                            Modifier
+                                .align(Alignment.BottomStart)
+                                .padding(5.dp)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xC90A0F1E))
+                                .padding(horizontal = 6.dp, vertical = 2.dp),
+                        ) {
+                            Text(typeLabel, fontSize = 8.5.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                        }
+                    }
+                    Column(
+                        Modifier
+                            .weight(1f)
+                            .padding(start = 11.dp),
+                    ) {
+                        Text(
+                            record.title,
+                            fontSize = 13.5.sp,
+                            lineHeight = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            "${record.site} · ${record.downloadTime}",
+                            fontSize = 10.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.padding(top = 4.dp),
+                        )
+                        Row(
+                            Modifier.padding(top = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusChip(record.status)
+                            if (record.fileSize > 0) {
+                                Text(
+                                    Formatter.humanBytes(record.fileSize),
+                                    fontSize = 10.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
+                                    modifier = Modifier.padding(start = 7.dp),
+                                )
+                            }
+                            Box(Modifier.weight(1f))
+                            if (record.status == TaskStatus.FAILED || record.status == TaskStatus.CANCELLED) {
+                                HistoryActionButton("重试", Icons.Outlined.Refresh, onClick = onRetry)
+                            }
+                        }
                     }
                 }
-                Column(
-                    Modifier
-                        .weight(1f)
-                        .padding(start = 12.dp),
-                ) {
-                    Text(
-                        record.title,
-                        fontSize = 14.sp,
-                        lineHeight = 19.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        "${record.site} · ${record.downloadTime}",
-                        fontSize = 11.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(top = 6.dp),
-                    )
-                    if (record.fileSize > 0) {
+
+                if (record.status == TaskStatus.FAILED && record.error.isNotBlank()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.09f))
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                    ) {
                         Text(
-                            "文件大小 ${Formatter.humanBytes(record.fileSize)}",
+                            record.error,
                             fontSize = 10.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.82f),
-                            modifier = Modifier.padding(top = 3.dp),
+                            lineHeight = 15.sp,
+                            color = Color(0xFFFF919C),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
-                }
-            }
-
-            if (record.status == TaskStatus.FAILED && record.error.isNotBlank()) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(9.dp))
-                        .background(MaterialTheme.colorScheme.error.copy(alpha = 0.09f))
-                        .padding(horizontal = 10.dp, vertical = 7.dp),
-                ) {
-                    Text(
-                        record.error,
-                        fontSize = 10.5.sp,
-                        lineHeight = 15.sp,
-                        color = Color(0xFFFF919C),
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                StatusChip(record.status)
-                Box(Modifier.weight(1f))
-                if (record.status == TaskStatus.COMPLETED) {
-                    Text(
-                        "点击卡片打开",
-                        fontSize = 10.5.sp,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(end = 8.dp),
-                    )
-                }
-                if (record.status == TaskStatus.FAILED || record.status == TaskStatus.CANCELLED) {
-                    HistoryActionButton("重试", Icons.Outlined.Refresh, onClick = onRetry)
-                    Box(Modifier.size(7.dp))
-                }
-                if (record.status in TaskStatus.TERMINAL) {
-                    HistoryActionButton(null, Icons.Outlined.Delete, danger = true, onClick = onDelete)
                 }
             }
         }

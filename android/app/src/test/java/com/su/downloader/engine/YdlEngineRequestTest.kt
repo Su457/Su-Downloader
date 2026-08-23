@@ -3,6 +3,7 @@ package com.su.downloader.engine
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
+import com.su.downloader.data.model.FormatInfo
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,6 +11,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class YdlEngineRequestTest {
+
+    @Test
+    fun `portrait resolution uses short edge and ignores audio formats`() {
+        val formats = listOf(
+            FormatInfo("video", 1920, 1080, 30.0, "mp4", 0, "h264", "aac"),
+            FormatInfo("audio", 0, 0, 0.0, "m4a", 0, "none", "aac"),
+        )
+        assertEquals(1080, YdlEngine.bestVideoEdge(formats))
+        assertEquals(720, YdlEngine.bestVideoEdge(emptyList(), rootWidth = 720, rootHeight = 1280))
+    }
 
     @Test
     fun `mp4 subtitle task embeds and removes sidecar when keep is off`() {

@@ -135,7 +135,8 @@ data class ParsedVideo(
     val site: String,
     val formats: List<FormatInfo>,
     val estimatedSize: Long,
-    val bestHeight: Int,
+    /** 最高视频清晰度的短边；竖屏 1080x1920 应按 1080p 展示。 */
+    val bestVideoEdge: Int,
 )
 
 /** 人类可读格式化,与桌面版 core/formatter.py 一致(1024 进制) */
