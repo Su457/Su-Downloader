@@ -7,7 +7,10 @@ import androidx.compose.animation.core.spring
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -56,6 +59,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
@@ -573,21 +577,32 @@ private fun HistoryRow(
     val actionProgress = ((revealProgress - 0.12f) / 0.72f).coerceIn(0f, 1f)
     val swipeModifier = if (record.status in TaskStatus.TERMINAL) {
         Modifier.pointerInput(record.id, revealPx) {
-            detectHorizontalDragGestures(
-                onDragStart = { dragging = true },
-                onHorizontalDrag = { change, amount ->
-                    change.consume()
-                    targetOffset = (targetOffset + amount).coerceIn(-revealPx, 0f)
-                },
-                onDragEnd = {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                var overSlop = 0f
+                val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, amount ->
+                    // 关闭状态只认左滑；已经展开时，右滑优先用于收起删除操作。
+                    if (amount < 0f || targetOffset < 0f) {
+                        overSlop = amount
+                        change.consume()
+                    }
+                }
+                if (drag != null && drag.isConsumed) {
+                    dragging = true
+                    targetOffset = (targetOffset + overSlop).coerceIn(-revealPx, 0f)
+                    val completed = horizontalDrag(drag.id) { change ->
+                        targetOffset = (targetOffset + change.positionChange().x)
+                            .coerceIn(-revealPx, 0f)
+                        change.consume()
+                    }
                     dragging = false
-                    targetOffset = if (targetOffset <= -revealPx * 0.44f) -revealPx else 0f
-                },
-                onDragCancel = {
-                    dragging = false
-                    targetOffset = 0f
-                },
-            )
+                    targetOffset = if (completed && targetOffset <= -revealPx * 0.44f) {
+                        -revealPx
+                    } else {
+                        0f
+                    }
+                }
+            }
         }
     } else Modifier
 

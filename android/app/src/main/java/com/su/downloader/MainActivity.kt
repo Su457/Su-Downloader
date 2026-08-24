@@ -8,14 +8,20 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.awaitHorizontalTouchSlopOrCancellation
+import androidx.compose.foundation.gestures.horizontalDrag
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -37,9 +43,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.MutableFloatState
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +56,9 @@ import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -64,6 +76,8 @@ import com.su.downloader.ui.SettingsScreen
 import com.su.downloader.ui.theme.LocalIsDark
 import com.su.downloader.ui.theme.SuTheme
 import com.su.downloader.ui.theme.backgroundBrush
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
@@ -115,15 +129,59 @@ fun AppRoot() {
                     navController,
                     startDestination = "queue",
                     // 页面切换:淡入淡出 + 轻微横移
-                    enterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(220)) { it / 14 } },
-                    exitTransition = { fadeOut(tween(180)) },
-                    popEnterTransition = { fadeIn(tween(220)) + slideInHorizontally(tween(220)) { -it / 14 } },
-                    popExitTransition = { fadeOut(tween(180)) },
+                    enterTransition = {
+                        val direction = topLevelSlideDirection(
+                            from = initialState.destination.route,
+                            to = targetState.destination.route,
+                            fallback = 1,
+                        )
+                        fadeIn(tween(160)) + slideInHorizontally(tween(160)) { direction * it / 16 }
+                    },
+                    exitTransition = {
+                        val direction = topLevelSlideDirection(
+                            from = initialState.destination.route,
+                            to = targetState.destination.route,
+                            fallback = 1,
+                        )
+                        fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -direction * it / 16 }
+                    },
+                    popEnterTransition = {
+                        val direction = topLevelSlideDirection(
+                            from = initialState.destination.route,
+                            to = targetState.destination.route,
+                            fallback = -1,
+                        )
+                        fadeIn(tween(160)) + slideInHorizontally(tween(160)) { direction * it / 16 }
+                    },
+                    popExitTransition = {
+                        val direction = topLevelSlideDirection(
+                            from = initialState.destination.route,
+                            to = targetState.destination.route,
+                            fallback = -1,
+                        )
+                        fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -direction * it / 16 }
+                    },
                 ) {
-                    composable("queue") { RouteScreen("queue", route) { QueueScreen() } }
-                    composable("history") { RouteScreen("history", route) { HistoryScreen() } }
+                    composable("queue") {
+                        RouteScreen(
+                            self = "queue",
+                            current = route,
+                            onSwipeLeft = { navController.navigateTopLevel("history") },
+                        ) { QueueScreen() }
+                    }
+                    composable("history") {
+                        RouteScreen(
+                            self = "history",
+                            current = route,
+                            onSwipeRight = { navController.navigateTopLevel("queue") },
+                        ) { HistoryScreen() }
+                    }
                     composable("settings") {
-                        RouteScreen("settings", route) {
+                        RouteScreen(
+                            self = "settings",
+                            current = route,
+                            onSwipeRight = { navController.navigateTopLevel("history") },
+                        ) {
                             SettingsScreen(
                                 onOpenLogin = {
                                     navController.navigate("login") { launchSingleTop = true }
@@ -147,8 +205,38 @@ fun AppRoot() {
  * 不拦截的话快速点击会误触到上一页对应位置的内容。
  */
 @Composable
-private fun RouteScreen(self: String, current: String, content: @Composable () -> Unit) {
-    Box(Modifier.fillMaxSize()) {
+private fun RouteScreen(
+    self: String,
+    current: String,
+    onSwipeLeft: (() -> Unit)? = null,
+    onSwipeRight: (() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    val thresholdPx = with(LocalDensity.current) { 48.dp.toPx() }
+    val edgeGuardPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val currentOnSwipeLeft by rememberUpdatedState(onSwipeLeft)
+    val currentOnSwipeRight by rememberUpdatedState(onSwipeRight)
+    val swipeEnabled = self == current && (onSwipeLeft != null || onSwipeRight != null)
+    val visualDragOffset = remember(self) { mutableFloatStateOf(0f) }
+
+    Box(
+        Modifier
+            .fillMaxSize()
+            .graphicsLayer {
+                // 仅做合成层位移，避免整页缩放/透明度带来的额外绘制开销。
+                translationX = visualDragOffset.floatValue * 0.58f
+            }
+            .topLevelPageSwipe(
+                enabled = swipeEnabled,
+                thresholdPx = thresholdPx,
+                edgeGuardPx = edgeGuardPx,
+                canSwipeLeft = onSwipeLeft != null,
+                canSwipeRight = onSwipeRight != null,
+                visualDragOffset = visualDragOffset,
+                onSwipeLeft = { currentOnSwipeLeft?.invoke() },
+                onSwipeRight = { currentOnSwipeRight?.invoke() },
+            ),
+    ) {
         content()
         if (self != current) {
             val interaction = remember { MutableInteractionSource() }
@@ -158,6 +246,120 @@ private fun RouteScreen(self: String, current: String, content: @Composable () -
                     .clickable(interactionSource = interaction, indication = null) {},
             )
         }
+    }
+}
+
+/**
+ * 顶层页面的方向受限手势：只有允许的方向才会消费拖动。
+ * 子控件（如历史记录左滑删除、设置滑块）先消费时，本手势会自动取消。
+ */
+private fun Modifier.topLevelPageSwipe(
+    enabled: Boolean,
+    thresholdPx: Float,
+    edgeGuardPx: Float,
+    canSwipeLeft: Boolean,
+    canSwipeRight: Boolean,
+    visualDragOffset: MutableFloatState,
+    onSwipeLeft: () -> Unit,
+    onSwipeRight: () -> Unit,
+): Modifier {
+    if (!enabled) return this
+    return pointerInput(thresholdPx, edgeGuardPx, canSwipeLeft, canSwipeRight) {
+        coroutineScope {
+            var settleJob: kotlinx.coroutines.Job? = null
+            var transitionStarted = false
+            try {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    settleJob?.cancel()
+                    val startsAtSystemEdge = down.position.x <= edgeGuardPx ||
+                        down.position.x >= size.width - edgeGuardPx
+                    var overSlop = 0f
+                    val drag = awaitHorizontalTouchSlopOrCancellation(down.id) { change, amount ->
+                        val directionAllowed = !startsAtSystemEdge &&
+                            ((amount < 0f && canSwipeLeft) || (amount > 0f && canSwipeRight))
+                        if (directionAllowed) {
+                            overSlop = amount
+                            change.consume()
+                        }
+                    }
+                    if (drag != null && drag.isConsumed) {
+                        var distance = overSlop
+                        var triggered = false
+
+                        fun updateVisualOffset() {
+                            visualDragOffset.floatValue = when {
+                                canSwipeLeft && canSwipeRight -> distance.coerceIn(-thresholdPx, thresholdPx)
+                                canSwipeLeft -> distance.coerceIn(-thresholdPx, 0f)
+                                else -> distance.coerceIn(0f, thresholdPx)
+                            }
+                        }
+
+                        fun triggerIfNeeded() {
+                            val leftReached = canSwipeLeft && distance <= -thresholdPx
+                            val rightReached = canSwipeRight && distance >= thresholdPx
+                            if (!triggered && (leftReached || rightReached)) {
+                                triggered = true
+                                transitionStarted = true
+                                if (leftReached) onSwipeLeft() else onSwipeRight()
+                            }
+                        }
+
+                        updateVisualOffset()
+                        // 快速甩动可能在越过 touch slop 时已经达到阈值。
+                        triggerIfNeeded()
+                        horizontalDrag(drag.id) { change ->
+                            distance += change.positionChange().x
+                            change.consume()
+                            updateVisualOffset()
+                            // 不再等待抬手；达到阈值的这一帧就开始切页动画。
+                            triggerIfNeeded()
+                        }
+
+                        if (triggered) {
+                            // 正常导航会取消本手势；若导航未发生，兜底恢复页面位置。
+                            settleJob = launch {
+                                delay(220)
+                                visualDragOffset.floatValue = 0f
+                            }
+                        } else {
+                            val startOffset = visualDragOffset.floatValue
+                            settleJob = launch {
+                                animate(
+                                    initialValue = startOffset,
+                                    targetValue = 0f,
+                                    animationSpec = tween(120),
+                                ) { value, _ ->
+                                    visualDragOffset.floatValue = value
+                                }
+                            }
+                        }
+                    }
+                }
+            } finally {
+                // 导航成功时保留当前位移，让旧页面从该位置继续退出，避免阈值处跳回原位。
+                if (!transitionStarted) visualDragOffset.floatValue = 0f
+            }
+        }
+    }
+}
+
+private fun NavHostController.navigateTopLevel(route: String) {
+    navigate(route) {
+        popUpTo("queue") { saveState = true }
+        launchSingleTop = true
+        restoreState = true
+    }
+}
+
+private fun topLevelSlideDirection(from: String?, to: String?, fallback: Int): Int {
+    val routes = listOf("queue", "history", "settings")
+    val fromIndex = routes.indexOf(from)
+    val toIndex = routes.indexOf(to)
+    return if (fromIndex >= 0 && toIndex >= 0 && fromIndex != toIndex) {
+        if (toIndex > fromIndex) 1 else -1
+    } else {
+        fallback
     }
 }
 
@@ -230,13 +432,7 @@ private fun SuBottomBar(navController: NavHostController, current: String) {
                         modifier = Modifier.weight(1f),
                         item = item,
                         selected = selected,
-                        onClick = {
-                            navController.navigate(item.route) {
-                                popUpTo("queue") { saveState = true }
-                                launchSingleTop = true
-                                restoreState = true
-                            }
-                        },
+                        onClick = { navController.navigateTopLevel(item.route) },
                     )
                 }
             }

@@ -6,7 +6,7 @@
 
 ## 交付物
 
-- **`dist/SuDownloader-v1.1.0.apk`** — 已签名正式版,传到手机安装即可(需允许"安装未知来源应用")。
+- **`dist/SuDownloader-v1.1.1.apk`** — 已签名正式版,传到手机安装即可(需允许"安装未知来源应用")。
 - 系统要求:Android 7.0(API 24)及以上,ARM 手机(arm64-v8a / armeabi-v7a)。
 - **APK 约 107MB**:内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
 
@@ -34,7 +34,7 @@
 工具链全部便携化放在 `tools/` 内(JDK 21 / Android SDK / Gradle 9.7.1),不污染系统:
 
 **一键封装(推荐)**:双击 `封装.bat` 即可——自动设置环境、构建签名正式包并复制到
-`dist\SuDownloader-v1.1.0.apk`,看到 `[DONE]` 提示后在 dist 取包。
+`dist\SuDownloader-v1.1.1.apk`,看到 `[DONE]` 提示后在 dist 取包。
 可右键"发送到 → 桌面快捷方式"方便使用。中途不要关闭黑色窗口。
 
 命令行方式(等效):
@@ -69,7 +69,7 @@ android/
 │       └── ui/                  # 六屏 UI + 主题系统
 ├── tools/                       # JDK / Android SDK / Gradle(便携)
 ├── keystore/                    # 签名密钥
-└── dist/SuDownloader-v1.1.0.apk   # 交付物
+└── dist/SuDownloader-v1.1.1.apk   # 交付物
 ```
 
 ## 已知差异(相对桌面版)
