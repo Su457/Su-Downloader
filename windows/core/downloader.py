@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 import time
@@ -126,6 +127,23 @@ class DownloadWorker(QObject):
         if data.get("status") == "started":
             self.status_changed.emit(self.task.task_id, "processing")
 
+    def _douyin_hd_source(self) -> dict[str, Any] | None:
+        source = self.task.info.get("douyin_hd_source")
+        if isinstance(source, dict) and source.get("formats"):
+            return copy.deepcopy(source)
+        if str(self.task.site).lower() != "douyinweb":
+            return None
+
+        # Pending tasks intentionally omit the bulky parse payload. Re-resolve
+        # after an application restart so they can still use the HD web path.
+        try:
+            from core.douyin_resolver import DouyinResolver, ResolverError
+
+            return DouyinResolver(self.config).resolve(self.task.url).as_ydl_info()
+        except ResolverError as exc:
+            logger.warning("[Resolver] 无法刷新抖音网页高清地址，回退 yt-dlp：%s", exc)
+            return None
+
     @Slot()
     def run(self) -> None:
         try:
@@ -141,7 +159,12 @@ class DownloadWorker(QObject):
                 self.task, self.config, self._progress_hook, self._postprocessor_hook
             )
             with yt_dlp.YoutubeDL(options) as ydl:
-                info = ydl.extract_info(self.task.url, download=True)
+                douyin_source = self._douyin_hd_source()
+                if douyin_source is not None:
+                    logger.info("[Download] 使用抖音网页高清音视频流")
+                    info = ydl.process_ie_result(douyin_source, download=True)
+                else:
+                    info = ydl.extract_info(self.task.url, download=True)
                 self._check_control()
                 prepared = Path(ydl.prepare_filename(info))
             self.progress.emit(

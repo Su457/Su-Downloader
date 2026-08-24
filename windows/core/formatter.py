@@ -19,6 +19,9 @@ QUALITY_FORMATS = {
     "1440": "bv*[height<=1440]+ba/b[height<=1440]/b",
     "1080": "bv*[height<=1080]+ba/b[height<=1080]/b",
     "720": "bv*[height<=720]+ba/b[height<=720]/b",
+    # Douyin labels its SD tier as 540P in the UI while the web stream may
+    # report the PAL-aligned stored height of 576 pixels.
+    "540": "bv*[height<=576]+ba/b[height<=576]/b",
     "480": "bv*[height<=480]+ba/b[height<=480]/b",
 }
 

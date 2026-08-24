@@ -172,6 +172,14 @@ def test_parser_routes_note_url_without_ytdlp(monkeypatch) -> None:
 
 def test_parser_falls_back_to_gallery_for_video_url(monkeypatch) -> None:
     from core import gallery
+    from core.douyin_resolver import ResolverError
+
+    class BrokenResolver:
+        def __init__(self, _config: dict) -> None:
+            pass
+
+        def resolve(self, _url: str):
+            raise ResolverError("web player unavailable")
 
     class BrokenYoutubeDL:
         def __init__(self, options: dict) -> None:
@@ -187,6 +195,7 @@ def test_parser_falls_back_to_gallery_for_video_url(monkeypatch) -> None:
             raise RuntimeError("no video formats found")
 
     monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=BrokenYoutubeDL))
+    monkeypatch.setattr("core.parser.DouyinResolver", BrokenResolver)
     monkeypatch.setattr(gallery, "fetch_aweme_detail", lambda aweme_id, config: make_detail(5))
     info = VideoParser({}).parse("https://www.douyin.com/video/7123456789012345678")
     assert info["is_gallery"] is True
@@ -210,6 +219,7 @@ class WorkingYoutubeDL:
 def test_parser_keeps_short_link_url_for_ytdlp(monkeypatch) -> None:
     """Video share links must reach yt-dlp unchanged (cookieless generic path)."""
     from core import gallery
+    from core.douyin_resolver import ResolverError
 
     seen: list[str] = []
 
@@ -218,11 +228,19 @@ def test_parser_keeps_short_link_url_for_ytdlp(monkeypatch) -> None:
             seen.append(url)
             return super().extract_info(url, download)
 
+    class BrokenResolver:
+        def __init__(self, _config: dict) -> None:
+            pass
+
+        def resolve(self, _url: str):
+            raise ResolverError("web player unavailable")
+
     def fake_http_get(request, config, timeout, cookiejar=None):
         return b"", "https://www.iesdouyin.com/share/video/7123456789012345678/", {}
 
     monkeypatch.setitem(sys.modules, "yt_dlp", SimpleNamespace(YoutubeDL=RecordingYoutubeDL))
     monkeypatch.setattr(gallery, "_http_get", fake_http_get)
+    monkeypatch.setattr("core.parser.DouyinResolver", BrokenResolver)
     info = VideoParser({}).parse("看这个 https://v.douyin.com/AbC12/ 好看")
     assert seen == ["https://v.douyin.com/AbC12/"]
     assert info["title"] == "抖音视频"

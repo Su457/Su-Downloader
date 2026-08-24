@@ -187,6 +187,7 @@ class DownloadPage(QWidget):
             ("2K · 1440p", "1440"),
             ("Full HD · 1080p", "1080"),
             ("HD · 720p", "720"),
+            ("SD · 540p", "540"),
             ("SD · 480p", "480"),
         ):
             self.quality_combo.addItem(label, value)

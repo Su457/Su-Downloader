@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import html
+import logging
 import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -10,12 +11,16 @@ from core.formatter import (
     clean_ydl_error,
     is_cookie_session_error,
 )
+from core.douyin_resolver import DouyinResolver, ResolverError
 from core.gallery import (
     GalleryError,
     classify_douyin_url,
     parse_douyin_gallery,
     resolve_douyin_short_link,
 )
+
+
+logger = logging.getLogger("su_downloader")
 
 
 URL_PATTERN = re.compile(
@@ -100,6 +105,7 @@ class VideoParser:
         # Douyin image galleries (图集) are not supported by yt-dlp; route them
         # to the dedicated gallery parser before trying yt-dlp at all.
         douyin = classify_douyin_url(normalized_url)
+        douyin_video_url = normalized_url
         if douyin and douyin.kind == "note":
             return parse_douyin_gallery(normalized_url, self.config, aweme_id=douyin.aweme_id)
         if douyin and douyin.kind == "short":
@@ -107,7 +113,7 @@ class VideoParser:
             # the original share link so cookieless generic extraction of video
             # share pages keeps working exactly as before.
             try:
-                _resolved_url, target = resolve_douyin_short_link(normalized_url, self.config)
+                resolved_url, target = resolve_douyin_short_link(normalized_url, self.config)
             except GalleryError:
                 target = None
             if target and target.kind == "note":
@@ -116,6 +122,17 @@ class VideoParser:
                 )
             if target and target.kind == "video":
                 douyin = target
+                douyin_video_url = resolved_url
+
+        if douyin and douyin.kind == "video":
+            try:
+                resolved = DouyinResolver(self.config).resolve(douyin_video_url)
+                return resolved.as_parser_info(normalized_url)
+            except ResolverError as exc:
+                # The web-player path is an enhancement. Keep the existing
+                # yt-dlp extractor as a safe fallback when Douyin serves a
+                # verification page or Playwright/FFprobe is unavailable.
+                logger.warning("[Resolver] 抖音网页高清解析失败，回退 yt-dlp：%s", exc)
 
         try:
             import yt_dlp
