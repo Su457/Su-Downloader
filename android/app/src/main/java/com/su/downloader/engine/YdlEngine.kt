@@ -31,6 +31,7 @@ object YdlEngine {
 
     private const val TAG = "YdlEngine"
     private const val PARSE_TIMEOUT_MS = 60_000L
+    private const val TRANSIENT_PARSE_RETRY_DELAY_MS = 1_500L
     private const val PARSE_CACHE_TTL_NANOS = 5L * 60L * 1_000_000_000L
     private const val PARSE_CACHE_MAX_ENTRIES = 12
 
@@ -157,7 +158,7 @@ object YdlEngine {
         }
         return try {
             val result = try {
-                parseOnce(url, config, cookieSnapshot, processId, remainingParseMillis(startedAt))
+                parseWithTransientRetry(url, config, cookieSnapshot, processId, startedAt)
             } catch (e: Exception) {
                 // X 的敏感内容必须保留登录态；匿名重试只会把真实认证错误覆盖成“No video”。
                 val isX = isXUrl(url) || e.message.orEmpty().contains("[twitter]", ignoreCase = true)
@@ -166,7 +167,7 @@ object YdlEngine {
                     (looksLikeAuthError(e.message.orEmpty()) || youtube403)
                 ) {
                     Log.i(TAG, "cookie authentication failed; retrying metadata anonymously")
-                    parseOnce(url, config, null, processId, remainingParseMillis(startedAt))
+                    parseWithTransientRetry(url, config, null, processId, startedAt)
                 } else throw e
             }
             cacheParse(cacheKey, result)
@@ -196,6 +197,55 @@ object YdlEngine {
             "private video", "this video is private", "members-only", "member-only",
             "age-restricted", "age restricted", "confirm your age", "account is required",
         ).any { m.contains(it) } || (m.contains("403") && m.contains("cookie"))
+    }
+
+    /**
+     * 切到后台或网络切换时，Android 可能中止当前 socket（常见为 Errno 103）。
+     * yt-dlp 已做请求级重试；这里额外重跑一次完整提取，覆盖提取器入口连接已失效的情况。
+     */
+    private suspend fun parseWithTransientRetry(
+        url: String,
+        config: AppConfig,
+        cookieFile: File?,
+        processId: String,
+        startedAtNanos: Long,
+    ): ParsedVideo {
+        try {
+            return parseOnce(
+                url, config, cookieFile, processId, remainingParseMillis(startedAtNanos),
+            )
+        } catch (error: Exception) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val retryable = generateSequence<Throwable>(error) { it.cause }
+                .any { looksLikeTransientNetworkError(it.message.orEmpty()) }
+            val remaining = remainingParseMillis(startedAtNanos)
+            if (!retryable || remaining <= TRANSIENT_PARSE_RETRY_DELAY_MS + 5_000L) throw error
+
+            Log.w(TAG, "transient parse network failure; retrying once: ${cleanError(error.message)}")
+            delay(TRANSIENT_PARSE_RETRY_DELAY_MS)
+            kotlin.coroutines.coroutineContext.ensureActive()
+            return parseOnce(
+                url, config, cookieFile, processId, remainingParseMillis(startedAtNanos),
+            )
+        }
+    }
+
+    internal fun looksLikeTransientNetworkError(message: String): Boolean {
+        val value = message.lowercase()
+        return listOf(
+            "errno 103",
+            "errno 104",
+            "software caused connection abort",
+            "connection aborted",
+            "connection reset",
+            "remote end closed connection",
+            "network is unreachable",
+            "temporary failure in name resolution",
+            "connection timed out",
+            "read timed out",
+            "connect timeout",
+            "broken pipe",
+        ).any(value::contains)
     }
 
     /** 错误信息清理(对齐桌面版 clean_ydl_error):去 ANSI 码、去前缀、取最后一行 */

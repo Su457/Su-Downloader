@@ -1,0 +1,178 @@
+# Android 开发记录
+
+## 记录基线
+
+- 本文基于当前仓库 `main` 分支、`v1.2.0` 发布内容，以及 2026-08-24 的构建验证结果整理。
+- Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
+- ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
+
+## 项目技术栈
+
+| 项目 | 当前实现 |
+| --- | --- |
+| 开发语言 | Kotlin |
+| UI | Jetpack Compose、Material 3、Navigation Compose |
+| Android 配置 | compileSdk 36、targetSdk 36、minSdk 24 |
+| JVM | Java/JVM 17 目标 |
+| 状态与异步 | Kotlin Coroutines、Flow |
+| 本地配置 | AndroidX DataStore Preferences |
+| 历史记录 | Android SQLite |
+| 图片加载 | Coil Compose |
+| 下载引擎 | youtubedl-android `0.18.1`，内部调用 yt-dlp |
+| 媒体处理 | youtubedl-android FFmpeg `0.18.1` |
+| Python 运行环境 | 随 youtubedl-android 原生负载内嵌，不要求手机另装 Python |
+| JS 运行时 | Android README 记录为随包内置 QuickJS，用于 yt-dlp/YouTube JS 挑战 |
+| 架构 | 当前 Gradle 配置只保留 `arm64-v8a` |
+
+Gradle 插件版本为 Android Application `9.3.0`、Kotlin Android 与 Compose 插件 `2.4.10`；Compose 依赖通过 BOM `2025.12.01` 管理。
+
+## 目录与模块
+
+```text
+android/
+├── app/
+│   ├── build.gradle.kts                 # Android 模块、依赖、ABI、签名与 release 配置
+│   └── src/main/
+│       ├── AndroidManifest.xml          # 权限、Activity、前台服务、FileProvider
+│       └── java/com/su/downloader/
+│           ├── SuApp.kt                 # 应用初始化、队列恢复、通知渠道、引擎就绪
+│           ├── MainActivity.kt          # 单 Activity Compose 入口与导航
+│           ├── data/                    # 配置、Cookie、SQLite 历史、待恢复任务、数据模型
+│           ├── engine/                  # yt-dlp 封装、下载队列、进度聚合
+│           ├── service/                 # 下载前台服务与通知
+│           └── ui/                      # 新建任务、队列、历史、设置、登录等界面
+├── build.bat                            # 加载便携环境后调用 Gradle
+├── 封装.bat                             # 构建签名 release 并复制到 dist
+├── settings.gradle.kts / build.gradle.kts
+├── tools/                               # 本地便携工具链；已被 Git 忽略
+├── keystore/                            # 签名材料；已被 Git 忽略
+└── dist/                                # APK 交付物；已被 Git 忽略
+```
+
+## 核心功能
+
+### Kotlin 与 Jetpack Compose
+
+- `MainActivity.kt` 承载单 Activity Compose 应用、底部导航和页面切换。
+- `ui/` 下包含新建任务、下载队列、历史记录、设置和内置登录界面；公共组件与主题分别位于 `ui/components/`、`ui/theme/`。
+- `ConfigStore.kt` 使用 DataStore 保存应用配置，`HistoryDb.kt` 使用 SQLite 保存历史记录。
+
+### yt-dlp Android 集成
+
+- `YdlEngine.init()` 调用 `YoutubeDL.init(context)` 初始化 youtubedl-android。
+- 解析时构造 `YoutubeDLRequest`，执行 yt-dlp 并从 JSON 输出归一化标题、作者、时长、封面、站点、格式和预估大小。
+- 下载时 `YdlEngine.buildDownloadRequest()` 根据任务类型设置格式选择、音频提取、容器合并、字幕、断点续传、重试、限速、冲突策略、代理与 Cookie 等参数。
+- `QueueManager` 最终通过 `YoutubeDL.getInstance().execute(request, processId, callback)` 执行下载，并把进度输出交给 `ProgressAggregator` 处理。
+- `SuApp` 在启动时可按配置静默更新稳定频道的 yt-dlp，设置页也提供引擎更新能力。
+
+### FFmpeg 与 Python 运行环境
+
+- `YdlEngine.init()` 明确调用 `com.yausername.ffmpeg.FFmpeg.init(context)`。
+- Gradle 同时依赖 youtubedl-android 的 `library` 与 `ffmpeg` 模块；FFmpeg 用于音视频合并、音频提取、容器转换和字幕嵌入。
+- Android README 记录 APK 内含 Python 解释器、FFmpeg 与 QuickJS，因此运行时不依赖手机上的外部 Python/FFmpeg 安装。
+- `packaging.jniLibs.useLegacyPackaging = true` 用于把 Python/FFmpeg 原生库解压到磁盘运行。
+
+### WebView 登录与 Cookie 保存
+
+- `LoginScreen.kt` 使用 Compose `AndroidView` 创建登录 WebView，支持 YouTube、Bilibili、X、抖音和自定义站点。
+- WebView 启用 JavaScript、DOM Storage、第一方与第三方 Cookie，并针对站点跳转、非 HTTP(S) 深链和主文档加载失败做了处理。
+- 登录界面会轮询关键认证 Cookie；用户也可手动执行“保存并返回”。
+- `CookieStore.saveFromWebView()` 从相关根域和子域收集 Cookie，校验 YouTube、Bilibili、X 的关键凭证后，以 Netscape 格式写入应用私有目录中的共享 `cookies/cookies.txt`。
+- 写入使用 `AtomicFile`，保存目标站点时保留其他站点条目；旧版按站点拆分的 Cookie 会在应用启动时迁移到共享文件。
+- 下载前会为当前任务生成临时 Cookie 快照，传给 yt-dlp；任务结束后删除快照，避免下载过程中共享 Cookie 文件被改写。
+
+### 下载队列与任务恢复
+
+- `QueueManager.kt` 管理并发槽位、排队、开始、暂停、继续、取消、重试、删除和状态更新。
+- 暂停通过结束当前 yt-dlp 进程并保留部分文件实现；继续时依赖 yt-dlp 的 `--continue` 断点续传。
+- `ProgressAggregator.kt` 聚合字幕、视频流、音频流及后处理阶段的进度。
+- `PendingTasks.kt` 把未完成任务原子写入应用私有目录的 `pending_tasks.json`；`SuApp` 启动时先读取并恢复，再开放调度。
+- 任务完成、失败或取消后写入 `HistoryDb`；历史数据模型与 Windows `downloads` 表字段保持对应。
+
+### 后台下载服务
+
+- `DownloadService.kt` 是 Manifest 声明的 `dataSync` 前台服务。
+- 服务显示常驻下载/解析进度通知，提供暂停与取消动作，并为完成、失败或取消结果发送通知。
+- 工作期间持有 `PARTIAL_WAKE_LOCK`，用于息屏状态下继续解析和下载。
+- 服务依据队列中的解析和下载活动决定是否继续前台运行；销毁时会再触发一次待完成任务持久化。
+
+## APK 构建方式
+
+### 调试与发布构建
+
+```bat
+cd android
+build.bat assembleDebug
+build.bat assembleRelease
+```
+
+`build.bat` 先调用 `env.bat` 注入便携 JDK、Android SDK 与 Gradle 环境，再转发参数给 Gradle。Android README 记录的便携工具链为 JDK 21、Android SDK、Gradle 9.7.1。
+
+`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.2.0.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
+
+## 已完成优化与计划
+
+### arm64-v8a 单架构优化
+
+状态：已完成。
+
+时间：2026-08-24（随 `v1.2.0` 发布）。
+
+当前 `android/app/build.gradle.kts` 的 `ndk.abiFilters` 只保留 `arm64-v8a`，移除 `armeabi-v7a`、x86 和 x86_64 原生负载。`v1.2.0` APK 已验证仅包含 `arm64-v8a`。
+
+### APK 体积分析
+
+状态：已完成。
+
+初版 APK 体积说明最早可追溯到提交 `1bb7ee0d82b951fc4e3bfdfe25a561c885c7ad29`，其中记录 APK 约 107 MB，主要体积来自内嵌 Python、FFmpeg 与 QuickJS。
+
+2026-08-24 盘点 `android/dist/` 中现存交付物：
+
+| 文件 | 字节 | MiB |
+| --- | ---: | ---: |
+| `SuDownloader-v1.1.0.apk` | 112,084,860 | 106.89 |
+| `SuDownloader-v1.1.1.apk` | 68,583,220 | 65.41 |
+| `SuDownloader-v1.2.0.apk` | 55,645,525 | 53.07 |
+
+从 `v1.1.0` 到 `v1.2.0` 减少 56,439,335 字节（53.82 MiB），体积下降约 50.35%。`dist/` 被 Git 忽略，因此该测量是本地交付物现状，不等同于 Git 中的可复现构建记录。
+
+### R8 代码与资源压缩
+
+状态：已完成。
+
+时间：2026-08-24（随 `v1.2.0` 发布）。
+
+Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `proguard-rules.pro` 保留应用入口、youtubedl-android、FFmpeg 与 Commons Compress 的反射集成类。`v1.2.0` 已通过单元测试、Lint、R8 打包与签名验证。
+
+### WebView 生命周期优化计划
+
+状态：计划中。
+
+时间：历史记录（时间未知）。
+
+目标是在登录页退出或 Compose 节点释放时停止加载、解除回调并销毁 WebView，减少页面缓存和原生资源持续占用。当前登录功能已存在，但该专项优化没有对应 Git 提交。
+
+## Git 历史
+
+下表仅按提交信息、改动文件和当前代码可确认的范围归纳；描述含糊的提交不推断未记录的意图。
+
+| 时间（Asia/Shanghai） | Commit | 已确认内容 |
+| --- | --- | --- |
+| 2026-08-22 21:39 | `1bb7ee0d82b951fc4e3bfdfe25a561c885c7ad29` | Android APK 初版；引入 Gradle 工程、Compose UI、配置/Cookie/历史/队列、yt-dlp 引擎、前台服务、构建脚本与 Android 设计稿。 |
+| 2026-08-23 00:26 | `33eec98b402885dd0f467008a5d73cd8f89d81b3` | 修改 Android UI、历史、登录、新建任务与队列；补充前台服务权限和封装脚本。提交标题未说明更细目的。 |
+| 2026-08-23 01:02 | `2574cf6e332fd52336dc7cb0190247ea9ac537e7` | 修改主界面、新建任务和队列 UI。提交标题未说明更细目的。 |
+| 2026-08-23 03:29 | `6f2ccea474b1ef20299e4af333a6b130833a0616` | 优化新建下载任务 UI、内置浏览器和相关导航/队列界面。 |
+| 2026-08-23 14:02 | `fb3404aecc7365dc86ba462b6e5e38954339f8b3` | 修复下载恢复、X 登录和任务管理；新增进度聚合器及 Cookie、进度、请求测试。 |
+| 2026-08-23 15:44 | `158141a2573c8786d088f3adecb9ab4d094a218e` | 优化 Android 历史记录与清晰度识别，并补充请求测试。 |
+| 2026-08-23 16:10 | `a0b2e41689383ec806a9295061ef7960efe6c322` | 优化玻璃风格界面、历史/队列展示和视频快捷播放。 |
+| 2026-08-23 19:00 | `c40493762479db8f872f930ffd49e97e71c274c6` | 增强 Android 解析与登录稳定性；修改 Cookie、YdlEngine、登录和新建任务并补充测试；该提交带 `v1.0` 标签。 |
+| 2026-08-23 20:42 | `5366b9c1cf956f266d56ea50d59ce6c1ff4fb1d1` | 修复解析通知与后台下载稳定性；扩展 Cookie、引擎、前台服务和相关测试。 |
+| 2026-08-23 22:12 | `1c494f9d384a8c7fef3133165cfc7a612b32e54a` | 发布 Android v1.1.0，更新版本配置、新建任务、队列、设置和封装脚本；该提交带 `v1.1.0` 标签。 |
+| 2026-08-24 15:39 | `833200ecdc8b5c6dddf91ce49b8142534901f0af` | 发布 Android v1.1.1，更新版本配置并优化滑动导航、历史与设置界面。 |
+
+跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
+
+## 无法确认的历史信息
+
+- WebView 生命周期优化仍只有计划，没有可用的已完成提交。
+- `android/dist/`、`android/tools/` 与 `android/keystore/` 被 Git 忽略，无法仅凭 Git 还原每次 APK 构建、工具链变更与签名操作。

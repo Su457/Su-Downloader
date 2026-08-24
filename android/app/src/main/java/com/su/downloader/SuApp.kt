@@ -71,8 +71,8 @@ class SuApp : Application() {
         )
         manager.createNotificationChannel(
             NotificationChannel(
-                CHANNEL_DONE, "下载完成", NotificationManager.IMPORTANCE_DEFAULT,
-            ).apply { description = "任务完成或失败的提醒" },
+                CHANNEL_DONE, "任务结果", NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply { description = "解析、下载完成或失败的提醒" },
         )
     }
 

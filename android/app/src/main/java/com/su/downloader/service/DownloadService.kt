@@ -174,6 +174,21 @@ class DownloadService : Service() {
         when {
             active.isNotEmpty() -> updateForeground(active, force)
             parsingState.value.active -> updateParsingForeground()
+            else -> stopForegroundWhenIdle()
+        }
+    }
+
+    /** 解析结束时立即撤销常驻通知，不再等待空闲轮询。 */
+    private fun stopForegroundWhenIdle() {
+        val observedStartId = latestStartId
+        if (shouldStayForeground(SuApp.queueManager.hasActiveWork, parsingState.value.active)) return
+
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        releaseWakeLock()
+        if (observedStartId == latestStartId &&
+            !shouldStayForeground(SuApp.queueManager.hasActiveWork, parsingState.value.active)
+        ) {
+            stopSelfResult(observedStartId)
         }
     }
 
@@ -334,6 +349,7 @@ class DownloadService : Service() {
         private const val ACTION_PARSE_BEGIN = "com.su.downloader.action.PARSE_BEGIN"
         const val EXTRA_TASK_ID = "task_id"
         private const val EXTRA_AUTO_DOWNLOAD = "auto_download"
+        private const val PARSE_RESULT_NOTIF_ID = 1900
 
         internal fun shouldStayForeground(hasActiveWork: Boolean, parsingActive: Boolean): Boolean =
             hasActiveWork || parsingActive
@@ -360,6 +376,46 @@ class DownloadService : Service() {
 
         fun finishParsing() {
             parsingState.value = ParsingState(active = false)
+        }
+
+        /** 解析结果使用独立通知，避免被前台服务通知移除时一起消失。 */
+        fun notifyParsingResult(
+            context: Context,
+            success: Boolean,
+            message: String,
+            autoDownload: Boolean = false,
+        ) {
+            val appContext = context.applicationContext
+            val detail = when {
+                success && autoDownload -> "$message\n已按默认设置开始下载"
+                else -> message
+            }.ifBlank { if (success) "视频信息已解析完成" else "请返回应用查看错误详情" }
+            val notification = NotificationCompat.Builder(appContext, SuApp.CHANNEL_DONE)
+                .setSmallIcon(
+                    if (success) android.R.drawable.stat_sys_download_done
+                    else android.R.drawable.stat_notify_error,
+                )
+                .setContentTitle(if (success) "解析成功" else "解析失败")
+                .setContentText(detail.lineSequence().firstOrNull().orEmpty())
+                .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setContentIntent(
+                    PendingIntent.getActivity(
+                        appContext,
+                        PARSE_RESULT_NOTIF_ID,
+                        Intent(appContext, MainActivity::class.java).apply {
+                            action = Intent.ACTION_MAIN
+                            addCategory(Intent.CATEGORY_LAUNCHER)
+                            addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                        },
+                        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ),
+                )
+                .build()
+            val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as
+                android.app.NotificationManager
+            manager.notify(PARSE_RESULT_NOTIF_ID, notification)
         }
 
         fun isRunning(): Boolean = serviceRunning

@@ -17,8 +17,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-copy /y "app\build\outputs\apk\release\app-release.apk" "dist\SuDownloader-v1.1.1.apk" >nul
-if not exist "dist\SuDownloader-v1.1.1.apk" (
+copy /y "app\build\outputs\apk\release\app-release.apk" "dist\SuDownloader-v1.2.0.apk" >nul
+if not exist "dist\SuDownloader-v1.2.0.apk" (
     echo [FAILED] copy to dist failed
     pause
     exit /b 1
@@ -26,7 +26,7 @@ if not exist "dist\SuDownloader-v1.1.1.apk" (
 
 echo ============================================================
 echo  [DONE] APK ready:
-echo  %~dp0dist\SuDownloader-v1.1.1.apk
+echo  %~dp0dist\SuDownloader-v1.2.0.apk
 echo  Install it over the old one (same signing key = upgrade)
 echo ============================================================
 pause

@@ -247,6 +247,12 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 session.parsed = result
                 // 解析后保留空输入框；需要编辑标题时由右侧按钮主动填入。
                 customName = ""
+                DownloadService.notifyParsingResult(
+                    context = context,
+                    success = true,
+                    message = result.title,
+                    autoDownload = session.autoDownloadNext,
+                )
                 // "解析并自动下载":完成后按默认设置直接开下
                 if (session.autoDownloadNext) {
                     session.autoDownloadNext = false
@@ -279,6 +285,11 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                         msg + "\n提示:可到 设置 → 引擎 → 检查更新 升级 yt-dlp 后重试"
                     else -> msg
                 }
+                DownloadService.notifyParsingResult(
+                    context = context,
+                    success = false,
+                    message = session.parseError.orEmpty(),
+                )
             } finally {
                 session.finish(attempt)
             }

@@ -118,6 +118,18 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `transient network matcher retries connection abort but not http failures`() {
+        assertTrue(
+            YdlEngine.looksLikeTransientNetworkError(
+                "TransportError('[Errno 103] Software caused connection abort')",
+            ),
+        )
+        assertTrue(YdlEngine.looksLikeTransientNetworkError("Connection reset by peer"))
+        assertFalse(YdlEngine.looksLikeTransientNetworkError("HTTP Error 403: Forbidden"))
+        assertFalse(YdlEngine.looksLikeTransientNetworkError("Unsupported URL"))
+    }
+
+    @Test
     fun `json payload ignores diagnostic lines from advanced options`() {
         val json = "{\"id\":\"42\",\"formats\":[],\"title\":\"demo\"}"
         val output = "diagnostic before\n$json\ncustom print after"
