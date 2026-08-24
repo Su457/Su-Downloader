@@ -1,0 +1,166 @@
+# 抖音网页高清解析实验
+
+这是一个与 Su Downloader 生产代码隔离的最小可运行 Demo。它只验证抖音桌面网页播放器暴露的高清媒体资源，不修改 `windows/`、`android/` 或其他平台的现有下载逻辑。
+
+请只下载你有权保存的内容，并遵守平台条款、版权规定及所在地法律。
+
+## 当前项目结构分析
+
+只读分析得到的生产项目现状：
+
+- Windows：Python 3.10+、PySide6、SQLite；使用虚拟环境和 `pip install -r windows/requirements.txt`，直接运行 `windows/main.py`，目前没有 EXE/安装器构建。
+- Android：Kotlin、Jetpack Compose、Gradle；使用 `android/build.bat assembleDebug` 或 `assembleRelease`，目标 JVM 17。
+- Windows 的 yt-dlp：通过 Python API `yt_dlp.YoutubeDL(...).extract_info()` 调用。解析传 `download=False`，下载传 `download=True`；不调用外部 `yt-dlp.exe`。
+- Android 的 yt-dlp：通过 youtubedl-android `YoutubeDLRequest` 与 `YoutubeDL.execute()` 调用。
+- Windows 的 FFmpeg：由 yt-dlp 的合并、音频提取和字幕后处理器调用；程序允许从 `PATH` 或设置中的 FFmpeg 目录查找。
+- Android 的 FFmpeg：使用 youtubedl-android 的 FFmpeg 模块并打包进 APK。
+
+因此本实验选择 Python，放在仓库根目录 `experiments/douyin-hd-test/`，与两个生产客户端并列。模块接口以后可迁移到 Windows 端，但当前没有生产代码依赖本目录。
+
+## 为什么不是只调用 yt-dlp
+
+对示例链接的实测结果：
+
+- 匿名 yt-dlp 返回“需要新鲜 Cookie”。
+- 带现有 Cookie 的 yt-dlp 可以解析，但当次只列出最高 1280×720、30fps 的普通合并流。
+- 抖音桌面网页播放器运行后的 `bitRateList` 同时列出了 3840×2160、60fps、H.265 高清候选。
+
+所以 Demo 使用 Playwright 启动本机 Chrome/Edge，读取浏览器内已经生成的播放器数据；yt-dlp 生产路径保持不变。
+
+## 模块结构
+
+```text
+douyin-hd-test/
+├── README.md
+├── requirements.txt
+├── run.py
+├── src/douyin_hd_test/
+│   ├── models.py
+│   ├── douyin_resolver.py   # DouyinResolver：视频 ID、网页数据、流选择与 ffprobe 验证
+│   ├── downloader.py        # Downloader：带进度与备用 URL 的 HTTP 下载
+│   ├── ffmpeg_merger.py     # FFmpegMerger：无损拆流、合并与结果验证
+│   └── cli.py               # 最小命令行流程
+└── test/
+    ├── test_douyin_resolver.py
+    └── test_ffmpeg_merger.py
+```
+
+处理流程：
+
+```text
+URL
+  -> DouyinResolver 启动网页播放器并读取 bitRateList
+  -> 按分辨率、fps、H.265、码率选择最佳候选
+  -> ffprobe 验证 media-video-hvc1 / media-audio-und-mp4a
+  -> Downloader 下载签名 CDN 地址
+  -> 若源文件为合并流，FFmpeg 无损拆出 video.mp4 / audio.mp4
+  -> ffmpeg -i video.mp4 -i audio.mp4 -c copy output.mp4
+  -> ffprobe 验证 output.mp4
+```
+
+示例网页的 4K CDN 地址本身是一个同时含视频与音频轨道的 MP4，而不是两个独立地址。为严格产出要求中的两个中间文件，Demo 下载一次临时源文件，然后使用 `-c copy` 无损拆流；不会重编码。
+
+## 环境要求
+
+- Windows 10/11
+- Python 3.10+
+- Chrome、Edge 或 Chromium
+- `ffmpeg` 与 `ffprobe` 可从 `PATH` 访问
+
+推荐在实验目录使用独立虚拟环境：
+
+```powershell
+cd experiments/douyin-hd-test
+python -m venv .venv
+.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
+```
+
+Demo 会自动寻找系统 Chrome 或 Edge。如果本机都没有，可安装 Playwright 自带 Chromium：
+
+```powershell
+python -m playwright install chromium
+```
+
+## 运行
+
+```powershell
+python run.py "https://www.douyin.com/video/7653784649063524773"
+```
+
+默认使用智能模式：先选最高分辨率，再选该分辨率的最高帧率，然后优先 H.265 和更高码率。也可以明确选择“分辨率 + 帧率”：
+
+```powershell
+# 超清 4K · 30fps
+python run.py "抖音URL" --quality 2160 --fps 30
+
+# 超清 2K · 60fps
+python run.py "抖音URL" --quality 1440 --fps 60
+
+# 高清 1080P；自动选择该分辨率的最高帧率
+python run.py "抖音URL" --quality 1080
+```
+
+程序只接受网页实际存在的组合。例如网页只有 4K 30fps 时，指定 `--quality 2160 --fps 60` 会列出可用帧率并停止，不会静默下载 30fps 或降到 2K。
+
+默认输出到：
+
+```text
+outputs/7653784649063524773/
+├── video.mp4
+├── audio.mp4
+└── output.mp4
+```
+
+如匿名浏览器遇到验证页，可传入 Netscape 格式 Cookie 文件：
+
+```powershell
+python run.py "https://www.douyin.com/video/7653784649063524773" --cookies "D:\path\cookies.txt"
+```
+
+其他实用参数：
+
+```text
+--output-dir <目录>          指定输出目录
+--browser-executable <路径> 指定 Chrome/Edge/Chromium
+--headed                    显示浏览器，用于排查验证页
+--quality <画质>            best/2160/1440/1080/720/540
+--fps <帧率>                例如 30 或 60；省略时自动选择最高帧率
+--ffmpeg <路径>             指定 ffmpeg
+--ffprobe <路径>            指定 ffprobe
+--keep-source               保留临时网页源文件
+```
+
+## 测试
+
+运行不访问网络的单元测试：
+
+```powershell
+python -m unittest discover -s test -v
+```
+
+### 2026-08-25 实测记录
+
+测试环境：Python 3.12.6、Playwright 1.62.0、Chrome 151、yt-dlp 2026.08.19、FFmpeg/FFprobe 6.1.1。
+
+示例 URL 的网页播放器返回 13 个视频候选。最佳候选经 FFprobe 验证为：
+
+- 视频：`media-video-hvc1`，`hevc/hvc1`，3840×2160，60fps。
+- 音频：`media-audio-und-mp4a`，`aac/mp4a`，44.1kHz，双声道。
+
+完整命令行流程已成功执行，实际生成 `video.mp4`、`audio.mp4` 与 `output.mp4`；最终文件再次经 FFprobe 验证为 3840×2160、60fps、HEVC/HVC1 视频加 AAC/MP4A 音频。整个过程使用 stream copy，没有重编码。
+
+这说明网页高清解析路径可以取得该样例的 4K/60fps 资源。站点数据、风控和签名地址会变化，不能据此保证所有抖音链接始终提供 4K；最终能力取决于原视频是否有对应清晰度、网页返回结果、地区、Cookie 与网络环境。
+
+## 后续接入 Su Downloader
+
+建议先只接 Windows，并放在功能开关后：
+
+1. 保留现有 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 默认路径。
+2. 新增独立的 `DouyinWebHdResolver` 适配器，只在“抖音 + 用户选择网页高清”时调用。
+3. 把 `MediaStream` 中的 codec tag、分辨率、fps、备用 URL 和“合并源/分离源”信息映射到现有解析结果模型。
+4. 下载阶段复用现有任务临时目录、进度 Signal、取消机制和 FFmpeg 路径配置。
+5. 网页解析失败、没有更高画质或遇到验证页时，无条件回退到现有 yt-dlp 路径，避免影响其他平台。
+6. 先补 Windows 集成测试，再考虑 Android。Android 不适合直接移植 Playwright，需要另行评估 WebView 播放器数据或受控服务方案。
+
+实验稳定前，不应替换现有通用格式选择表达式，也不应把抖音特例放入其他站点的下载分支。
