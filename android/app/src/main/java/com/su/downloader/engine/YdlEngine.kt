@@ -587,7 +587,8 @@ object YdlEngine {
     /** 已知站点(与桌面版 parser.py 偏好主机一致) */
     private val KNOWN_HOSTS = listOf(
         "youtube.com", "youtu.be", "bilibili.com", "b23.tv", "douyin.com",
-        "tiktok.com", "twitter.com", "x.com", "instagram.com", "facebook.com",
+        "tiktok.com", "xiaohongshu.com", "xhslink.com", "twitter.com", "x.com",
+        "instagram.com", "facebook.com",
         "vimeo.com", "reddit.com", "twitch.tv", "soundcloud.com",
     )
 

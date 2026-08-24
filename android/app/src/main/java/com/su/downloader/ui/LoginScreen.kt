@@ -73,7 +73,7 @@ private val SITE_DESCRIPTIONS = mapOf(
     "YouTube" to "Google 账号登录 · 支持会员/年龄受限视频",
     "Bilibili" to "扫码或密码登录 · 支持大会员画质,绕过 412 风控",
     "X" to "登录 X 账号 · 解析需要登录的推文视频",
-    "抖音" to "打开页面后点「保存并返回」即可,无需账号登录",
+    "抖音" to "自动获取 Cookie；失败时可按页面提示手动操作",
 )
 
 @Composable
@@ -202,6 +202,7 @@ private fun configureLoginWebView(
     homeUrl: String,
     onUrlChanged: (String) -> Unit,
     onError: (String) -> Unit,
+    onPageLoaded: (WebView, String) -> Unit,
 ) {
     view.settings.javaScriptEnabled = true
     view.settings.domStorageEnabled = true
@@ -222,7 +223,10 @@ private fun configureLoginWebView(
             when {
                 // window.open 弹出的空白页:回退而不是卡住
                 url == "about:blank" -> if (v.canGoBack()) v.goBack() else v.loadUrl(homeUrl)
-                url.startsWith("http") -> onUrlChanged(url)
+                url.startsWith("http") -> {
+                    onUrlChanged(url)
+                    onPageLoaded(v, url)
+                }
             }
         }
 
@@ -238,6 +242,32 @@ private fun configureLoginWebView(
     }
 }
 
+/**
+ * 从已经完整加载的抖音首页内部发起普通链接跳转，保留首页初始化、浏览上下文和来源页。
+ * 这不同于把 creator.douyin.com 直接作为起始页，也不依赖抖音随时可能调整的菜单 DOM。
+ */
+private fun startDouyinCookieNavigation(view: WebView, onFailure: () -> Unit) {
+    val script = """
+        (() => {
+          if (!document.body) return 'not-ready';
+          const link = document.createElement('a');
+          link.href = 'https://creator.douyin.com/';
+          link.style.display = 'none';
+          document.body.appendChild(link);
+          link.click();
+          return 'started';
+        })()
+    """.trimIndent()
+    view.postDelayed(
+        {
+            view.evaluateJavascript(script) { result ->
+                if (result != "\"started\"") onFailure()
+            }
+        },
+        1200L,
+    )
+}
+
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
 private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit) {
@@ -247,13 +277,16 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
     var saved by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var loadError by remember { mutableStateOf<String?>(null) }
+    var douyinAutoStarted by remember { mutableStateOf(false) }
+    var douyinAutoFailed by remember { mutableStateOf(false) }
+    var douyinSaveScheduled by remember { mutableStateOf(false) }
     val webViewRef = remember { mutableStateOf<WebView?>(null) }
     val authKey = target.third.ifBlank { null }
 
     // Cookie 始终从站点自身域名收(登录起始页可能是 passport/accounts 等子域)
     val cookieUrl = CookieStore.SITES[target.first]?.let { "https://$it" } ?: target.second
 
-    fun trySave(manual: Boolean) {
+    fun trySave(manual: Boolean, reportAutoFailure: Boolean = false) {
         if (saving || saved) return
         saving = true
         scope.launch {
@@ -263,6 +296,7 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                     (target.first != "X" || CookieStore.hasUsableXAuth(context))
                 if (credentialsReady) {
                     saved = true
+                    douyinAutoFailed = false
                     kotlinx.coroutines.delay(1100)
                     onDone()
                 } else if (manual) {
@@ -271,10 +305,20 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                         "未检测到 ${target.first} 的登录凭证,请完成登录后再保存",
                         android.widget.Toast.LENGTH_LONG,
                     ).show()
+                } else if (reportAutoFailure) {
+                    douyinAutoFailed = true
                 }
             } finally {
                 saving = false
             }
+        }
+    }
+
+    // 自动流程包含网页动态加载和跳转；超时后保留页面并给出手动兜底步骤。
+    LaunchedEffect(target, douyinAutoStarted) {
+        if (target.first == "抖音" && douyinAutoStarted) {
+            kotlinx.coroutines.delay(15_000)
+            if (!saved) douyinAutoFailed = true
         }
     }
 
@@ -348,6 +392,24 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                             target.second,
                             onUrlChanged = { url -> currentUrl = url },
                             onError = { loadError = it },
+                            onPageLoaded = { loadedView, url ->
+                                if (target.first != "抖音") return@configureLoginWebView
+                                val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("")
+                                if (host == "creator.douyin.com" || host.endsWith(".creator.douyin.com")) {
+                                    if (!douyinSaveScheduled) {
+                                        douyinSaveScheduled = true
+                                        scope.launch {
+                                            kotlinx.coroutines.delay(1200)
+                                            trySave(manual = false, reportAutoFailure = true)
+                                        }
+                                    }
+                                } else if (!douyinAutoStarted &&
+                                    (host == "douyin.com" || host.endsWith(".douyin.com"))
+                                ) {
+                                    douyinAutoStarted = true
+                                    startDouyinCookieNavigation(loadedView) { douyinAutoFailed = true }
+                                }
+                            },
                         )
                         webViewRef.value = this
                     }.also { it.loadUrl(target.second) }
@@ -400,6 +462,21 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                     }
                 }
             }
+        }
+
+        if (douyinAutoFailed && !saved) {
+            Text(
+                "自动获取 Cookie 失败，请手动点击右上角菜单 → 创作服务平台，页面跳转后点击「保存并返回」。",
+                fontSize = 11.5.sp,
+                color = Color(0xFFFFB4BC),
+                lineHeight = 17.sp,
+                modifier = Modifier
+                    .padding(horizontal = 20.dp, vertical = 6.dp)
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0x33FF6E7D))
+                    .padding(horizontal = 12.dp, vertical = 9.dp),
+            )
         }
 
         PrivacyNote(Modifier.padding(horizontal = 20.dp, vertical = 10.dp))

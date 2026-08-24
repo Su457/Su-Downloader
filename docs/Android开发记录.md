@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支、`v1.2.0` 发布内容，以及 2026-08-24 的构建验证结果整理。
+- 本文基于当前仓库 `main` 分支、`v1.2.1` 发布内容，以及 2026-08-25 的构建验证结果整理。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
 
@@ -61,6 +61,7 @@ android/
 
 - `YdlEngine.init()` 调用 `YoutubeDL.init(context)` 初始化 youtubedl-android。
 - 解析时构造 `YoutubeDLRequest`，执行 yt-dlp 并从 JSON 输出归一化标题、作者、时长、封面、站点、格式和预估大小。
+- 链接提取优先识别小红书 `xiaohongshu.com` 与 `xhslink.com`，并将结果归入独立的“小红书”目录。
 - 下载时 `YdlEngine.buildDownloadRequest()` 根据任务类型设置格式选择、音频提取、容器合并、字幕、断点续传、重试、限速、冲突策略、代理与 Cookie 等参数。
 - `QueueManager` 最终通过 `YoutubeDL.getInstance().execute(request, processId, callback)` 执行下载，并把进度输出交给 `ProgressAggregator` 处理。
 - `SuApp` 在启动时可按配置静默更新稳定频道的 yt-dlp，设置页也提供引擎更新能力。
@@ -76,7 +77,7 @@ android/
 
 - `LoginScreen.kt` 使用 Compose `AndroidView` 创建登录 WebView，支持 YouTube、Bilibili、X、抖音和自定义站点。
 - WebView 启用 JavaScript、DOM Storage、第一方与第三方 Cookie，并针对站点跳转、非 HTTP(S) 深链和主文档加载失败做了处理。
-- 登录界面会轮询关键认证 Cookie；用户也可手动执行“保存并返回”。
+- 登录界面会轮询关键认证 Cookie；抖音会从首页自动跳转创作服务平台尝试保存 Cookie，失败时显示手动操作指引。
 - `CookieStore.saveFromWebView()` 从相关根域和子域收集 Cookie，校验 YouTube、Bilibili、X 的关键凭证后，以 Netscape 格式写入应用私有目录中的共享 `cookies/cookies.txt`。
 - 写入使用 `AtomicFile`，保存目标站点时保留其他站点条目；旧版按站点拆分的 Cookie 会在应用启动时迁移到共享文件。
 - 下载前会为当前任务生成临时 Cookie 快照，传给 yt-dlp；任务结束后删除快照，避免下载过程中共享 Cookie 文件被改写。
@@ -108,7 +109,7 @@ build.bat assembleRelease
 
 `build.bat` 先调用 `env.bat` 注入便携 JDK、Android SDK 与 Gradle 环境，再转发参数给 Gradle。Android README 记录的便携工具链为 JDK 21、Android SDK、Gradle 9.7.1。
 
-`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.2.0.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
+`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.2.1.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
 
 ## 已完成优化与计划
 
@@ -133,6 +134,7 @@ build.bat assembleRelease
 | `SuDownloader-v1.1.0.apk` | 112,084,860 | 106.89 |
 | `SuDownloader-v1.1.1.apk` | 68,583,220 | 65.41 |
 | `SuDownloader-v1.2.0.apk` | 55,645,525 | 53.07 |
+| `SuDownloader-v1.2.1.apk` | 55,646,629 | 53.07 |
 
 从 `v1.1.0` 到 `v1.2.0` 减少 56,439,335 字节（53.82 MiB），体积下降约 50.35%。`dist/` 被 Git 忽略，因此该测量是本地交付物现状，不等同于 Git 中的可复现构建记录。
 

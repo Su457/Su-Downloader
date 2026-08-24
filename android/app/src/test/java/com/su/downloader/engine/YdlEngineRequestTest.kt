@@ -143,6 +143,12 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `media url extraction recognizes xiaohongshu short links`() {
+        val raw = "打开小红书查看笔记 https://xhslink.com/a/example 备用 https://example.com/video"
+        assertEquals("https://xhslink.com/a/example", YdlEngine.extractMediaUrl(raw))
+    }
+
+    @Test
     fun `result lookup never chooses subtitle or thumbnail`() {
         val dir = java.nio.file.Files.createTempDirectory("su-result-test").toFile()
         try {

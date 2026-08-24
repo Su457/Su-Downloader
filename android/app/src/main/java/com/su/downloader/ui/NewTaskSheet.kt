@@ -82,26 +82,27 @@ import kotlinx.coroutines.launch
  * 解析会话:提升为单例,关闭弹窗后解析继续在后台跑,重开弹窗直接看到结果。
  */
 private object ParseSession {
-    data class Attempt(val generation: Long, val processId: String)
+    data class Attempt(
+        val generation: Long,
+        val processId: String,
+        val autoDownload: Boolean,
+    )
 
     var url by androidx.compose.runtime.mutableStateOf("")
     var parsing by androidx.compose.runtime.mutableStateOf(false)
     var parseError by androidx.compose.runtime.mutableStateOf<String?>(null)
     var parsed by androidx.compose.runtime.mutableStateOf<ParsedVideo?>(null)
-    /** 解析完成后按默认设置自动开始下载 */
-    var autoDownloadNext by androidx.compose.runtime.mutableStateOf(false)
     var job: kotlinx.coroutines.Job? = null
     private var generation = 0L
     private var processId: String? = null
 
     fun reset() {
         stopPrevious()
-        autoDownloadNext = false
         url = ""
         parsed = null
     }
 
-    /** 停掉正在进行的解析;不清除 autoDownloadNext(用户点了"解析并自动下载"后重开解析不受影响) */
+    /** 停掉正在进行的解析并使当前请求失效。 */
     fun stopPrevious() {
         generation++
         val oldJob = job
@@ -115,9 +116,9 @@ private object ParseSession {
         DownloadService.finishParsing()
     }
 
-    fun beginAttempt(): Attempt {
+    fun beginAttempt(autoDownload: Boolean): Attempt {
         stopPrevious()
-        val attempt = Attempt(generation, YdlEngine.newParseProcessId())
+        val attempt = Attempt(generation, YdlEngine.newParseProcessId(), autoDownload)
         processId = attempt.processId
         parsing = true
         return attempt
@@ -138,11 +139,7 @@ private object ParseSession {
         DownloadService.finishParsing()
     }
 
-    /** 用户主动停止:连自动下载意图一起取消 */
-    fun cancelParse() {
-        stopPrevious()
-        autoDownloadNext = false
-    }
+    fun cancelParse() = stopPrevious()
 
     /** 修改链接后收起旧解析结果，重新进入解析流程。 */
     fun replaceUrl(value: String) {
@@ -223,15 +220,15 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         onDismiss()
     }
 
-    fun doParse() {
+    fun doParse(autoDownload: Boolean) {
         if (session.url.isBlank() || session.parsing) return
         // 从噪声文本中自动提取链接(对齐桌面版 extract_media_url)
         val cleaned = YdlEngine.extractMediaUrl(session.url)
         session.url = cleaned
         // 每次解析使用独立进程号和代次；旧任务即使晚结束也不能覆盖新链接。
-        val attempt = session.beginAttempt()
+        val attempt = session.beginAttempt(autoDownload)
         // 用户点击时应用仍在前台；此时启动服务才能可靠跨后台继续解析。
-        runCatching { DownloadService.startParsing(context, autoDownload = session.autoDownloadNext) }
+        runCatching { DownloadService.startParsing(context, autoDownload = attempt.autoDownload) }
         // 用应用级作用域:弹窗关闭后解析继续
         // 应用级任务仍可跨弹窗存活，但 UI 状态、Toast 与关闭弹窗必须在主线程执行。
         val parseJob = SuApp.instance.appScope.launch(
@@ -251,11 +248,10 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                     context = context,
                     success = true,
                     message = result.title,
-                    autoDownload = session.autoDownloadNext,
+                    autoDownload = attempt.autoDownload,
                 )
                 // "解析并自动下载":完成后按默认设置直接开下
-                if (session.autoDownloadNext) {
-                    session.autoDownloadNext = false
+                if (attempt.autoDownload) {
                     startDownload(result, autoStarted = true)
                 }
             } catch (e: kotlinx.coroutines.CancellationException) {
@@ -430,7 +426,7 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
             item(key = "link") { TaskLinkInput(context, focusRequester) }
 
             if (session.parsed == null) {
-                item(key = "parse-actions") { TaskParseActions(onParse = { doParse() }) }
+                item(key = "parse-actions") { TaskParseActions(onParse = ::doParse) }
             }
 
             session.parseError?.let { error ->
@@ -646,7 +642,7 @@ private fun TaskLinkInput(context: Context, focusRequester: FocusRequester) {
 
 /** 解析状态独立重组；按钮形式与原版保持一致。 */
 @Composable
-private fun TaskParseActions(onParse: () -> Unit) {
+private fun TaskParseActions(onParse: (autoDownload: Boolean) -> Unit) {
     val session = ParseSession
     val parseEnabled = session.url.isNotBlank() && !session.parsing
     val gradient = remember {
@@ -670,7 +666,7 @@ private fun TaskParseActions(onParse: () -> Unit) {
                     .height(52.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .then(parseBackground)
-                    .clickable(enabled = parseEnabled) { onParse() },
+                    .clickable(enabled = parseEnabled) { onParse(false) },
                 contentAlignment = Alignment.Center,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -692,8 +688,7 @@ private fun TaskParseActions(onParse: () -> Unit) {
                         if (session.parsing) {
                             session.cancelParse()
                         } else {
-                            session.autoDownloadNext = true
-                            onParse()
+                            onParse(true)
                         }
                     },
                 contentAlignment = Alignment.Center,

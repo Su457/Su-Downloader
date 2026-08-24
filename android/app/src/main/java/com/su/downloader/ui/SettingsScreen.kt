@@ -373,7 +373,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
             }
 
             Text(
-                "Su Downloader v1.2.0 · 与 Windows 桌面版同源 · 仅限个人使用",
+                "Su Downloader v1.2.1 · 与 Windows 桌面版同源 · 仅限个人使用",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 10.dp),
             )
