@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支、`v1.2.1` 发布内容，以及 2026-08-25 的构建验证结果整理。
+- 本文基于当前仓库 `main` 分支、HEAD `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 整理；本轮仅更新跨平台状态，Android 正式客户端基线仍为 `00b966e4e3d36de708c21cd776ebc25ccd364064`（`v1.2.1`）。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
 
@@ -146,6 +146,21 @@ build.bat assembleRelease
 
 Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `proguard-rules.pro` 保留应用入口、youtubedl-android、FFmpeg 与 Commons Compress 的反射集成类。`v1.2.0` 已通过单元测试、Lint、R8 打包与签名验证。
 
+追溯：`3bab2b0d5254f7e4df9589414114de93c6384331`。
+
+### v1.2.1 站点解析与登录优化
+
+状态：已完成。
+
+时间：2026-08-25。
+
+- 链接提取新增小红书 `xiaohongshu.com` 与 `xhslink.com` 优先识别，并把站点目录归类为“小红书”。
+- 抖音登录页从已加载的首页发起到创作服务平台的站内跳转，页面完成后自动尝试保存 Cookie；15 秒未成功时保留页面并显示手动操作指引。
+- “解析”和“解析并自动下载”意图固化到单次 `ParseSession.Attempt`，停止旧解析时同步使旧请求失效，避免请求切换后自动下载状态串扰。
+- 新增小红书目录映射测试，并扩展 yt-dlp 请求/链接提取测试。
+
+追溯：`00b966e4e3d36de708c21cd776ebc25ccd364064`。
+
 ### WebView 生命周期优化计划
 
 状态：计划中。
@@ -171,10 +186,26 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-23 20:42 | `5366b9c1cf956f266d56ea50d59ce6c1ff4fb1d1` | 修复解析通知与后台下载稳定性；扩展 Cookie、引擎、前台服务和相关测试。 |
 | 2026-08-23 22:12 | `1c494f9d384a8c7fef3133165cfc7a612b32e54a` | 发布 Android v1.1.0，更新版本配置、新建任务、队列、设置和封装脚本；该提交带 `v1.1.0` 标签。 |
 | 2026-08-24 15:39 | `833200ecdc8b5c6dddf91ce49b8142534901f0af` | 发布 Android v1.1.1，更新版本配置并优化滑动导航、历史与设置界面。 |
+| 2026-08-24 17:46 | `3bab2b0d5254f7e4df9589414114de93c6384331` | 发布 Android v1.2.0；落实 ARM64 单 ABI、R8 与资源收缩，并优化解析流程、前台解析通知及包体。 |
+| 2026-08-25 05:52 | `00b966e4e3d36de708c21cd776ebc25ccd364064` | 发布 Android v1.2.1；新增小红书链接识别与目录映射，优化抖音 Cookie 自动获取和解析/自动下载请求隔离，并补充测试。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
+
+## 独立实验记录
+
+### 抖音网页高清解析实验
+
+- 提交：`7eca8e999191fef0345412908bf8b5c784309601`
+- 时间：2026-08-25 06:03:54（Asia/Shanghai）
+- 位置：`experiments/douyin-hd-test/`
+- 状态：Android 尚未集成；Windows 已在独立生产模块中接入，未直接导入实验包。
+
+该 Python Demo 使用 Playwright 启动 Chrome、Edge 或 Chromium，从抖音桌面网页播放器的 `bitRateList` 读取候选媒体流，按分辨率、帧率、H.265 和码率选择资源，并使用 FFprobe 校验、HTTP 下载及 FFmpeg stream copy 拆流/合并。实验 README 记录样例已取得并验证 3840×2160、60fps、HEVC/HVC1 视频与 AAC/MP4A 音频，但不代表所有抖音链接都提供 4K/60fps。
+
+本实验及 Windows 后续接入均没有修改 `android/` 生产下载路径。实验 README 明确指出 Android 不适合直接移植 Playwright；若未来接入，需要另行评估 WebView 播放器数据或受控服务方案。Windows 接入提交为 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55`。
 
 ## 无法确认的历史信息
 
 - WebView 生命周期优化仍只有计划，没有可用的已完成提交。
 - `android/dist/`、`android/tools/` 与 `android/keystore/` 被 Git 忽略，无法仅凭 Git 还原每次 APK 构建、工具链变更与签名操作。
+- 抖音高清解析虽然已在独立实验和 Windows 生产模块中实现，仍不能记录为 Android 正式功能。

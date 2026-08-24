@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支、HEAD `833200ecdc8b5c6dddf91ce49b8142534901f0af` 整理。
+- 本文基于当前仓库 `main` 分支、Windows 功能提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 整理。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
 
@@ -10,8 +10,9 @@
 
 - 支持环境：Windows 10/11，Python 3.10 或更高版本。
 - 当前仓库根目录的 `.venv/pyvenv.cfg` 显示本地虚拟环境使用 Python 3.12.6；`.venv/` 被 Git 忽略，不属于可复现的仓库内容。
-- Python 依赖：`PySide6>=6.7.0,<7.0.0`、`yt-dlp[default]==2026.8.19`。
+- Python 依赖：`PySide6>=6.7.0,<7.0.0`、`yt-dlp[default]==2026.8.19`、`playwright==1.62.0`。
 - FFmpeg 是外部程序，要求 `ffmpeg`、`ffprobe` 可从 `PATH` 访问，或通过设置指定目录。
+- 抖音网页高清解析由 Playwright 驱动本机已安装的 Chrome 或 Edge；项目不随包分发浏览器。
 - YouTube JavaScript Challenge 运行时按 Deno、Node.js、QuickJS 顺序自动探测；README 建议 Node.js 22+ 或 Deno 2.3+。
 
 本地运行方式：
@@ -31,13 +32,14 @@ python main.py
 ```text
 windows/
 ├── main.py                  # QApplication 入口、日志与全局异常处理
-├── requirements.txt         # PySide6 与 yt-dlp 依赖
+├── requirements.txt         # PySide6、yt-dlp 与 Playwright 依赖
 ├── config/
 │   ├── settings.py          # 默认配置、线程安全读写与路径解析
 │   └── config.json          # 用户配置；运行时生成，Git 忽略
 ├── core/
 │   ├── app_log.py           # 日志初始化与轮转
 │   ├── downloader.py        # yt-dlp 下载工作线程
+│   ├── douyin_resolver.py   # 抖音网页播放器高清候选解析
 │   ├── formatter.py         # yt-dlp 参数、格式、站点目录和路径处理
 │   ├── gallery.py           # 抖音图集、GIF、实况图解析与下载
 │   ├── models.py            # 下载任务与状态模型
@@ -60,8 +62,10 @@ windows/
 
 ## 下载核心与 yt-dlp 调用
 
-- `VideoParser.parse()` 使用 `yt_dlp.YoutubeDL(options).extract_info(url, download=False)` 解析媒体信息。
-- `DownloadWorker.run()` 使用同一 Python API 的 `extract_info(url, download=True)` 下载，不通过外部 `yt-dlp.exe` 或 shell 命令。
+- `VideoParser.parse()` 对抖音视频优先调用 `DouyinResolver`，从桌面网页播放器取得分离的视频/音频候选；解析失败时回退到原有 yt-dlp 流程。其他媒体仍使用 `yt_dlp.YoutubeDL(options).extract_info(url, download=False)`。
+- `DouyinResolver` 使用 Playwright 读取播放器数据，按目标分辨率和同分辨率最高帧率选择候选，并通过 FFprobe 探测可用的 CDN 地址；结果被转换为 yt-dlp 可消费的透明信息字典。
+- `DownloadWorker.run()` 对网页高清解析结果调用 `YoutubeDL.process_ie_result(..., download=True)`，复用原有 yt-dlp 下载、进度回调和 FFmpeg 合并能力；普通任务继续使用 `extract_info(url, download=True)`。
+- 从 `pending_tasks.json` 恢复的抖音高清任务不持久化完整媒体地址，下载时会重新解析；重新解析失败则回退 yt-dlp。
 - `build_ydl_options()` 统一生成输出模板、临时目录、画质、容器、音频提取、字幕、重试、覆盖策略、限速、代理、Cookie、FFmpeg 路径和高级参数。
 - 视频支持 MP4、MKV、WEBM 合并目标；音频路径使用 yt-dlp 的 `FFmpegExtractAudio` 后处理器，字幕嵌入使用 `FFmpegEmbedSubtitle`。
 - `DownloadWorker` 运行在 Qt 工作线程中，通过 Signal 上报状态、进度、完成、取消和错误。
@@ -71,7 +75,7 @@ windows/
 平台处理分成三层：
 
 1. `extract_media_url()` 从纯链接或分享文本中提取 URL，并优先选择已知媒体域名。
-2. `VideoParser` 对抖音图集做专用分流，其余链接交给 yt-dlp 提取器。
+2. `VideoParser` 对抖音图集做专用分流，对抖音视频优先使用网页高清解析器，其余链接交给 yt-dlp 提取器；抖音高清解析失败时也回退 yt-dlp。
 3. yt-dlp 返回的 `extractor_key`/`extractor` 写入 `site`，`site_directory()` 再映射为自动分类目录。
 
 源码中可明确确认的优先识别域名包括：YouTube/YouTu.be、Bilibili/b23.tv、抖音、TikTok、Twitter/X、Instagram。自动分类映射还包含 Facebook、Reddit、Vimeo；未命中的站点进入 `Other`。
@@ -80,7 +84,8 @@ windows/
 
 - 上述名单是项目自有的链接优先识别和目录分类名单，不是完整的下载站点白名单。
 - 任意合法 HTTP(S) URL 都可继续交给 yt-dlp；能否解析和下载取决于当前安装的 yt-dlp 提取器、站点状态、Cookie 和网络环境。
-- 抖音图集不依赖 yt-dlp，使用 `gallery.py` 的专用解析器；抖音视频仍走 yt-dlp。
+- 抖音图集不依赖 yt-dlp，使用 `gallery.py` 的专用解析器；抖音视频由 `douyin_resolver.py` 优先解析网页高清流，再交给 yt-dlp 下载和 FFmpeg 合并，失败时使用原 yt-dlp 提取路径。
+- 抖音视频画质选项包含 4K、2K、1080p、720p、540p；实际可用画质和帧率取决于网页播放器返回的候选。
 - 提交 `8ed9ebd9105af848323ecd740270cc0627798947` 已确认增强实况图“原图 + 动态 MP4”和 GIF/动图保存逻辑。
 
 ## 下载队列与流程
@@ -89,12 +94,16 @@ windows/
 粘贴链接/分享文本
   → DownloadPage 调用解析线程
   → VideoParser 提取并归一化媒体信息
+      ├─ 抖音图集 → gallery.py
+      ├─ 抖音视频 → DouyinResolver（失败回退 yt-dlp）
+      └─ 其他媒体 → yt-dlp
   → 用户选择类型、画质、格式、字幕、目录与冲突策略
   → 创建 DownloadTask
   → QueueManager.add_task()
   → 并发槽位可用时创建 DownloadWorker/QThread
   → build_ydl_options()
-  → yt_dlp.YoutubeDL.extract_info(download=True)
+  → 网页高清源：yt_dlp.YoutubeDL.process_ie_result(download=True)
+    普通/回退源：yt_dlp.YoutubeDL.extract_info(download=True)
   → FFmpeg 后处理（按任务需要）
   → 更新 SQLite 历史与 UI/系统通知
 ```
@@ -132,12 +141,18 @@ Windows 端没有内置 WebView 登录，认证来源为设置中的浏览器配
 ```text
 SettingsPage
   → ConfigManager 保存 cookies_from_browser 或 cookie_file
-  → apply_network_options() 转为 yt-dlp 的 cookiesfrombrowser/cookiefile
-  → 解析和下载共用 apply_shared_runtime_options()
-  → yt-dlp 按站点读取 Cookie
+  → 普通解析/下载：转换为 yt-dlp 的 cookiesfrombrowser/cookiefile
+  → 抖音网页高清解析：转换为 Playwright 浏览器上下文 Cookie
+  → 两条路径按站点读取 Cookie
 ```
 
-当解析遇到源码识别的 Cookie 会话错误时，`VideoParser` 会移除 Cookie 后匿名重试，并在结果中写入 `cookie_fallback`；后续下载会沿用匿名回退，避免再次携带已判定有问题的 Cookie。
+抖音网页播放器在带 Cookie 的上下文中超时后，解析器会重试匿名上下文。普通 yt-dlp 解析遇到源码识别的 Cookie 会话错误时，`VideoParser` 也会移除 Cookie 后匿名重试，并在结果中写入 `cookie_fallback`；后续下载会沿用匿名回退。
+
+## 从独立实验到 Windows 接入
+
+提交 `7eca8e999191fef0345412908bf8b5c784309601` 先在 `experiments/douyin-hd-test/` 建立 Python Demo，验证 Playwright 读取抖音网页播放器高清候选、FFprobe 探测和 FFmpeg 无损合并流程。
+
+提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 随后在 `windows/core/douyin_resolver.py` 落地生产实现，并接入 `VideoParser`、`DownloadWorker`、画质选择、依赖和测试。Windows 生产代码不导入实验包；实验目录继续作为隔离的验证样例保留。
 
 ## Git 历史
 
@@ -146,6 +161,7 @@ SettingsPage
 | 2026-08-22 15:25 | `8709aa8431bc544066cb7c5b1041ead0c5bbc98d` | Windows 初版：PySide6 GUI、yt-dlp 解析/下载、格式化、抖音图集、并发队列、SQLite 历史、配置、日志与测试。 |
 | 2026-08-22 21:39 | `1bb7ee0d82b951fc4e3bfdfe25a561c885c7ad29` | 主要为 Android 初版；同时修改了当时仓库根目录的 `ui/main_window.py` 两行。提交标题未说明该 Windows 改动的具体目的。 |
 | 2026-08-23 18:03 | `8ed9ebd9105af848323ecd740270cc0627798947` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
+| 2026-08-25 06:57 | `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
 
 多平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -154,3 +170,4 @@ SettingsPage
 - Git 历史只有 2026-08-22 之后的记录，无法确认该初始提交之前是否存在未导入仓库的 Windows 开发历史。
 - `.venv/`、`config/config.json`、`database/history.db`、`pending_tasks.json`、Cookie、日志和下载目录均不在 Git 中，无法从提交历史还原其创建与变更时间。
 - 当前仓库没有可确认的 Windows 打包提交，因此无法记录 EXE/安装器的既往构建操作。
+- 抖音网页高清能力依赖抖音网页结构、本机 Chrome/Edge、Cookie、网络、地区和站点风控，无法仅凭离线测试保证任意链接始终提供指定分辨率或帧率。
