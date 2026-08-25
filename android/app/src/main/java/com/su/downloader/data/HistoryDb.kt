@@ -6,6 +6,7 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.HistoryRecord
 import com.su.downloader.data.model.TaskStatus
 import kotlinx.coroutines.Dispatchers
@@ -59,6 +60,12 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("subtitle_languages", org.json.JSONArray(task.subtitleLanguages))
         json.put("subtitle_download", task.subtitleDownload)
         json.put("subtitle_embed", task.subtitleEmbed)
+        json.put("media_kind", task.mediaKind.name)
+        json.put("gallery_selection", task.gallerySelection.name)
+        json.put("image_count", task.imageCount)
+        json.put("motion_count", task.motionCount)
+        json.put("gif_count", task.gifCount)
+        json.put("result_file_count", task.resultFileCount)
         return json.toString()
     }
 
@@ -157,5 +164,9 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
                 DownloadType.from(JSONObject(optionsJson).optString("download_type"))
             }.getOrDefault(DownloadType.VIDEO)
         }
+
+        fun mediaKindOf(optionsJson: String): MediaKind = runCatching {
+            MediaKind.from(JSONObject(optionsJson).optString("media_kind"))
+        }.getOrDefault(MediaKind.VIDEO)
     }
 }

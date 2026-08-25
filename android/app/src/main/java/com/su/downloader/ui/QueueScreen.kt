@@ -305,12 +305,21 @@ fun TaskCard(task: DownloadTask) {
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            Icons.Filled.PlayArrow,
-                            contentDescription = null,
-                            tint = Color.White.copy(alpha = if (canPlayVideo) 1f else 0.82f),
-                            modifier = Modifier.size(if (canPlayVideo) 21.dp else 19.dp),
-                        )
+                        if (task.mediaKind.isGallery) {
+                            Text(
+                                "图",
+                                color = Color.White,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else {
+                            Icon(
+                                Icons.Filled.PlayArrow,
+                                contentDescription = null,
+                                tint = Color.White.copy(alpha = if (canPlayVideo) 1f else 0.82f),
+                                modifier = Modifier.size(if (canPlayVideo) 21.dp else 19.dp),
+                            )
+                        }
                     }
                 }
                 Column(
@@ -332,7 +341,11 @@ fun TaskCard(task: DownloadTask) {
                     ) {
                         StatusChip(task.status)
                         Text(
-                            "${task.site} · ${task.fileFormat.uppercase()} · ${AppConfig.QUALITY_LABELS[task.quality] ?: task.quality}",
+                            if (task.mediaKind.isGallery) {
+                                "${task.site} · ${task.mediaKind.label} · ${task.imageCount} 张"
+                            } else {
+                                "${task.site} · ${task.fileFormat.uppercase()} · ${AppConfig.QUALITY_LABELS[task.quality] ?: task.quality}"
+                            },
                             fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1, overflow = TextOverflow.Ellipsis,
                         )

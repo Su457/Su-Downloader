@@ -237,6 +237,7 @@ class MainWindow(QMainWindow):
         self._close_attempts = 0
         self.setWindowTitle("Su Downloader — 正在安全退出…")
         self.setEnabled(False)
+        self.download_page.cancel_parse()
         self.queue_manager.persist_pending()
         for task_id, task in list(self.queue_manager.tasks.items()):
             if task.status in RUNNING_STATUSES:

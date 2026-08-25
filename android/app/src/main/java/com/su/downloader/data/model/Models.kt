@@ -48,6 +48,31 @@ enum class DownloadType(val label: String) {
     }
 }
 
+enum class MediaKind(val label: String) {
+    VIDEO("视频"),
+    GALLERY("图集"),
+    GIF("GIF 动图"),
+    LIVE_PHOTO("实况图"),
+    MIXED_GALLERY("混合图集");
+
+    val isGallery: Boolean get() = this != VIDEO
+
+    companion object {
+        fun from(name: String?): MediaKind = entries.firstOrNull { it.name == name } ?: VIDEO
+    }
+}
+
+enum class GallerySelection(val label: String) {
+    ALL("全部内容"),
+    STATIC_ONLY("仅原图"),
+    MOTION_ONLY("仅动态视频");
+
+    companion object {
+        fun from(name: String?): GallerySelection =
+            entries.firstOrNull { it.name == name } ?: ALL
+    }
+}
+
 data class DownloadTask(
     val taskId: String = UUID.randomUUID().toString().replace("-", ""),
     val url: String,
@@ -63,6 +88,12 @@ data class DownloadTask(
     val subtitleEmbed: Boolean = true,
     val site: String = "Other",
     val thumbnail: String = "",
+    val mediaKind: MediaKind = MediaKind.VIDEO,
+    val gallerySelection: GallerySelection = GallerySelection.ALL,
+    val imageCount: Int = 0,
+    val motionCount: Int = 0,
+    val gifCount: Int = 0,
+    val resultFileCount: Int = 0,
     val conflictAction: String = "rename",
     /** 首次启动时完成唯一文件名分配后固化；字幕阶段 0% 退出后恢复也不能再次改名。 */
     val filenameAllocated: Boolean = false,
@@ -86,14 +117,23 @@ data class DownloadTask(
         TaskStatus.STARTING -> "正在准备下载…"
         TaskStatus.PROCESSING ->
             if (stageNote.isNotBlank()) "下载完成,正在$stageNote…" else "下载完成,正在合并音视频或转换格式…"
-        TaskStatus.COMPLETED ->
-            if (stageNote.isNotBlank()) "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)} · $stageNote"
-            else "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)}"
+        TaskStatus.COMPLETED -> if (mediaKind.isGallery) {
+            "下载完成 · $imageCount 张内容 · $resultFileCount 个文件 · ${Formatter.humanBytes(totalBytes)}"
+        } else if (stageNote.isNotBlank()) {
+            "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)} · $stageNote"
+        } else {
+            "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)}"
+        }
         TaskStatus.CANCELLED -> "任务已取消 · 已下载 ${Formatter.humanBytes(downloadedBytes)}"
         TaskStatus.CANCELLING -> "正在停止并释放文件…"
         TaskStatus.PAUSED -> "已暂停 · ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)} · ${Formatter.humanPercent(progress)}"
         TaskStatus.FAILED -> error.ifBlank { "下载失败" }
-        else -> "${Formatter.humanPercent(progress)}   ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)}   ${Formatter.humanSpeed(speed)}   剩余 ${Formatter.humanDuration(eta)}"
+        else -> if (mediaKind.isGallery && imageCount > 0) {
+            val done = (progress * imageCount / 100f).toInt().coerceIn(0, imageCount)
+            "${Formatter.humanPercent(progress)}   $done / $imageCount 张   ${Formatter.humanSpeed(speed)}"
+        } else {
+            "${Formatter.humanPercent(progress)}   ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)}   ${Formatter.humanSpeed(speed)}   剩余 ${Formatter.humanDuration(eta)}"
+        }
     }
 }
 
@@ -137,6 +177,10 @@ data class ParsedVideo(
     val estimatedSize: Long,
     /** 最高视频清晰度的短边；竖屏 1080x1920 应按 1080p 展示。 */
     val bestVideoEdge: Int,
+    val mediaKind: MediaKind = MediaKind.VIDEO,
+    val imageCount: Int = 0,
+    val motionCount: Int = 0,
+    val gifCount: Int = 0,
 )
 
 /** 人类可读格式化,与桌面版 core/formatter.py 一致(1024 进制) */

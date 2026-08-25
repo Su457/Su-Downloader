@@ -163,7 +163,7 @@ fun glassTextFieldColors(): TextFieldColors {
  */
 fun openFolderSafe(context: android.content.Context, filePath: String) {
     val file = java.io.File(filePath)
-    val dir = file.parentFile
+    val dir = if (file.isDirectory) file else file.parentFile
     if (dir == null || !dir.exists()) {
         openFileSafe(context, filePath)
         return

@@ -68,6 +68,8 @@ import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.Formatter
+import com.su.downloader.data.model.GallerySelection
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import com.su.downloader.data.model.SiteDirectories
 import com.su.downloader.engine.YdlEngine
@@ -163,6 +165,7 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
 
     val session = ParseSession
     var contentTypeSel by remember { mutableStateOf<DownloadType?>(null) }
+    var gallerySelection by remember { mutableStateOf(GallerySelection.ALL) }
     // 默认下载内容取设置(默认仅视频),弹窗内手动选择后以手动为准
     val contentType = contentTypeSel ?: DownloadType.from(config.defaultContentType)
     var quality by remember { mutableStateOf("") }
@@ -204,6 +207,11 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 subtitleEmbed = config.subtitleEmbed,
                 site = info.site,
                 thumbnail = info.thumbnail,
+                mediaKind = info.mediaKind,
+                gallerySelection = gallerySelection,
+                imageCount = info.imageCount,
+                motionCount = info.motionCount,
+                gifCount = info.gifCount,
                 conflictAction = config.conflictAction,
             ),
         )
@@ -306,7 +314,7 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
     )
     val focusRequester = remember { FocusRequester() }
     val listState = rememberLazyListState()
-    val contentOptions = remember { DownloadType.entries.map { it.name to it.label } }
+    val videoContentOptions = remember { DownloadType.entries.map { it.name to it.label } }
     val qualityOptions = remember {
         AppConfig.QUALITY_CHOICES.map { it to (AppConfig.QUALITY_LABELS[it] ?: it) }
     }
@@ -335,6 +343,7 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
     // 解析出结果:自动动画到全高展示完整选项
     LaunchedEffect(session.parsed) {
         if (session.parsed != null) {
+            gallerySelection = GallerySelection.ALL
             runCatching { sheetState.expand() }
         }
     }
@@ -452,19 +461,42 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                         value = customName,
                         onValueChange = { customName = it },
                         onFillTitle = { customName = Formatter.safeFilename(info.title) },
+                        folder = info.mediaKind.isGallery,
                     )
                 }
 
-                item(key = "content-type") {
-                    ChipGroup("下载内容", contentOptions, contentType.name) {
-                        contentTypeSel = DownloadType.from(it)
+                if (info.mediaKind.isGallery) {
+                    val allLabel = when (info.mediaKind) {
+                        MediaKind.GALLERY -> "全部图片"
+                        MediaKind.GIF -> "GIF 动图"
+                        MediaKind.LIVE_PHOTO -> "原图 + 动态视频"
+                        MediaKind.MIXED_GALLERY -> "全部内容"
+                        MediaKind.VIDEO -> "全部内容"
                     }
-                }
-                item(key = "quality") {
-                    ChipGroup("画质", qualityOptions, quality) { quality = it }
-                }
-                item(key = "format") {
-                    ChipGroup("格式", formatOptions, format) { format = it }
+                    val galleryOptions = buildList {
+                        add(GallerySelection.ALL.name to allLabel)
+                        if (info.motionCount > 0) {
+                            add(GallerySelection.STATIC_ONLY.name to "仅原图")
+                            add(GallerySelection.MOTION_ONLY.name to "仅动态视频")
+                        }
+                    }
+                    item(key = "gallery-content") {
+                        ChipGroup("下载内容", galleryOptions, gallerySelection.name) {
+                            gallerySelection = GallerySelection.from(it)
+                        }
+                    }
+                } else {
+                    item(key = "content-type") {
+                        ChipGroup("下载内容", videoContentOptions, contentType.name) {
+                            contentTypeSel = DownloadType.from(it)
+                        }
+                    }
+                    item(key = "quality") {
+                        ChipGroup("画质", qualityOptions, quality) { quality = it }
+                    }
+                    item(key = "format") {
+                        ChipGroup("格式", formatOptions, format) { format = it }
+                    }
                 }
 
                 // 保存位置(对齐桌面版"单任务目录":点击可改)
@@ -495,7 +527,17 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurface,
                                 )
                                 Text(
-                                    if (config.autoClassify) "$baseDir/${SiteDirectories.forSite(info.site)}" else baseDir,
+                                    run {
+                                        val root = if (config.autoClassify) {
+                                            "$baseDir/${SiteDirectories.forSite(info.site)}"
+                                        } else baseDir
+                                        if (info.mediaKind.isGallery) {
+                                            val folderName = customName.trim().ifBlank {
+                                                Formatter.safeFilename(info.title)
+                                            }
+                                            "$root/$folderName"
+                                        } else root
+                                    },
                                     fontSize = 10.5.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -528,7 +570,18 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                                 tint = Color.White,
                                 modifier = Modifier.size(19.dp),
                             )
-                            Text("开始下载", color = Color.White, fontSize = 15.5.sp, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (info.mediaKind.isGallery) {
+                                    when (gallerySelection) {
+                                        GallerySelection.ALL -> "下载全部 ${info.imageCount} 张内容"
+                                        GallerySelection.STATIC_ONLY -> "下载 ${info.imageCount} 张原图"
+                                        GallerySelection.MOTION_ONLY -> "下载 ${info.motionCount} 个动态视频"
+                                    }
+                                } else "开始下载",
+                                color = Color.White,
+                                fontSize = 15.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
                         }
                     }
                 }
@@ -713,6 +766,7 @@ private fun TaskParseActions(onParse: (autoDownload: Boolean) -> Unit) {
 @Composable
 private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
     val qualityLabel = when {
+        info.mediaKind.isGallery -> info.mediaKind.label
         info.bestVideoEdge >= 2160 -> "最高 4K"
         info.bestVideoEdge >= 1440 -> "最高 2K"
         info.bestVideoEdge >= 1080 -> "最高 1080p"
@@ -741,20 +795,22 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
-                Box(
-                    Modifier
-                        .align(Alignment.Center)
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(Color(0xA10A0F1E)),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        Icons.Filled.PlayArrow,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(27.dp),
-                    )
+                if (!info.mediaKind.isGallery) {
+                    Box(
+                        Modifier
+                            .align(Alignment.Center)
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color(0xA10A0F1E)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(27.dp),
+                        )
+                    }
                 }
                 QualityBadge(
                     label = qualityLabel,
@@ -769,7 +825,8 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Text(
-                        Formatter.humanDuration(info.duration.toInt()),
+                        if (info.mediaKind.isGallery) "${info.imageCount} 张"
+                        else Formatter.humanDuration(info.duration.toInt()),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
@@ -787,7 +844,14 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
             )
             Text(
-                "${info.uploader} · 预估 ${Formatter.humanBytes(info.estimatedSize)}",
+                if (info.mediaKind.isGallery) {
+                    buildString {
+                        append(info.uploader)
+                        append(" · ${info.imageCount} 张")
+                        if (info.motionCount > 0) append(" · ${info.motionCount} 张实况")
+                        if (info.gifCount > 0) append(" · ${info.gifCount} 张 GIF")
+                    }
+                } else "${info.uploader} · 预估 ${Formatter.humanBytes(info.estimatedSize)}",
                 fontSize = 10.5.sp,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -803,12 +867,15 @@ private fun TaskFilenameInput(
     value: String,
     onValueChange: (String) -> Unit,
     onFillTitle: () -> Unit,
+    folder: Boolean,
 ) {
     OutlinedTextField(
         value = value,
         onValueChange = onValueChange,
-        label = { Text("文件名", fontSize = 12.sp) },
-        placeholder = { Text("留空则使用视频标题", fontSize = 13.sp) },
+        label = { Text(if (folder) "文件夹名称" else "文件名", fontSize = 12.sp) },
+        placeholder = {
+            Text(if (folder) "留空则使用作品标题" else "留空则使用视频标题", fontSize = 13.sp)
+        },
         trailingIcon = {
             Text(
                 "标题",

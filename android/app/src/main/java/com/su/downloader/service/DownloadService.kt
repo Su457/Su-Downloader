@@ -276,10 +276,11 @@ class DownloadService : Service() {
 
     private fun notifyDone(task: DownloadTask) {
         val success = task.status == TaskStatus.COMPLETED
-        val openIntent = if (success && task.resultPath.isNotBlank()) {
+        val resultFile = task.resultPath.takeIf { it.isNotBlank() }?.let(::File)
+        val openIntent = if (success && resultFile?.isFile == true) {
             runCatching {
                 val uri = FileProvider.getUriForFile(
-                    this, "$packageName.fileprovider", File(task.resultPath),
+                    this, "$packageName.fileprovider", resultFile,
                 )
                 PendingIntent.getActivity(
                     this, task.taskId.hashCode(),
@@ -296,7 +297,9 @@ class DownloadService : Service() {
             .setSmallIcon(if (success) android.R.drawable.stat_sys_download_done else android.R.drawable.stat_notify_error)
             .setContentTitle(if (success) "下载完成" else if (task.status == TaskStatus.FAILED) "下载失败" else "任务已取消")
             .setContentText(
-                if (success) "${task.title}(${Formatter.humanBytes(task.totalBytes)})"
+                if (success && task.mediaKind.isGallery) {
+                    "${task.title}（${task.resultFileCount} 个文件）"
+                } else if (success) "${task.title}(${Formatter.humanBytes(task.totalBytes)})"
                 else task.error.ifBlank { task.title },
             )
             .setAutoCancel(true)

@@ -4,6 +4,8 @@ import android.content.Context
 import android.util.AtomicFile
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
+import com.su.downloader.data.model.GallerySelection
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.TaskStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -77,6 +79,12 @@ object PendingTasks {
                     put("subtitle_embed", t.subtitleEmbed)
                     put("site", t.site)
                     put("thumbnail", t.thumbnail)
+                    put("media_kind", t.mediaKind.name)
+                    put("gallery_selection", t.gallerySelection.name)
+                    put("image_count", t.imageCount)
+                    put("motion_count", t.motionCount)
+                    put("gif_count", t.gifCount)
+                    put("result_file_count", t.resultFileCount)
                     put("conflict_action", t.conflictAction)
                     put("filename_allocated", t.filenameAllocated)
                     put("status", t.status)
@@ -139,6 +147,12 @@ object PendingTasks {
                     subtitleEmbed = o.optBoolean("subtitle_embed", true),
                     site = o.optString("site").ifBlank { "Other" },
                     thumbnail = o.optString("thumbnail"),
+                    mediaKind = MediaKind.from(o.optString("media_kind")),
+                    gallerySelection = GallerySelection.from(o.optString("gallery_selection")),
+                    imageCount = o.optInt("image_count", 0).coerceAtLeast(0),
+                    motionCount = o.optInt("motion_count", 0).coerceAtLeast(0),
+                    gifCount = o.optInt("gif_count", 0).coerceAtLeast(0),
+                    resultFileCount = o.optInt("result_file_count", 0).coerceAtLeast(0),
                     conflictAction = o.optString("conflict_action").ifBlank { "rename" },
                     filenameAllocated = if (o.has("filename_allocated")) {
                         o.optBoolean("filename_allocated")

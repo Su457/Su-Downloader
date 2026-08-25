@@ -74,7 +74,9 @@ import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.Formatter
+import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.HistoryRecord
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.TaskStatus
 import com.su.downloader.service.DownloadService
 import com.su.downloader.ui.components.GlassCard
@@ -103,6 +105,10 @@ fun HistoryScreen() {
                 kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     val file = File(record.savePath)
                     if (file.exists()) {
+                        if (file.isDirectory) {
+                            file.deleteRecursively()
+                            return@withContext
+                        }
                         val stem = file.nameWithoutExtension
                         // 连同同名外挂字幕一起清理
                         file.parentFile?.listFiles()?.forEach { sibling ->
@@ -127,15 +133,17 @@ fun HistoryScreen() {
 
     // 分类计数与筛选在内存中做(对齐设计稿"全部 · 128"样式)
     val counts = remember(records) {
-        val video = records.count { it.optionsJson.contains("VIDEO") }
+        val video = records.count { HistoryDb.mediaKindOf(it.optionsJson) == MediaKind.VIDEO }
+        val gallery = records.count { HistoryDb.mediaKindOf(it.optionsJson).isGallery }
         val audio = records.count { it.optionsJson.contains("AUDIO") || it.optionsJson.contains("MP3") }
         val completed = records.count { it.status == "completed" }
         val failed = records.count { it.status == "failed" }
-        arrayOf(video, audio, completed, failed)
+        arrayOf(video, gallery, audio, completed, failed)
     }
     val filtered = remember(records, filter) {
         when (filter) {
-            "video" -> records.filter { it.optionsJson.contains("VIDEO") }
+            "video" -> records.filter { HistoryDb.mediaKindOf(it.optionsJson) == MediaKind.VIDEO }
+            "gallery" -> records.filter { HistoryDb.mediaKindOf(it.optionsJson).isGallery }
             "audio" -> records.filter { it.optionsJson.contains("AUDIO") || it.optionsJson.contains("MP3") }
             "completed" -> records.filter { it.status == "completed" }
             "failed" -> records.filter { it.status == "failed" }
@@ -202,9 +210,10 @@ fun HistoryScreen() {
                 options = listOf(
                     Triple("all", "全部", records.size),
                     Triple("video", "视频", counts[0]),
-                    Triple("audio", "音频", counts[1]),
-                    Triple("completed", "已完成", counts[2]),
-                    Triple("failed", "失败", counts[3]),
+                    Triple("gallery", "图片", counts[1]),
+                    Triple("audio", "音频", counts[2]),
+                    Triple("completed", "已完成", counts[3]),
+                    Triple("failed", "失败", counts[4]),
                 ),
                 selected = filter,
                 onSelect = { filter = it },
@@ -246,6 +255,12 @@ fun HistoryScreen() {
                                 downloadType = DownloadType.from(options?.optString("download_type")),
                                 quality = options?.optString("quality")?.ifBlank { null } ?: "best",
                                 fileFormat = options?.optString("file_format")?.ifBlank { null } ?: "mp4",
+                                mediaKind = MediaKind.from(options?.optString("media_kind")),
+                                gallerySelection = GallerySelection.from(options?.optString("gallery_selection")),
+                                imageCount = options?.optInt("image_count") ?: 0,
+                                motionCount = options?.optInt("motion_count") ?: 0,
+                                gifCount = options?.optInt("gif_count") ?: 0,
+                                resultFileCount = options?.optInt("result_file_count") ?: 0,
                                 subtitleLanguages = subtitleLanguages,
                                 subtitleDownload = if (options?.has("subtitle_download") == true) {
                                     options.optBoolean("subtitle_download")
@@ -266,7 +281,12 @@ fun HistoryScreen() {
                     },
                     onDelete = { deleteTarget = record },
                     onOpen = {
-                        com.su.downloader.ui.components.openFileSafe(context, record.savePath)
+                        val result = File(record.savePath)
+                        if (result.isDirectory) {
+                            com.su.downloader.ui.components.openFolderSafe(context, record.savePath)
+                        } else {
+                            com.su.downloader.ui.components.openFileSafe(context, record.savePath)
+                        }
                     },
                 )
         }
@@ -551,11 +571,16 @@ private fun HistoryRow(
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     val downloadType = HistoryDb.downloadTypeOf(record.optionsJson)
-    val typeLabel = when (downloadType) {
-        DownloadType.AUDIO -> "音频"
-        DownloadType.MP3 -> "MP3"
-        DownloadType.VIDEO_SUBS -> "视频+字幕"
-        DownloadType.VIDEO -> "视频"
+    val mediaKind = HistoryDb.mediaKindOf(record.optionsJson)
+    val typeLabel = if (mediaKind.isGallery) {
+        mediaKind.label
+    } else {
+        when (downloadType) {
+            DownloadType.AUDIO -> "音频"
+            DownloadType.MP3 -> "MP3"
+            DownloadType.VIDEO_SUBS -> "视频+字幕"
+            DownloadType.VIDEO -> "视频"
+        }
     }
     val revealWidth = 88.dp
     val revealPx = with(LocalDensity.current) { revealWidth.toPx() }

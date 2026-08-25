@@ -3,6 +3,7 @@ from __future__ import annotations
 import logging
 import os
 import re
+import threading
 import urllib.request
 from collections import OrderedDict
 from pathlib import Path
@@ -42,7 +43,7 @@ from core.formatter import (
     unique_filename,
 )
 from core.models import DownloadTask, RUNNING_STATUSES
-from core.parser import VideoParser, extract_media_url
+from core.parser import ParseCancelled, VideoParser, extract_media_url
 from core.queue_manager import QueueManager
 from ui.components import GlassCard, TaskCard
 
@@ -55,18 +56,31 @@ LANGUAGE_CODE = re.compile(r"(?i)^(?:all(?:-[\w]+)?|[a-z]{2,3}(?:[-_][a-z0-9]{2,
 class ParseWorker(QObject):
     finished = Signal(dict)
     failed = Signal(str)
+    cancelled = Signal()
 
     def __init__(self, url: str, config: dict[str, Any]) -> None:
         super().__init__()
         self.url = url
         self.config = config
+        self._cancelled = threading.Event()
+
+    def cancel(self) -> None:
+        self._cancelled.set()
+
+    def is_cancelled(self) -> bool:
+        return self._cancelled.is_set()
 
     @Slot()
     def run(self) -> None:
         try:
-            info = VideoParser(self.config).parse(self.url)
+            info = VideoParser(self.config, cancel_event=self._cancelled).parse(self.url)
+            if self._cancelled.is_set():
+                raise ParseCancelled("解析已取消")
             logger.info("解析成功：%s (%s)", info.get("title"), info.get("site"))
             self.finished.emit(info)
+        except ParseCancelled:
+            logger.info("解析已取消：%s", self.url)
+            self.cancelled.emit()
         except Exception as exc:
             logger.warning("解析失败：%s", self.url, exc_info=True)
             self.failed.emit(str(exc).strip() or exc.__class__.__name__)
@@ -121,6 +135,7 @@ class DownloadPage(QWidget):
         self.url_input = QLineEdit()
         self.url_input.setPlaceholderText("粘贴 YouTube、Bilibili、Twitter 或其他 yt-dlp 支持的链接…")
         self.url_input.setClearButtonEnabled(True)
+        self.url_input.textChanged.connect(self._url_text_changed)
         self.url_input.returnPressed.connect(self.parse_url)
         input_layout.addWidget(self.url_input, 1)
         self.parse_button = QPushButton("解析链接")
@@ -339,6 +354,34 @@ class DownloadPage(QWidget):
     def is_parsing(self) -> bool:
         return self._parse_thread is not None and self._parse_thread.isRunning()
 
+    @Slot(str)
+    def _url_text_changed(self, text: str) -> None:
+        if text.strip():
+            return
+        self.cancel_parse(reset_preview=True)
+
+    def cancel_parse(self, *, reset_preview: bool = False) -> None:
+        """Cancel the active metadata parse without blocking the Qt UI thread."""
+        if self._parse_worker is not None:
+            self._parse_worker.cancel()
+        if reset_preview:
+            self._reset_parse_preview()
+        if self.is_parsing():
+            self.parse_button.setEnabled(False)
+            self.parse_button.setText("取消中…")
+
+    def _reset_parse_preview(self) -> None:
+        self.video_info = None
+        self._parsed_url = ""
+        if self._gallery_mode:
+            self._restore_video_options()
+        self._set_thumbnail_placeholder("等待解析")
+        self.video_title.setText("尚未解析视频")
+        self.video_meta.setText("作者 --    时长 --:--    画质 --    大小 --")
+        self.video_meta.setToolTip("")
+        self.video_description.setText("解析后将在这里显示视频信息。")
+        self.filename_input.clear()
+
     def _apply_network_proxy(self) -> None:
         """Route Qt-level requests (thumbnail fetches) like yt-dlp: config > env > system."""
         network = self.config.get("network", {}) or {}
@@ -526,8 +569,10 @@ class DownloadPage(QWidget):
         thread.started.connect(worker.run)
         worker.finished.connect(self._parse_succeeded)
         worker.failed.connect(self._parse_failed)
+        worker.cancelled.connect(self._parse_cancelled)
         worker.finished.connect(thread.quit)
         worker.failed.connect(thread.quit)
+        worker.cancelled.connect(thread.quit)
         thread.finished.connect(worker.deleteLater)
         thread.finished.connect(thread.deleteLater)
         thread.finished.connect(self._parse_stopped)
@@ -537,6 +582,13 @@ class DownloadPage(QWidget):
 
     @Slot(dict)
     def _parse_succeeded(self, info: dict[str, Any]) -> None:
+        # A completion signal can already be queued when the clear button is
+        # clicked. Never repopulate the card with stale data after cancellation.
+        if not self.url_input.text().strip() or (
+            self._parse_worker is not None and self._parse_worker.is_cancelled()
+        ):
+            self._reset_parse_preview()
+            return
         self.video_info = info
         self._parsed_url = str(info.get("webpage_url") or info.get("original_url") or "")
         self.video_title.setText(info["title"])
@@ -588,6 +640,19 @@ class DownloadPage(QWidget):
         self.video_meta.setToolTip(error)
         self.video_description.setText("请检查链接、网络、代理设置和 yt-dlp 版本。")
         QMessageBox.warning(self, "解析失败", error)
+
+    @Slot()
+    def _parse_cancelled(self) -> None:
+        if not self.url_input.text().strip():
+            self._reset_parse_preview()
+            return
+        self.video_info = None
+        self._parsed_url = ""
+        self._set_thumbnail_placeholder("等待解析")
+        self.video_title.setText("解析已取消")
+        self.video_meta.setText("可以重新解析当前链接")
+        self.video_meta.setToolTip("")
+        self.video_description.setText("解析任务已停止。")
 
     @Slot()
     def _parse_stopped(self) -> None:

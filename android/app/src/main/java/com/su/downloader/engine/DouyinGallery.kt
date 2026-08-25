@@ -1,0 +1,457 @@
+package com.su.downloader.engine
+
+import android.content.Context
+import android.media.MediaScannerConnection
+import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.GallerySelection
+import com.su.downloader.data.model.MediaKind
+import com.su.downloader.data.model.ParsedVideo
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.File
+import java.net.HttpURLConnection
+import java.net.InetSocketAddress
+import java.net.Proxy
+import java.net.URI
+import java.net.URL
+import java.net.URLEncoder
+import kotlin.coroutines.coroutineContext
+
+/** 抖音图集、GIF 与实况图的解析和多文件下载。 */
+object DouyinGallery {
+    private const val DETAIL_API = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
+    private const val USER_AGENT =
+        "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
+            "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+    private val douyinHosts = setOf(
+        "douyin.com", "www.douyin.com", "v.douyin.com",
+        "iesdouyin.com", "www.iesdouyin.com",
+    )
+    private val shortHosts = setOf("v.douyin.com", "iesdouyin.com", "www.iesdouyin.com")
+    private val notePath = Regex("^/(?:share/)?(?:note|slides)/(\\d+)")
+    private val videoPath = Regex("^/(?:share/)?video/(\\d+)")
+
+    class GalleryException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+    private enum class TargetKind { NOTE, VIDEO, SHORT }
+    private data class Target(val id: String, val kind: TargetKind)
+
+    data class Asset(
+        val imageCandidates: List<String>,
+        val motionCandidates: List<String>,
+        val isGif: Boolean,
+    )
+
+    data class DownloadProgress(
+        val completed: Int,
+        val total: Int,
+        val downloadedBytes: Long,
+        val speed: Long,
+    )
+
+    data class DownloadResult(
+        val folder: File,
+        val totalBytes: Long,
+        val fileCount: Int,
+        val imageCount: Int,
+    )
+
+    internal fun mediaKindForCounts(imageCount: Int, motionCount: Int, gifCount: Int): MediaKind =
+        when {
+            imageCount > 0 && motionCount == imageCount -> MediaKind.LIVE_PHOTO
+            imageCount > 0 && gifCount == imageCount -> MediaKind.GIF
+            motionCount > 0 || gifCount > 0 -> MediaKind.MIXED_GALLERY
+            else -> MediaKind.GALLERY
+        }
+
+    internal fun awemeIdFromUrl(rawUrl: String): String? {
+        val target = classify(rawUrl) ?: return null
+        return target.id.ifBlank { null }
+    }
+
+    suspend fun tryParse(
+        rawUrl: String,
+        config: AppConfig,
+        cookieFile: File?,
+    ): ParsedVideo? = withContext(Dispatchers.IO) {
+        val initial = classify(rawUrl) ?: return@withContext null
+        val strict = initial.kind == TargetKind.NOTE
+        try {
+            val target = if (initial.kind == TargetKind.SHORT) {
+                classify(resolveShortLink(rawUrl, config)) ?: return@withContext null
+            } else initial
+            if (target.id.isBlank()) return@withContext null
+            val detail = fetchDetail(target.id, config, cookieFile)
+            val assets = extractAssets(detail)
+            if (assets.isEmpty()) {
+                if (strict || target.kind == TargetKind.NOTE) {
+                    throw GalleryException("该链接没有返回可下载的图片内容")
+                }
+                return@withContext null
+            }
+            parsedVideo(detail, assets, rawUrl)
+        } catch (error: GalleryException) {
+            if (strict) throw error
+            null
+        } catch (error: Exception) {
+            if (strict) {
+                throw GalleryException(
+                    "抖音图集解析失败：${error.message.orEmpty().ifBlank { error.javaClass.simpleName }}",
+                    error,
+                )
+            }
+            null
+        }
+    }
+
+    suspend fun download(
+        context: Context,
+        task: DownloadTask,
+        config: AppConfig,
+        cookieFile: File?,
+        folder: File,
+        onProgress: (DownloadProgress) -> Unit,
+    ): DownloadResult {
+        val detail = withContext(Dispatchers.IO) {
+            val initial = classify(task.url)
+                ?: throw GalleryException("无法识别该抖音图集链接")
+            val target = if (initial.kind == TargetKind.SHORT) {
+                classify(resolveShortLink(task.url, config))
+                    ?: throw GalleryException("无法从抖音短链中识别作品 ID")
+            } else initial
+            if (target.id.isBlank()) throw GalleryException("无法从链接中识别作品 ID")
+            fetchDetail(target.id, config, cookieFile)
+        }
+        val assets = extractAssets(detail)
+        if (assets.isEmpty()) throw GalleryException("作品没有返回可下载的图片内容")
+
+        val resources = buildList {
+            assets.forEachIndexed { index, asset ->
+                if (task.gallerySelection != GallerySelection.MOTION_ONLY && asset.imageCandidates.isNotEmpty()) {
+                    add(Resource(index, asset.imageCandidates, motion = false, gif = asset.isGif))
+                }
+                if (task.gallerySelection != GallerySelection.STATIC_ONLY && asset.motionCandidates.isNotEmpty()) {
+                    add(Resource(index, asset.motionCandidates, motion = true, gif = false))
+                }
+            }
+        }
+        if (resources.isEmpty()) throw GalleryException("当前下载内容选择没有可用资源")
+
+        withContext(Dispatchers.IO) { folder.mkdirs() }
+        val startedAt = System.nanoTime()
+        val width = maxOf(2, assets.size.toString().length)
+        var downloadedBytes = 0L
+        val saved = mutableListOf<File>()
+        for ((completedBefore, resource) in resources.withIndex()) {
+            coroutineContext.ensureActive()
+            val stem = (resource.index + 1).toString().padStart(width, '0') +
+                if (resource.motion) "_live" else ""
+            val file = downloadOne(
+                resource.candidates,
+                folder,
+                stem,
+                resource.motion,
+                resource.gif,
+                config,
+                cookieFile,
+            )
+            saved += file
+            downloadedBytes += file.length()
+            val elapsedSeconds = ((System.nanoTime() - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
+            onProgress(
+                DownloadProgress(
+                    completed = completedBefore + 1,
+                    total = resources.size,
+                    downloadedBytes = downloadedBytes,
+                    speed = (downloadedBytes / elapsedSeconds).toLong(),
+                ),
+            )
+        }
+        MediaScannerConnection.scanFile(
+            context,
+            saved.map { it.absolutePath }.toTypedArray(),
+            null,
+            null,
+        )
+        return DownloadResult(folder, downloadedBytes, saved.size, assets.size)
+    }
+
+    private data class Resource(
+        val index: Int,
+        val candidates: List<String>,
+        val motion: Boolean,
+        val gif: Boolean,
+    )
+
+    private fun classify(rawUrl: String): Target? {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
+        val host = uri.host.orEmpty().lowercase()
+        if (host !in douyinHosts) return null
+        val path = uri.path.orEmpty().ifBlank { "/" }
+        notePath.find(path)?.let { return Target(it.groupValues[1], TargetKind.NOTE) }
+        videoPath.find(path)?.let { return Target(it.groupValues[1], TargetKind.VIDEO) }
+        val modalId = uri.rawQuery.orEmpty().split('&')
+            .mapNotNull { part -> part.split('=', limit = 2).takeIf { it.size == 2 } }
+            .firstOrNull { it[0] == "modal_id" }
+            ?.get(1)
+            .orEmpty()
+        if (modalId.all(Char::isDigit) && modalId.isNotBlank()) {
+            return Target(modalId, TargetKind.VIDEO)
+        }
+        if (host in shortHosts) return Target("", TargetKind.SHORT)
+        return null
+    }
+
+    private fun parsedVideo(
+        detail: JSONObject,
+        assets: List<Asset>,
+        originalUrl: String,
+    ): ParsedVideo {
+        val id = detail.optString("aweme_id")
+        val description = detail.optString("desc").trim()
+        val uploader = detail.optJSONObject("author")?.optString("nickname").orEmpty()
+            .ifBlank { "未知作者" }
+        val motionCount = assets.count { it.motionCandidates.isNotEmpty() }
+        val gifCount = assets.count { it.isGif }
+        val kind = mediaKindForCounts(assets.size, motionCount, gifCount)
+        val thumbnail = assets.firstNotNullOfOrNull { it.imageCandidates.firstOrNull() }.orEmpty()
+        return ParsedVideo(
+            id = id,
+            title = description.ifBlank { "抖音图集-$id" },
+            uploader = uploader,
+            duration = 0,
+            thumbnail = thumbnail,
+            webpageUrl = "https://www.douyin.com/note/$id".takeIf { id.isNotBlank() } ?: originalUrl,
+            site = "Douyin",
+            formats = emptyList(),
+            estimatedSize = 0,
+            bestVideoEdge = 0,
+            mediaKind = kind,
+            imageCount = assets.size,
+            motionCount = motionCount,
+            gifCount = gifCount,
+        )
+    }
+
+    private fun extractAssets(detail: JSONObject): List<Asset> {
+        val images = detail.optJSONArray("images") ?: return emptyList()
+        return buildList {
+            for (index in 0 until images.length()) {
+                val item = images.optJSONObject(index) ?: continue
+                var imageCandidates = urlCandidates(item.opt("url_list")) +
+                    urlCandidates(item.opt("urlList"))
+                if (imageCandidates.isEmpty()) {
+                    imageCandidates = urlCandidates(item.opt("download_url_list")) +
+                        urlCandidates(item.opt("downloadUrlList"))
+                }
+                val video = item.optJSONObject("video")
+                val motionCandidates = if (video == null) emptyList() else buildList {
+                    listOf("play_addr", "playAddr", "download_addr", "downloadAddr").forEach { key ->
+                        addAll(urlCandidates(video.opt(key)))
+                    }
+                }.distinct()
+                val markers = listOf(
+                    "format", "image_type", "imageType", "mime_type", "mimeType", "type",
+                ).map { item.optString(it) }
+                val isGif = markers.any { it.contains("gif", ignoreCase = true) } ||
+                    imageCandidates.any { runCatching { URI(it).path.orEmpty().endsWith(".gif", true) }.getOrDefault(false) }
+                imageCandidates = imageCandidates.distinct()
+                if (imageCandidates.isNotEmpty() || motionCandidates.isNotEmpty()) {
+                    add(Asset(imageCandidates, motionCandidates, isGif))
+                }
+            }
+        }
+    }
+
+    private fun urlCandidates(value: Any?): List<String> = when (value) {
+        is String -> listOf(value).filter { it.startsWith("http") }
+        is JSONArray -> buildList {
+            for (index in 0 until value.length()) addAll(urlCandidates(value.opt(index)))
+        }
+        is JSONObject -> buildList {
+            listOf("url_list", "urlList", "src", "url").forEach { key ->
+                addAll(urlCandidates(value.opt(key)))
+            }
+        }
+        else -> emptyList()
+    }.distinct()
+
+    private fun fetchDetail(awemeId: String, config: AppConfig, cookieFile: File?): JSONObject {
+        val query = listOf(
+            "aweme_id" to awemeId,
+            "device_platform" to "webapp",
+            "aid" to "6383",
+        ).joinToString("&") { (key, value) ->
+            "${URLEncoder.encode(key, "UTF-8")}=${URLEncoder.encode(value, "UTF-8")}"
+        }
+        val payload = requestBytes("$DETAIL_API?$query", config, cookieFile).first
+        val root = runCatching { JSONObject(payload.toString(Charsets.UTF_8)) }.getOrElse {
+            throw GalleryException("抖音接口返回了无效数据", it)
+        }
+        return root.optJSONObject("aweme_detail")
+            ?: throw GalleryException(
+                "抖音未返回图集信息，请到“设置 → 网络与认证”打开抖音并保存 Cookie 后重试",
+            )
+    }
+
+    private fun resolveShortLink(rawUrl: String, config: AppConfig): String =
+        requestBytes(rawUrl, config, null).second
+
+    private fun requestBytes(
+        rawUrl: String,
+        config: AppConfig,
+        cookieFile: File?,
+    ): Pair<ByteArray, String> {
+        val connection = openConnection(rawUrl, config)
+        try {
+            connection.instanceFollowRedirects = true
+            connection.connectTimeout = 15_000
+            connection.readTimeout = 30_000
+            connection.setRequestProperty("User-Agent", USER_AGENT)
+            connection.setRequestProperty("Referer", "https://www.douyin.com/")
+            connection.setRequestProperty("Accept", "application/json,text/plain,*/*")
+            cookieHeader(cookieFile)?.let { connection.setRequestProperty("Cookie", it) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw GalleryException("抖音请求失败（HTTP $code）")
+            return connection.inputStream.use { it.readBytes() } to connection.url.toString()
+        } finally {
+            connection.disconnect()
+        }
+    }
+
+    private suspend fun downloadOne(
+        candidates: List<String>,
+        folder: File,
+        stem: String,
+        motion: Boolean,
+        gif: Boolean,
+        config: AppConfig,
+        cookieFile: File?,
+    ): File = withContext(Dispatchers.IO) {
+        val errors = mutableListOf<String>()
+        for (rawUrl in candidates) {
+            coroutineContext.ensureActive()
+            val connection = openConnection(rawUrl, config)
+            try {
+                connection.connectTimeout = 15_000
+                connection.readTimeout = 45_000
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                connection.setRequestProperty("Referer", "https://www.douyin.com/")
+                cookieHeader(cookieFile)?.let { connection.setRequestProperty("Cookie", it) }
+                val code = connection.responseCode
+                if (code !in 200..299) {
+                    errors += "HTTP $code"
+                    continue
+                }
+                val suffix = if (motion) {
+                    motionSuffix(rawUrl, connection.contentType)
+                } else {
+                    imageSuffix(rawUrl, connection.contentType, gif)
+                }
+                val target = File(folder, "$stem$suffix")
+                if (target.isFile && target.length() > 0L) return@withContext target
+                val partial = File(folder, "$stem$suffix.part")
+                partial.delete()
+                connection.inputStream.use { input ->
+                    partial.outputStream().buffered().use { output ->
+                        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val count = input.read(buffer)
+                            if (count < 0) break
+                            output.write(buffer, 0, count)
+                        }
+                    }
+                }
+                if (partial.length() <= 0L) {
+                    partial.delete()
+                    errors += "返回空内容"
+                    continue
+                }
+                if (target.exists()) target.delete()
+                if (!partial.renameTo(target)) {
+                    partial.copyTo(target, overwrite = true)
+                    partial.delete()
+                }
+                return@withContext target
+            } catch (error: Exception) {
+                coroutineContext.ensureActive()
+                errors += error.message.orEmpty().ifBlank { error.javaClass.simpleName }
+            } finally {
+                connection.disconnect()
+            }
+        }
+        throw GalleryException("资源下载失败：${errors.take(2).joinToString("；")}")
+    }
+
+    private fun imageSuffix(rawUrl: String, contentType: String?, gif: Boolean): String {
+        val type = contentType.orEmpty().substringBefore(';').lowercase()
+        val byType = mapOf(
+            "image/jpeg" to ".jpg", "image/jpg" to ".jpg", "image/png" to ".png",
+            "image/webp" to ".webp", "image/gif" to ".gif", "image/heic" to ".heic",
+            "image/heif" to ".heif", "image/avif" to ".avif", "image/bmp" to ".bmp",
+        )[type]
+        if (byType != null) return byType
+        val path = runCatching { URI(rawUrl).path.orEmpty().lowercase() }.getOrDefault("")
+        val ext = listOf(".jpg", ".jpeg", ".png", ".webp", ".gif", ".heic", ".heif", ".avif", ".bmp")
+            .firstOrNull(path::endsWith)
+        return when {
+            ext == ".jpeg" -> ".jpg"
+            ext != null -> ext
+            gif -> ".gif"
+            else -> ".jpg"
+        }
+    }
+
+    private fun motionSuffix(rawUrl: String, contentType: String?): String {
+        val type = contentType.orEmpty().substringBefore(';').lowercase()
+        mapOf("video/mp4" to ".mp4", "video/quicktime" to ".mov", "video/webm" to ".webm")[type]
+            ?.let { return it }
+        val path = runCatching { URI(rawUrl).path.orEmpty().lowercase() }.getOrDefault("")
+        return listOf(".mp4", ".mov", ".webm").firstOrNull(path::endsWith) ?: ".mp4"
+    }
+
+    private fun openConnection(rawUrl: String, config: AppConfig): HttpURLConnection {
+        val url = URL(rawUrl)
+        val proxy = proxyOf(config)
+        return (if (proxy == null) url.openConnection() else url.openConnection(proxy)) as HttpURLConnection
+    }
+
+    private fun proxyOf(config: AppConfig): Proxy? {
+        if (!config.proxyEnabled || config.proxyUrl.isBlank()) return null
+        val raw = config.proxyUrl.trim().let {
+            if (it.contains("://")) it else "${config.proxyType.lowercase()}://$it"
+        }
+        return runCatching {
+            val uri = URI(raw)
+            val type = if (config.proxyType.startsWith("socks", true)) Proxy.Type.SOCKS else Proxy.Type.HTTP
+            val port = if (uri.port > 0) uri.port else if (uri.scheme == "https") 443 else 80
+            Proxy(type, InetSocketAddress(uri.host, port))
+        }.getOrNull()
+    }
+
+    private fun cookieHeader(cookieFile: File?): String? {
+        if (cookieFile?.isFile != true) return null
+        val now = System.currentTimeMillis() / 1000L
+        val values = cookieFile.useLines { lines ->
+            lines.mapNotNull { raw ->
+                val line = raw.trim()
+                if (line.isBlank() || (line.startsWith('#') && !line.startsWith("#HttpOnly_"))) {
+                    return@mapNotNull null
+                }
+                val fields = line.split('\t')
+                if (fields.size < 7) return@mapNotNull null
+                val domain = fields[0].removePrefix("#HttpOnly_").lowercase()
+                if (!domain.contains("douyin.com")) return@mapNotNull null
+                val expires = fields[4].toLongOrNull() ?: 0L
+                if (expires in 1 until now) return@mapNotNull null
+                "${fields[5]}=${fields[6]}"
+            }.toList()
+        }
+        return values.distinct().takeIf { it.isNotEmpty() }?.joinToString("; ")
+    }
+}

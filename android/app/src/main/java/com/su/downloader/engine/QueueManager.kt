@@ -13,6 +13,7 @@ import com.su.downloader.data.model.SiteDirectories
 import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -126,7 +127,11 @@ class QueueManager(
                 // 只置意图并杀进程,状态保持"下载中"直到进程退出落为"已暂停",
                 // 避免用户点暂停却看到"正在取消"的误导
                 pauseIntents.add(taskId)
-                runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
+                if (t.mediaKind.isGallery) {
+                    activeJobs[taskId]?.cancel()
+                } else {
+                    runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
+                }
                 persistSoon()
             }
         }
@@ -173,7 +178,11 @@ class QueueManager(
                     t.status == TaskStatus.CANCELLING -> {
                     cancelIntents.add(taskId)
                     updateRaw(taskId) { it.copy(status = TaskStatus.CANCELLING) }
-                    runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
+                    if (t.mediaKind.isGallery) {
+                        activeJobs[taskId]?.cancel()
+                    } else {
+                        runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
+                    }
                     persistSoon()
                 }
             }
@@ -207,7 +216,11 @@ class QueueManager(
             ) {
                 removeAfterStop.add(taskId)
                 cancelIntents.add(taskId)
-                runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
+                if (t.mediaKind.isGallery) {
+                    activeJobs[taskId]?.cancel()
+                } else {
+                    runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
+                }
             } else {
                 // 排队/暂停/终态:直接移除并清理残留分片
                 withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(t, keepPartial = t.status == TaskStatus.COMPLETED) }
@@ -281,7 +294,7 @@ class QueueManager(
         val taken = { name: String ->
             dir.listFiles()?.any {
                 val stem = it.nameWithoutExtension
-                stem == name || stem.startsWith("$name.")
+                it.name == name || stem == name || stem.startsWith("$name.")
             } == true ||
                 _tasks.value.any { it.taskId != selfId && it.filename == name && it.status in TaskStatus.RUNNING }
         }
@@ -338,6 +351,67 @@ class QueueManager(
                     withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(t, keepPartial = false) }
                     mutate { it.copy(status = TaskStatus.CANCELLED, speed = 0L, eta = -1) }
                     historyDb.addRecord(t, "", now())
+                    return@launch
+                }
+
+                if (t.mediaKind.isGallery) {
+                    val folder = File(dir, t.filename)
+                    withContext(Dispatchers.IO) {
+                        folder.mkdirs()
+                        if (t.conflictAction == "overwrite" && t.progress <= 0f) {
+                            val ownedName = Regex("^\\d+(?:_live)?\\.[A-Za-z0-9]+(?:\\.part)?$")
+                            folder.listFiles()?.forEach { file ->
+                                if (file.isFile && ownedName.matches(file.name)) file.delete()
+                            }
+                        }
+                    }
+                    mutate { it.copy(status = TaskStatus.DOWNLOADING, resultPath = folder.absolutePath) }
+                    val cookieSnapshot = withContext(Dispatchers.IO) {
+                        CookieStore.createYtdlpSnapshot(
+                            cookieFileFor(),
+                            File(context.cacheDir, "yt-cookie-snapshots"),
+                            taskId.take(12),
+                        )
+                    }
+                    val result = try {
+                        DouyinGallery.download(
+                            context = context,
+                            task = t,
+                            config = config,
+                            cookieFile = cookieSnapshot,
+                            folder = folder,
+                        ) { galleryProgress ->
+                            val percent = galleryProgress.completed * 100f / galleryProgress.total
+                            updateRaw(taskId) { current ->
+                                current.copy(
+                                    status = TaskStatus.DOWNLOADING,
+                                    progress = percent.coerceAtMost(99.5f),
+                                    downloadedBytes = galleryProgress.downloadedBytes,
+                                    totalBytes = galleryProgress.downloadedBytes,
+                                    speed = galleryProgress.speed,
+                                    eta = -1,
+                                )
+                            }
+                            persistProgressMaybe()
+                        }
+                    } finally {
+                        withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
+                    }
+                    val latest = task(taskId) ?: t
+                    val finished = latest.copy(
+                        status = TaskStatus.COMPLETED,
+                        progress = 100f,
+                        speed = 0L,
+                        eta = -1,
+                        downloadedBytes = result.totalBytes,
+                        totalBytes = result.totalBytes,
+                        resultPath = result.folder.absolutePath,
+                        resultFileCount = result.fileCount,
+                        imageCount = result.imageCount,
+                    )
+                    updateRaw(taskId) { finished }
+                    withContext(Dispatchers.IO) { tempDir.deleteRecursively() }
+                    historyDb.addRecord(finished, finished.resultPath, now())
                     return@launch
                 }
 
@@ -441,6 +515,28 @@ class QueueManager(
                 updateRaw(taskId) { finished }
                 withContext(Dispatchers.IO) { tempDir.deleteRecursively() }
                 historyDb.addRecord(finished, finished.resultPath, now())
+            } catch (c: CancellationException) {
+                val latest = task(taskId) ?: t
+                when {
+                    pauseIntents.remove(taskId) -> {
+                        updateRaw(taskId) {
+                            it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1)
+                        }
+                    }
+                    else -> withContext(NonCancellable) {
+                        cancelIntents.remove(taskId)
+                        withContext(Dispatchers.IO) {
+                            YdlEngine.cleanupTaskArtifacts(latest, keepPartial = false)
+                        }
+                        val cancelled = latest.copy(
+                            status = TaskStatus.CANCELLED,
+                            speed = 0L,
+                            eta = -1,
+                        )
+                        updateRaw(taskId) { cancelled }
+                        historyDb.addRecord(cancelled, "", now())
+                    }
+                }
             } catch (c: com.yausername.youtubedl_android.YoutubeDL.CanceledException) {
                 when {
                     // 看门狗超时:按失败处理并释放槽位

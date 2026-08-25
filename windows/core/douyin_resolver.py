@@ -6,6 +6,7 @@ import os
 import re
 import shutil
 import subprocess
+import threading
 import time
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -55,12 +56,13 @@ PLAYER_DATA_SCRIPT = r"""
   };
 
   const simplify = (item) => ({
-    urls: urlsFrom(item?.playAddr),
+    // Video entries use playAddr; some audio entries expose urlList directly.
+    urls: urlsFrom(item?.playAddr || item?.urlList || item?.playApi),
     width: Number(item?.width || 0),
     height: Number(item?.height || 0),
     fps: Number(item?.fps || 0),
     bitrate: Number(item?.realBitrate || item?.bitRate || 0),
-    filesize: Number(item?.dataSize || 0),
+    filesize: Number(item?.dataSize || item?.size || 0),
     isH265: Boolean(item?.isH265),
     format: String(item?.format || item?.videoFormat || ""),
     gearName: String(item?.gearName || ""),
@@ -89,6 +91,10 @@ PLAYER_DATA_SCRIPT = r"""
 
 class ResolverError(RuntimeError):
     """A recoverable failure while reading Douyin's desktop web player."""
+
+
+class ResolverCancelled(RuntimeError):
+    """Raised when the owning parse worker requests cancellation."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -329,6 +335,7 @@ class DouyinResolver:
         self,
         config: dict[str, Any] | None = None,
         *,
+        cancel_event: threading.Event | None = None,
         cookies: str | Path | None = None,
         browser_executable: str | Path | None = None,
         headed: bool = False,
@@ -338,6 +345,7 @@ class DouyinResolver:
         fps: int | None = None,
     ) -> None:
         self.config = config or {}
+        self.cancel_event = cancel_event
         self.cookies = Path(cookies).expanduser().resolve() if cookies else None
         self.browser_executable = (
             Path(browser_executable).expanduser().resolve() if browser_executable else None
@@ -348,13 +356,19 @@ class DouyinResolver:
         self.quality = quality
         self.fps = fps
 
+    def _check_cancelled(self) -> None:
+        if self.cancel_event and self.cancel_event.is_set():
+            raise ResolverCancelled("解析已取消")
+
     def resolve(self, url: str) -> ResolvedMedia:
+        self._check_cancelled()
         if not url.lower().startswith(("https://", "http://")) or "douyin.com" not in url.lower():
             raise ResolverError("请输入有效的抖音网页 URL")
 
         initial_id = extract_video_id(url)
         logger.info("[Douyin] 解析视频ID：%s", initial_id or "等待网页返回")
         payload, final_url = self._read_player_data(url)
+        self._check_cancelled()
         video_id = str(payload.get("id") or extract_video_id(final_url) or initial_id)
         if not video_id:
             raise ResolverError("无法从网页播放器数据中确定视频 ID")
@@ -386,6 +400,7 @@ class DouyinResolver:
         )
 
         video_probe = self._probe(video_urls[0], final_url)
+        self._check_cancelled()
         audio_probe = (
             video_probe if audio_urls[0] == video_urls[0] else self._probe(audio_urls[0], final_url)
         )
@@ -480,6 +495,30 @@ class DouyinResolver:
             ydl_formats=ydl_formats,
         )
 
+    def _wait_for_player_data(
+        self,
+        page: Any,
+        timeout_ms: int,
+        timeout_error: type[Exception],
+    ) -> None:
+        deadline = time.monotonic() + timeout_ms / 1000
+        last_timeout: Exception | None = None
+        while time.monotonic() < deadline:
+            self._check_cancelled()
+            remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+            try:
+                page.wait_for_function(
+                    "window.player?.config?.awemeInfo?.video?.bitRateList?.length > 0",
+                    timeout=min(500, remaining_ms),
+                )
+                return
+            except timeout_error as exc:
+                last_timeout = exc
+        self._check_cancelled()
+        if last_timeout:
+            raise last_timeout
+        raise ResolverError("等待抖音网页播放器数据超时")
+
     def _build_ydl_formats(
         self,
         videos: list[dict[str, Any]],
@@ -544,6 +583,7 @@ class DouyinResolver:
         return tuple(formats)
 
     def _read_player_data(self, url: str) -> tuple[dict[str, Any], str]:
+        self._check_cancelled()
         try:
             from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
             from playwright.sync_api import sync_playwright
@@ -554,6 +594,7 @@ class DouyinResolver:
         timeout_ms = max(1, int(self.timeout * 1000))
         logger.info("[Resolver] 启动浏览器读取抖音网页播放器数据")
         cookies = self._load_cookies()
+        self._check_cancelled()
         try:
             with sync_playwright() as playwright:
                 launch_options: dict[str, Any] = {
@@ -576,6 +617,7 @@ class DouyinResolver:
                     attempts.append(("匿名", [], timeout_ms))
                     last_error: Exception | None = None
                     for index, (label, attempt_cookies, attempt_timeout) in enumerate(attempts):
+                        self._check_cancelled()
                         context = browser.new_context(
                             locale="zh-CN",
                             viewport={"width": 1440, "height": 900},
@@ -596,16 +638,22 @@ class DouyinResolver:
                                 wait_until="domcontentloaded",
                                 timeout=attempt_timeout,
                             )
-                            page.wait_for_function(
-                                "window.player?.config?.awemeInfo?.video?.bitRateList?.length > 0",
-                                timeout=attempt_timeout,
+                            self._check_cancelled()
+                            self._wait_for_player_data(
+                                page,
+                                attempt_timeout,
+                                PlaywrightTimeoutError,
                             )
+                            self._check_cancelled()
                             payload = page.evaluate(PLAYER_DATA_SCRIPT)
                             if not isinstance(payload, dict):
                                 raise ValueError("播放器返回了无法识别的数据")
                             final_url = page.url
                             break
+                        except ResolverCancelled:
+                            raise
                         except Exception as exc:
+                            self._check_cancelled()
                             last_error = exc
                             if index + 1 >= len(attempts):
                                 raise
@@ -622,6 +670,8 @@ class DouyinResolver:
                         raise ResolverError("没有可用的抖音网页解析方式")
                 finally:
                     browser.close()
+        except ResolverCancelled:
+            raise
         except PlaywrightTimeoutError as exc:
             raise ResolverError(
                 "等待抖音网页播放器数据超时；可重试或在设置中配置抖音 Cookie"
@@ -719,6 +769,7 @@ class DouyinResolver:
         return next((item for item in candidates if item.is_file()), None)
 
     def _probe(self, media_url: str, webpage_url: str) -> dict[str, Any]:
+        self._check_cancelled()
         command = [
             self.ffprobe,
             "-v",
@@ -737,23 +788,39 @@ class DouyinResolver:
             media_url,
         ]
         try:
-            result = subprocess.run(
+            process = subprocess.Popen(
                 command,
-                capture_output=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
                 text=True,
                 encoding="utf-8",
                 errors="replace",
-                timeout=max(30.0, self.timeout),
-                check=False,
             )
         except FileNotFoundError as exc:
             raise ResolverError("找不到 ffprobe，请安装 FFmpeg 或在设置中指定路径") from exc
-        except subprocess.TimeoutExpired as exc:
-            raise ResolverError("ffprobe 检查网页高清资源超时") from exc
-        if result.returncode != 0:
-            detail = result.stderr.strip().splitlines()[-1] if result.stderr.strip() else "未知错误"
+
+        deadline = time.monotonic() + max(30.0, self.timeout)
+        while process.poll() is None:
+            if self.cancel_event:
+                if self.cancel_event.wait(0.1):
+                    process.terminate()
+                    try:
+                        process.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait()
+                    raise ResolverCancelled("解析已取消")
+            else:
+                time.sleep(0.1)
+            if time.monotonic() >= deadline:
+                process.kill()
+                process.wait()
+                raise ResolverError("ffprobe 检查网页高清资源超时")
+        stdout, stderr = process.communicate()
+        if process.returncode != 0:
+            detail = stderr.strip().splitlines()[-1] if stderr.strip() else "未知错误"
             raise ResolverError(f"ffprobe 无法读取网页高清资源：{detail}")
         try:
-            return json.loads(result.stdout)
+            return json.loads(stdout)
         except json.JSONDecodeError as exc:
             raise ResolverError("ffprobe 返回了无效 JSON") from exc

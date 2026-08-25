@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import sys
+import threading
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -9,6 +10,7 @@ import pytest
 from core.douyin_resolver import (
     DouyinResolver,
     MediaStream,
+    PLAYER_DATA_SCRIPT,
     ResolvedMedia,
     ResolverError,
     _ffmpeg_executable,
@@ -20,7 +22,8 @@ from core.douyin_resolver import (
 from core.downloader import DownloadWorker
 from core.formatter import build_ydl_options
 from core.models import DownloadTask
-from core.parser import VideoParser
+from core.parser import ParseCancelled, VideoParser
+from ui.download_page import DownloadPage, ParseWorker
 
 
 def make_resolved() -> ResolvedMedia:
@@ -172,8 +175,9 @@ def test_video_parser_prefers_douyin_web_resolver(monkeypatch) -> None:
     seen: list[str] = []
 
     class FakeResolver:
-        def __init__(self, config: dict) -> None:
+        def __init__(self, config: dict, *, cancel_event=None) -> None:
             assert config == {"network": {}}
+            assert cancel_event is None
 
         def resolve(self, url: str) -> ResolvedMedia:
             seen.append(url)
@@ -246,7 +250,7 @@ def test_cookie_player_timeout_retries_with_anonymous_context(monkeypatch) -> No
         sync_playwright=lambda: FakePlaywrightManager(),
     )
     monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_sync_api)
-    resolver = DouyinResolver({})
+    resolver = DouyinResolver({}, timeout=0.02)
     monkeypatch.setattr(
         resolver,
         "_load_cookies",
@@ -261,6 +265,49 @@ def test_cookie_player_timeout_retries_with_anonymous_context(monkeypatch) -> No
     assert len(contexts) == 2
     assert contexts[0].cookies
     assert not contexts[1].cookies
+
+
+def test_player_script_reads_direct_audio_url_list() -> None:
+    assert "item?.playAddr || item?.urlList || item?.playApi" in PLAYER_DATA_SCRIPT
+    assert "item?.dataSize || item?.size" in PLAYER_DATA_SCRIPT
+
+
+def test_video_parser_honours_preexisting_cancellation() -> None:
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    with pytest.raises(ParseCancelled, match="解析已取消"):
+        VideoParser({}, cancel_event=cancel_event).parse(
+            "https://www.douyin.com/video/7653784649063524773"
+        )
+
+
+def test_parse_worker_emits_cancelled_without_starting_network() -> None:
+    worker = ParseWorker("https://www.douyin.com/video/7653784649063524773", {})
+    cancelled: list[bool] = []
+    failed: list[str] = []
+    worker.cancelled.connect(lambda: cancelled.append(True))
+    worker.failed.connect(failed.append)
+
+    worker.cancel()
+    worker.run()
+
+    assert cancelled == [True]
+    assert failed == []
+
+
+def test_empty_url_requests_parse_cancellation() -> None:
+    calls: list[bool] = []
+
+    class FakePage:
+        def cancel_parse(self, *, reset_preview: bool = False) -> None:
+            calls.append(reset_preview)
+
+    page = FakePage()
+    DownloadPage._url_text_changed(page, "https://example.com")
+    DownloadPage._url_text_changed(page, "   ")
+
+    assert calls == [True]
 
 
 def test_download_worker_hands_douyin_formats_to_ytdlp(tmp_path: Path, monkeypatch) -> None:

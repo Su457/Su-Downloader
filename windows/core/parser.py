@@ -3,6 +3,7 @@ from __future__ import annotations
 import html
 import logging
 import re
+import threading
 from typing import Any
 from urllib.parse import unquote, urlsplit
 
@@ -11,7 +12,7 @@ from core.formatter import (
     clean_ydl_error,
     is_cookie_session_error,
 )
-from core.douyin_resolver import DouyinResolver, ResolverError
+from core.douyin_resolver import DouyinResolver, ResolverCancelled, ResolverError
 from core.gallery import (
     GalleryError,
     classify_douyin_url,
@@ -21,6 +22,10 @@ from core.gallery import (
 
 
 logger = logging.getLogger("su_downloader")
+
+
+class ParseCancelled(RuntimeError):
+    """Raised when the user cancels an in-flight metadata parse."""
 
 
 URL_PATTERN = re.compile(
@@ -94,10 +99,20 @@ def extract_media_url(text: str) -> str:
 
 
 class VideoParser:
-    def __init__(self, config: dict[str, Any] | None = None) -> None:
+    def __init__(
+        self,
+        config: dict[str, Any] | None = None,
+        cancel_event: threading.Event | None = None,
+    ) -> None:
         self.config = config or {}
+        self.cancel_event = cancel_event
+
+    def _check_cancelled(self) -> None:
+        if self.cancel_event and self.cancel_event.is_set():
+            raise ParseCancelled("解析已取消")
 
     def parse(self, url: str) -> dict[str, Any]:
+        self._check_cancelled()
         normalized_url = extract_media_url(url)
         if not normalized_url:
             raise ValueError("未识别到有效的视频链接，请检查粘贴内容。")
@@ -107,7 +122,11 @@ class VideoParser:
         douyin = classify_douyin_url(normalized_url)
         douyin_video_url = normalized_url
         if douyin and douyin.kind == "note":
-            return parse_douyin_gallery(normalized_url, self.config, aweme_id=douyin.aweme_id)
+            result = parse_douyin_gallery(
+                normalized_url, self.config, aweme_id=douyin.aweme_id
+            )
+            self._check_cancelled()
+            return result
         if douyin and douyin.kind == "short":
             # Resolve only to detect galleries; for everything else yt-dlp gets
             # the original share link so cookieless generic extraction of video
@@ -116,18 +135,29 @@ class VideoParser:
                 resolved_url, target = resolve_douyin_short_link(normalized_url, self.config)
             except GalleryError:
                 target = None
+            self._check_cancelled()
             if target and target.kind == "note":
-                return parse_douyin_gallery(
+                result = parse_douyin_gallery(
                     normalized_url, self.config, aweme_id=target.aweme_id
                 )
+                self._check_cancelled()
+                return result
             if target and target.kind == "video":
                 douyin = target
                 douyin_video_url = resolved_url
 
         if douyin and douyin.kind == "video":
             try:
-                resolved = DouyinResolver(self.config).resolve(douyin_video_url)
+                resolver_options = (
+                    {"cancel_event": self.cancel_event} if self.cancel_event else {}
+                )
+                resolved = DouyinResolver(self.config, **resolver_options).resolve(
+                    douyin_video_url
+                )
+                self._check_cancelled()
                 return resolved.as_parser_info(normalized_url)
+            except ResolverCancelled as exc:
+                raise ParseCancelled("解析已取消") from exc
             except ResolverError as exc:
                 # The web-player path is an enhancement. Keep the existing
                 # yt-dlp extractor as a safe fallback when Douyin serves a
@@ -152,20 +182,25 @@ class VideoParser:
         def try_gallery() -> dict[str, Any] | None:
             # Some gallery posts are shared under /video/ paths; when yt-dlp
             # cannot extract any video there, retry through the gallery parser.
+            self._check_cancelled()
             if not (douyin and douyin.kind == "video"):
                 return None
             try:
-                return parse_douyin_gallery(
+                result = parse_douyin_gallery(
                     normalized_url, self.config, aweme_id=douyin.aweme_id
                 )
+                self._check_cancelled()
+                return result
             except GalleryError:
                 return None
 
         cookie_fallback = False
+        self._check_cancelled()
         try:
             with yt_dlp.YoutubeDL(options) as ydl:
                 raw = ydl.extract_info(normalized_url, download=False)
         except Exception as exc:
+            self._check_cancelled()
             has_cookies = "cookiefile" in options or "cookiesfrombrowser" in options
             if not has_cookies or not is_cookie_session_error(exc):
                 gallery = try_gallery()
@@ -180,13 +215,15 @@ class VideoParser:
                 with yt_dlp.YoutubeDL(anonymous_options) as ydl:
                     raw = ydl.extract_info(normalized_url, download=False)
                 cookie_fallback = True
-            except fallback_exc:
+            except Exception as fallback_exc:
+                self._check_cancelled()
                 gallery = try_gallery()
                 if gallery is not None:
                     return gallery
                 raise RuntimeError(clean_ydl_error(fallback_exc)) from fallback_exc
         if raw.get("entries"):
             raw = next((entry for entry in raw["entries"] if entry), raw)
+        self._check_cancelled()
         result = self._normalize(raw, normalized_url)
         result["cookie_fallback"] = cookie_fallback
         return result

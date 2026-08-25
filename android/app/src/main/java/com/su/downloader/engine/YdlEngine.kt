@@ -157,6 +157,11 @@ object YdlEngine {
             )
         }
         return try {
+            DouyinGallery.tryParse(url, config, cookieSnapshot)?.let { gallery ->
+                cacheParse(cacheKey, gallery)
+                Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+                return gallery
+            }
             val result = try {
                 parseWithTransientRetry(url, config, cookieSnapshot, processId, startedAt)
             } catch (e: Exception) {
@@ -708,6 +713,17 @@ object YdlEngine {
     fun cleanupTaskArtifacts(task: DownloadTask, keepPartial: Boolean) {
         val tempDir = File(task.outputDir, ".su-downloader/${task.taskId}")
         tempDir.deleteRecursively()
+        if (task.mediaKind.isGallery) {
+            if (!keepPartial) {
+                val folder = File(task.outputDir, task.filename)
+                val ownedName = Regex("^\\d+(?:_live)?\\.[A-Za-z0-9]+(?:\\.part)?$")
+                folder.listFiles()?.forEach { file ->
+                    if (file.isFile && ownedName.matches(file.name)) file.delete()
+                }
+                folder.delete() // 只会删除已经为空的任务目录，不触碰同目录中的其他文件。
+            }
+            return
+        }
         if (!keepPartial) {
             File(task.outputDir).listFiles()?.forEach { f ->
                 val stem = f.name.substringBeforeLast('.')
