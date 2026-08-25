@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支、HEAD `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 整理；本轮仅更新跨平台状态，Android 正式客户端基线仍为 `00b966e4e3d36de708c21cd776ebc25ccd364064`（`v1.2.1`）。
+- 本文基于当前仓库 `main` 分支整理；Android `v1.3.0` 功能基线为 `22168df7cf07e712e9fcad079a9ae69e7b763d19`，新增抖音图集、GIF 与实况图下载支持。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
 
@@ -109,7 +109,7 @@ build.bat assembleRelease
 
 `build.bat` 先调用 `env.bat` 注入便携 JDK、Android SDK 与 Gradle 环境，再转发参数给 Gradle。Android README 记录的便携工具链为 JDK 21、Android SDK、Gradle 9.7.1。
 
-`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.2.1.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
+`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.3.0.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
 
 ## 已完成优化与计划
 
@@ -161,6 +161,20 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 追溯：`00b966e4e3d36de708c21cd776ebc25ccd364064`。
 
+### v1.3.0 抖音图集、GIF 与实况图下载
+
+状态：已完成。
+
+时间：2026-08-25。
+
+- Android 新增独立抖音图集解析与下载引擎，支持普通图集、GIF、实况图及混合图集。
+- 图集任务可选择全部内容、仅原图或仅动态视频；下载进度、暂停/取消、恢复快照和历史记录沿用现有队列体系。
+- 新建任务、队列卡片和历史页面增加媒体类型、图片数量及结果目录展示。
+- Windows 同步增强抖音图集/视频分流和网页高清资源解析，保持两端任务语义接近但实现独立。
+- 新增 Android 图集分类测试并扩展 Windows 抖音解析测试。
+
+追溯：`22168df7cf07e712e9fcad079a9ae69e7b763d19`。
+
 ### WebView 生命周期优化计划
 
 状态：计划中。
@@ -188,6 +202,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-24 15:39 | `833200ecdc8b5c6dddf91ce49b8142534901f0af` | 发布 Android v1.1.1，更新版本配置并优化滑动导航、历史与设置界面。 |
 | 2026-08-24 17:46 | `3bab2b0d5254f7e4df9589414114de93c6384331` | 发布 Android v1.2.0；落实 ARM64 单 ABI、R8 与资源收缩，并优化解析流程、前台解析通知及包体。 |
 | 2026-08-25 05:52 | `00b966e4e3d36de708c21cd776ebc25ccd364064` | 发布 Android v1.2.1；新增小红书链接识别与目录映射，优化抖音 Cookie 自动获取和解析/自动下载请求隔离，并补充测试。 |
+| 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 为 Android v1.3.0 增加抖音图集、GIF、实况图与混合图集下载，并同步增强 Windows 抖音解析。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
