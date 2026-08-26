@@ -12,8 +12,8 @@ android {
         applicationId = "com.su.downloader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.3.0"
+        versionCode = 7
+        versionName = "1.4.0"
         ndk {
             // 真机只需这两种 ARM 架构;去掉 x86/x86_64 可显著减小体积(模拟器无法运行)
             abiFilters += listOf("arm64-v8a")
