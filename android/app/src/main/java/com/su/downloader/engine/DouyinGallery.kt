@@ -3,6 +3,7 @@ package com.su.downloader.engine
 import android.content.Context
 import android.media.MediaScannerConnection
 import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
@@ -58,6 +59,8 @@ object DouyinGallery {
         val totalBytes: Long,
         val fileCount: Int,
         val imageCount: Int,
+        val motionPhotoCount: Int = 0,
+        val fallbackPairCount: Int = 0,
     )
 
     internal fun mediaKindForCounts(imageCount: Int, motionCount: Int, gifCount: Int): MediaKind =
@@ -145,7 +148,7 @@ object DouyinGallery {
         val startedAt = System.nanoTime()
         val width = maxOf(2, assets.size.toString().length)
         var downloadedBytes = 0L
-        val saved = mutableListOf<File>()
+        val downloaded = mutableListOf<DownloadedResource>()
         for ((completedBefore, resource) in resources.withIndex()) {
             coroutineContext.ensureActive()
             val stem = (resource.index + 1).toString().padStart(width, '0') +
@@ -159,7 +162,7 @@ object DouyinGallery {
                 config,
                 cookieFile,
             )
-            saved += file
+            downloaded += DownloadedResource(resource, file)
             downloadedBytes += file.length()
             val elapsedSeconds = ((System.nanoTime() - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
             onProgress(
@@ -171,13 +174,25 @@ object DouyinGallery {
                 ),
             )
         }
+        val finalized = if (task.gallerySelection == GallerySelection.SMART) {
+            finalizeMotionPhotos(context, downloaded, folder, width)
+        } else {
+            FinalizedDownload(downloaded.map { it.file }, 0, 0)
+        }
         MediaScannerConnection.scanFile(
             context,
-            saved.map { it.absolutePath }.toTypedArray(),
+            finalized.files.map { it.absolutePath }.toTypedArray(),
             null,
             null,
         )
-        return DownloadResult(folder, downloadedBytes, saved.size, assets.size)
+        return DownloadResult(
+            folder = folder,
+            totalBytes = finalized.files.sumOf { it.length() },
+            fileCount = finalized.files.size,
+            imageCount = assets.size,
+            motionPhotoCount = finalized.motionPhotoCount,
+            fallbackPairCount = finalized.fallbackPairCount,
+        )
     }
 
     private data class Resource(
@@ -186,6 +201,67 @@ object DouyinGallery {
         val motion: Boolean,
         val gif: Boolean,
     )
+
+    private data class DownloadedResource(val resource: Resource, val file: File)
+
+    private data class FinalizedDownload(
+        val files: List<File>,
+        val motionPhotoCount: Int,
+        val fallbackPairCount: Int,
+    )
+
+    private suspend fun finalizeMotionPhotos(
+        context: Context,
+        downloaded: List<DownloadedResource>,
+        folder: File,
+        width: Int,
+    ): FinalizedDownload {
+        val files = mutableListOf<File>()
+        var motionPhotoCount = 0
+        var fallbackPairCount = 0
+        downloaded.groupBy { it.resource.index }.toSortedMap().forEach { (index, group) ->
+            val image = group.firstOrNull { !it.resource.motion }
+            val motion = group.firstOrNull { it.resource.motion }
+            if (image != null && motion != null && !image.resource.gif) {
+                val stem = (index + 1).toString().padStart(width, '0')
+                val composedFiles = runCatching {
+                    if (VivoLivePhotoComposer.isVivoDevice()) {
+                        val pair = VivoLivePhotoComposer.compose(
+                            context = context,
+                            image = image.file,
+                            video = motion.file,
+                            outputImage = File(folder, "$stem.jpg"),
+                            outputVideo = File(folder, "$stem.mp4"),
+                        )
+                        listOf(pair.image, pair.video)
+                    } else {
+                        // 标准 Motion Photo 读取器允许忽略文件名不以 MP 结尾的文件。
+                        listOf(
+                            MotionPhotoComposer.compose(
+                                image.file,
+                                motion.file,
+                                File(folder, "${stem}_MP.jpg"),
+                            ),
+                        )
+                    }
+                }.getOrNull()
+                if (composedFiles != null) {
+                    val outputs = composedFiles.map { it.absolutePath }.toSet()
+                    listOf(image.file, motion.file)
+                        .filterNot { it.absolutePath in outputs }
+                        .forEach(File::delete)
+                    files += composedFiles
+                    motionPhotoCount++
+                } else {
+                    files += group.map { it.file }
+                    fallbackPairCount++
+                }
+            } else {
+                files += group.map { it.file }
+            }
+        }
+        return FinalizedDownload(files.distinctBy { it.absolutePath }, motionPhotoCount, fallbackPairCount)
+    }
 
     private fun classify(rawUrl: String): Target? {
         val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return null
@@ -231,6 +307,7 @@ object DouyinGallery {
             estimatedSize = 0,
             bestVideoEdge = 0,
             mediaKind = kind,
+            downloadBackend = DownloadBackend.DOUYIN_GALLERY,
             imageCount = assets.size,
             motionCount = motionCount,
             gifCount = gifCount,

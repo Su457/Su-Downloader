@@ -1,6 +1,7 @@
 package com.su.downloader.engine
 
 import android.content.Context
+import android.media.MediaScannerConnection
 import android.os.Build
 import android.os.Environment
 import com.su.downloader.data.ConfigStore
@@ -8,7 +9,9 @@ import com.su.downloader.data.CookieStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.PendingTasks
 import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.SiteDirectories
 import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
@@ -70,6 +73,15 @@ class QueueManager(
         val subtitlePaths = linkedSetOf<String>()
     }
 
+    private data class CollectionResult(
+        val folder: File,
+        val totalBytes: Long,
+        val fileCount: Int,
+        val imageCount: Int,
+        val videoCount: Int,
+        val stageNote: String = "",
+    )
+
     private val phaseTrackers = ConcurrentHashMap<String, PhaseTracker>()
     @Volatile private var persistenceReady = false
     @Volatile private var schedulingEnabled = false
@@ -92,6 +104,18 @@ class QueueManager(
         }
 
     fun task(taskId: String): DownloadTask? = _tasks.value.firstOrNull { it.taskId == taskId }
+
+    private fun stopActiveTask(task: DownloadTask) {
+        when (task.downloadBackend) {
+            DownloadBackend.DOUYIN_GALLERY -> activeJobs[task.taskId]?.cancel()
+            DownloadBackend.TWITTER_MEDIA -> {
+                activeJobs[task.taskId]?.cancel()
+                runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(task.taskId)) }
+            }
+            DownloadBackend.YTDLP ->
+                runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(task.taskId)) }
+        }
+    }
 
     // ---------- 公共操作(投递到单线程调度器执行) ----------
 
@@ -127,11 +151,7 @@ class QueueManager(
                 // 只置意图并杀进程,状态保持"下载中"直到进程退出落为"已暂停",
                 // 避免用户点暂停却看到"正在取消"的误导
                 pauseIntents.add(taskId)
-                if (t.mediaKind.isGallery) {
-                    activeJobs[taskId]?.cancel()
-                } else {
-                    runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
-                }
+                stopActiveTask(t)
                 persistSoon()
             }
         }
@@ -178,11 +198,7 @@ class QueueManager(
                     t.status == TaskStatus.CANCELLING -> {
                     cancelIntents.add(taskId)
                     updateRaw(taskId) { it.copy(status = TaskStatus.CANCELLING) }
-                    if (t.mediaKind.isGallery) {
-                        activeJobs[taskId]?.cancel()
-                    } else {
-                        runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
-                    }
+                    stopActiveTask(t)
                     persistSoon()
                 }
             }
@@ -216,11 +232,7 @@ class QueueManager(
             ) {
                 removeAfterStop.add(taskId)
                 cancelIntents.add(taskId)
-                if (t.mediaKind.isGallery) {
-                    activeJobs[taskId]?.cancel()
-                } else {
-                    runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(taskId)) }
-                }
+                stopActiveTask(t)
             } else {
                 // 排队/暂停/终态:直接移除并清理残留分片
                 withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(t, keepPartial = t.status == TaskStatus.COMPLETED) }
@@ -354,14 +366,18 @@ class QueueManager(
                     return@launch
                 }
 
-                if (t.mediaKind.isGallery) {
+                if (t.downloadBackend.isCollection) {
                     val folder = File(dir, t.filename)
                     withContext(Dispatchers.IO) {
                         folder.mkdirs()
                         if (t.conflictAction == "overwrite" && t.progress <= 0f) {
-                            val ownedName = Regex("^\\d+(?:_live)?\\.[A-Za-z0-9]+(?:\\.part)?$")
-                            folder.listFiles()?.forEach { file ->
-                                if (file.isFile && ownedName.matches(file.name)) file.delete()
+                            if (t.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
+                                folder.listFiles()?.forEach(File::deleteRecursively)
+                            } else {
+                                val ownedName = Regex("^\\d+(?:_live|_motion|_MP)?\\.[A-Za-z0-9]+(?:\\.part)?$")
+                                folder.listFiles()?.forEach { file ->
+                                    if (file.isFile && ownedName.matches(file.name)) file.delete()
+                                }
                             }
                         }
                     }
@@ -373,26 +389,77 @@ class QueueManager(
                             taskId.take(12),
                         )
                     }
+                    fun updateCollectionProgress(percent: Float, downloaded: Long, total: Long, speed: Long) {
+                        updateRaw(taskId) { current ->
+                            current.copy(
+                                status = TaskStatus.DOWNLOADING,
+                                progress = percent.coerceAtMost(99.5f),
+                                downloadedBytes = downloaded,
+                                totalBytes = total.takeIf { it > 0L } ?: downloaded,
+                                speed = speed,
+                                eta = -1,
+                            )
+                        }
+                        persistProgressMaybe()
+                    }
                     val result = try {
-                        DouyinGallery.download(
-                            context = context,
-                            task = t,
-                            config = config,
-                            cookieFile = cookieSnapshot,
-                            folder = folder,
-                        ) { galleryProgress ->
-                            val percent = galleryProgress.completed * 100f / galleryProgress.total
-                            updateRaw(taskId) { current ->
-                                current.copy(
-                                    status = TaskStatus.DOWNLOADING,
-                                    progress = percent.coerceAtMost(99.5f),
-                                    downloadedBytes = galleryProgress.downloadedBytes,
-                                    totalBytes = galleryProgress.downloadedBytes,
-                                    speed = galleryProgress.speed,
-                                    eta = -1,
+                        when (t.downloadBackend) {
+                            DownloadBackend.DOUYIN_GALLERY -> {
+                                val gallery = DouyinGallery.download(
+                                    context = context,
+                                    task = t,
+                                    config = config,
+                                    cookieFile = cookieSnapshot,
+                                    folder = folder,
+                                ) { progress ->
+                                    updateCollectionProgress(
+                                        progress.completed * 100f / progress.total,
+                                        progress.downloadedBytes,
+                                        progress.downloadedBytes,
+                                        progress.speed,
+                                    )
+                                }
+                                CollectionResult(
+                                    folder = gallery.folder,
+                                    totalBytes = gallery.totalBytes,
+                                    fileCount = gallery.fileCount,
+                                    imageCount = gallery.imageCount,
+                                    videoCount = 0,
+                                    stageNote = when {
+                                        gallery.fallbackPairCount > 0 ->
+                                            "${gallery.fallbackPairCount} 组实况格式不兼容，已保留原图和视频"
+                                        gallery.motionPhotoCount > 0 ->
+                                            "已生成 ${gallery.motionPhotoCount} 张实况照片"
+                                        else -> ""
+                                    },
                                 )
                             }
-                            persistProgressMaybe()
+                            DownloadBackend.TWITTER_MEDIA -> {
+                                val twitter = TwitterMedia.download(
+                                    context = context,
+                                    task = t,
+                                    config = config,
+                                    cookieFile = cookieSnapshot,
+                                    folder = folder,
+                                    tempDir = tempDir,
+                                    processId = processIdOf(taskId),
+                                ) { progress ->
+                                    updateCollectionProgress(
+                                        progress.percent,
+                                        progress.downloadedBytes,
+                                        progress.totalBytes,
+                                        progress.speed,
+                                    )
+                                }
+                                CollectionResult(
+                                    folder = twitter.folder,
+                                    totalBytes = twitter.totalBytes,
+                                    fileCount = twitter.fileCount,
+                                    imageCount = twitter.imageCount,
+                                    videoCount = twitter.videoCount,
+                                )
+                            }
+                            DownloadBackend.YTDLP -> error("普通下载不应进入多资源分支")
                         }
                     } finally {
                         withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
@@ -408,6 +475,8 @@ class QueueManager(
                         resultPath = result.folder.absolutePath,
                         resultFileCount = result.fileCount,
                         imageCount = result.imageCount,
+                        videoCount = result.videoCount,
+                        stageNote = result.stageNote,
                     )
                     updateRaw(taskId) { finished }
                     withContext(Dispatchers.IO) { tempDir.deleteRecursively() }
@@ -475,7 +544,44 @@ class QueueManager(
 
                 // 下载成功
                 val cur = _tasks.value.firstOrNull { it.taskId == taskId } ?: t
-                val result = withContext(Dispatchers.IO) { YdlEngine.findResultFile(cur, filesBefore) }
+                val downloadedResult = withContext(Dispatchers.IO) {
+                    YdlEngine.findResultFile(cur, filesBefore)
+                }
+                val result = if (
+                    cur.mediaKind == MediaKind.ANIMATED_GIF &&
+                    downloadedResult != null &&
+                    !downloadedResult.extension.equals("gif", true)
+                ) {
+                    mutate {
+                        it.copy(
+                            status = TaskStatus.PROCESSING,
+                            progress = 99.5f,
+                            speed = 0L,
+                            eta = -1,
+                            stageNote = "正在转换为 GIF 动图",
+                        )
+                    }
+                    val gif = GifConverter.convert(
+                        context,
+                        downloadedResult,
+                        File(dir, "${cur.filename}.gif"),
+                    )
+                    withContext(Dispatchers.IO) {
+                        downloadedResult.delete()
+                    }
+                    gif
+                } else downloadedResult
+                result?.takeIf {
+                    cur.mediaKind == MediaKind.ANIMATED_GIF &&
+                        it.extension.equals("gif", true)
+                }?.let { gif ->
+                    MediaScannerConnection.scanFile(
+                        context,
+                        arrayOf(gif.absolutePath),
+                        arrayOf("image/gif"),
+                        null,
+                    )
+                }
                 // 字幕结论提示:嵌入成功 / 保留了独立字幕文件 / 源视频没有可用字幕
                 val subtitleNote = if (YdlEngine.requestsSubtitles(cur)) {
                     val tr = phaseTrackers[taskId]
@@ -505,12 +611,14 @@ class QueueManager(
                         else -> "未找到可用字幕(${cur.subtitleLanguages.joinToString("/")})"
                     }
                 } else ""
-                val finished = cur.copy(
+                val finished = (task(taskId) ?: cur).copy(
                     status = TaskStatus.COMPLETED,
                     progress = 100f, speed = 0L, eta = -1,
                     totalBytes = result?.length() ?: cur.totalBytes,
                     resultPath = result?.absolutePath ?: "",
-                    stageNote = subtitleNote,
+                    stageNote = if (cur.mediaKind == MediaKind.ANIMATED_GIF) {
+                        "已保存为 GIF 动图"
+                    } else subtitleNote,
                 )
                 updateRaw(taskId) { finished }
                 withContext(Dispatchers.IO) { tempDir.deleteRecursively() }

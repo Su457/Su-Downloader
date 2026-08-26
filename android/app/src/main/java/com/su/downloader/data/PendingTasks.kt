@@ -2,6 +2,7 @@ package com.su.downloader.data
 
 import android.content.Context
 import android.util.AtomicFile
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.GallerySelection
@@ -80,8 +81,10 @@ object PendingTasks {
                     put("site", t.site)
                     put("thumbnail", t.thumbnail)
                     put("media_kind", t.mediaKind.name)
+                    put("download_backend", t.downloadBackend.name)
                     put("gallery_selection", t.gallerySelection.name)
                     put("image_count", t.imageCount)
+                    put("video_count", t.videoCount)
                     put("motion_count", t.motionCount)
                     put("gif_count", t.gifCount)
                     put("result_file_count", t.resultFileCount)
@@ -131,6 +134,8 @@ object PendingTasks {
                 val langs = mutableListOf<String>()
                 val langArray = o.optJSONArray("subtitle_languages")
                 if (langArray != null) for (j in 0 until langArray.length()) langs += langArray.optString(j)
+                val mediaKind = MediaKind.from(o.optString("media_kind"))
+                val site = o.optString("site").ifBlank { "Other" }
                 restored += DownloadTask(
                     taskId = o.optString("task_id").ifBlank {
                         java.util.UUID.randomUUID().toString().replace("-", "")
@@ -145,11 +150,17 @@ object PendingTasks {
                     subtitleLanguages = langs.ifEmpty { listOf("zh-Hans", "en") },
                     subtitleDownload = o.optBoolean("subtitle_download", false),
                     subtitleEmbed = o.optBoolean("subtitle_embed", true),
-                    site = o.optString("site").ifBlank { "Other" },
+                    site = site,
                     thumbnail = o.optString("thumbnail"),
-                    mediaKind = MediaKind.from(o.optString("media_kind")),
+                    mediaKind = mediaKind,
+                    downloadBackend = DownloadBackend.from(
+                        o.optString("download_backend"),
+                        site,
+                        mediaKind,
+                    ),
                     gallerySelection = GallerySelection.from(o.optString("gallery_selection")),
                     imageCount = o.optInt("image_count", 0).coerceAtLeast(0),
+                    videoCount = o.optInt("video_count", 0).coerceAtLeast(0),
                     motionCount = o.optInt("motion_count", 0).coerceAtLeast(0),
                     gifCount = o.optInt("gif_count", 0).coerceAtLeast(0),
                     resultFileCount = o.optInt("result_file_count", 0).coerceAtLeast(0),

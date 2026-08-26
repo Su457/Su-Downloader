@@ -65,6 +65,7 @@ import coil.compose.AsyncImage
 import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.Formatter
@@ -193,23 +194,31 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         val langs = config.subtitleLanguage.split(",")
             .map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("zh-Hans", "en") }
         val filename = customName.trim().ifBlank { Formatter.safeFilename(info.title) }
+        val isAnimatedGif = info.mediaKind == MediaKind.ANIMATED_GIF
+        val isTwitterCollection = info.downloadBackend == DownloadBackend.TWITTER_MEDIA
         SuApp.queueManager.addTask(
             DownloadTask(
                 url = info.webpageUrl,
                 title = info.title,
                 outputDir = dir,
                 filename = filename,
-                downloadType = contentType,
+                downloadType = if (isAnimatedGif || isTwitterCollection) DownloadType.VIDEO else contentType,
                 quality = quality,
-                fileFormat = format,
+                fileFormat = when {
+                    isAnimatedGif -> "gif"
+                    isTwitterCollection -> "mp4"
+                    else -> format
+                },
                 subtitleLanguages = langs,
                 subtitleDownload = config.subtitleDownload,
                 subtitleEmbed = config.subtitleEmbed,
                 site = info.site,
                 thumbnail = info.thumbnail,
                 mediaKind = info.mediaKind,
+                downloadBackend = info.downloadBackend,
                 gallerySelection = gallerySelection,
                 imageCount = info.imageCount,
+                videoCount = info.videoCount,
                 motionCount = info.motionCount,
                 gifCount = info.gifCount,
                 conflictAction = config.conflictAction,
@@ -342,8 +351,12 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
 
     // 解析出结果:自动动画到全高展示完整选项
     LaunchedEffect(session.parsed) {
-        if (session.parsed != null) {
-            gallerySelection = GallerySelection.ALL
+        session.parsed?.let { parsed ->
+            gallerySelection = if (parsed.motionCount > 0) {
+                GallerySelection.SMART
+            } else {
+                GallerySelection.ALL
+            }
             runCatching { sheetState.expand() }
         }
     }
@@ -467,15 +480,31 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
 
                 if (info.mediaKind.isGallery) {
                     val allLabel = when (info.mediaKind) {
-                        MediaKind.GALLERY -> "全部图片"
-                        MediaKind.GIF -> "GIF 动图"
+                        MediaKind.GALLERY -> "全部原图"
+                        MediaKind.MULTI_VIDEO -> "全部视频"
+                        MediaKind.GIF -> "全部动图"
                         MediaKind.LIVE_PHOTO -> "原图 + 动态视频"
-                        MediaKind.MIXED_GALLERY -> "全部内容"
+                        MediaKind.MIXED_GALLERY -> "全部原始内容"
+                        MediaKind.MIXED_MEDIA -> "全部图片和视频"
+                        MediaKind.ANIMATED_GIF -> "原始动图"
                         MediaKind.VIDEO -> "全部内容"
                     }
                     val galleryOptions = buildList {
-                        add(GallerySelection.ALL.name to allLabel)
                         if (info.motionCount > 0) {
+                            add(
+                                GallerySelection.SMART.name to
+                                    if (info.mediaKind == MediaKind.LIVE_PHOTO) {
+                                        "实况照片（推荐）"
+                                    } else {
+                                        "智能下载（推荐）"
+                                    },
+                            )
+                        }
+                        add(GallerySelection.ALL.name to allLabel)
+                        if (info.imageCount > 0 && info.videoCount > 0) {
+                            add(GallerySelection.STATIC_ONLY.name to "仅图片")
+                            add(GallerySelection.MOTION_ONLY.name to "仅视频")
+                        } else if (info.motionCount > 0) {
                             add(GallerySelection.STATIC_ONLY.name to "仅原图")
                             add(GallerySelection.MOTION_ONLY.name to "仅动态视频")
                         }
@@ -484,6 +513,20 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                         ChipGroup("下载内容", galleryOptions, gallerySelection.name) {
                             gallerySelection = GallerySelection.from(it)
                         }
+                    }
+                } else if (info.mediaKind == MediaKind.ANIMATED_GIF) {
+                    item(key = "animated-gif-content") {
+                    ChipGroup(
+                        "下载内容",
+                        listOf(
+                            "gif" to if (info.sourceExtension.equals("gif", true)) {
+                                "原始 GIF 动图（推荐）"
+                            } else {
+                                "转换为标准 GIF（推荐）"
+                            },
+                        ),
+                        "gif",
+                    ) {}
                     }
                 } else {
                     item(key = "content-type") {
@@ -571,13 +614,33 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                                 modifier = Modifier.size(19.dp),
                             )
                             Text(
-                                if (info.mediaKind.isGallery) {
-                                    when (gallerySelection) {
-                                        GallerySelection.ALL -> "下载全部 ${info.imageCount} 张内容"
-                                        GallerySelection.STATIC_ONLY -> "下载 ${info.imageCount} 张原图"
-                                        GallerySelection.MOTION_ONLY -> "下载 ${info.motionCount} 个动态视频"
-                                    }
-                                } else "开始下载",
+                                if (info.mediaKind == MediaKind.ANIMATED_GIF) {
+                                    "下载 GIF 动图"
+                          } else if (info.mediaKind.isGallery) {
+                              when (gallerySelection) {
+                                  GallerySelection.ALL -> when {
+                                      info.imageCount > 0 && info.videoCount > 0 ->
+                                          "下载全部 ${info.imageCount + info.videoCount} 项内容"
+                                      info.videoCount > 0 -> "下载全部 ${info.videoCount} 个视频"
+                                      else -> "下载全部 ${info.imageCount} 张图片"
+                                  }
+                                  GallerySelection.SMART -> if (info.mediaKind == MediaKind.LIVE_PHOTO) {
+                                      "下载 ${info.motionCount} 张实况照片"
+                                  } else {
+                                      "智能下载 ${info.imageCount} 项内容"
+                                  }
+                                  GallerySelection.STATIC_ONLY -> if (info.videoCount > 0) {
+                                      "下载 ${info.imageCount} 张图片"
+                                  } else {
+                                      "下载 ${info.imageCount} 张原图"
+                                  }
+                                  GallerySelection.MOTION_ONLY -> if (info.videoCount > 0) {
+                                      "下载 ${info.videoCount} 个视频"
+                                  } else {
+                                      "下载 ${info.motionCount} 个动态视频"
+                                  }
+                              }
+                          } else "开始下载",
                                 color = Color.White,
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -766,7 +829,9 @@ private fun TaskParseActions(onParse: (autoDownload: Boolean) -> Unit) {
 @Composable
 private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
     val qualityLabel = when {
+        info.mediaKind == MediaKind.GALLERY && info.imageCount == 1 -> "图片"
         info.mediaKind.isGallery -> info.mediaKind.label
+        info.mediaKind == MediaKind.ANIMATED_GIF -> info.mediaKind.label
         info.bestVideoEdge >= 2160 -> "最高 4K"
         info.bestVideoEdge >= 1440 -> "最高 2K"
         info.bestVideoEdge >= 1080 -> "最高 1080p"
@@ -825,7 +890,13 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
                         .padding(horizontal = 7.dp, vertical = 3.dp),
                 ) {
                     Text(
-                        if (info.mediaKind.isGallery) "${info.imageCount} 张"
+                        if (info.mediaKind == MediaKind.ANIMATED_GIF) "循环"
+                        else if (info.mediaKind.isGallery) when {
+                            info.imageCount > 0 && info.videoCount > 0 ->
+                                "${info.imageCount} 图 + ${info.videoCount} 视频"
+                            info.videoCount > 0 -> "${info.videoCount} 个视频"
+                            else -> "${info.imageCount} 张图片"
+                        }
                         else Formatter.humanDuration(info.duration.toInt()),
                         fontSize = 9.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -844,10 +915,17 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
                 modifier = Modifier.padding(horizontal = 2.dp, vertical = 10.dp),
             )
             Text(
-                if (info.mediaKind.isGallery) {
+                if (info.mediaKind == MediaKind.ANIMATED_GIF) {
+                    if (info.sourceExtension.equals("gif", true)) {
+                        "${info.uploader} · 循环动图 · GIF"
+                    } else {
+                        "${info.uploader} · 循环动图 · ${info.sourceExtension.ifBlank { "mp4" }.uppercase()} 源 · 保存为 GIF"
+                    }
+                } else if (info.mediaKind.isGallery) {
                     buildString {
                         append(info.uploader)
-                        append(" · ${info.imageCount} 张")
+                        if (info.imageCount > 0) append(" · ${info.imageCount} 张图片")
+                        if (info.videoCount > 0) append(" · ${info.videoCount} 个视频")
                         if (info.motionCount > 0) append(" · ${info.motionCount} 张实况")
                         if (info.gifCount > 0) append(" · ${info.gifCount} 张 GIF")
                     }

@@ -72,6 +72,7 @@ import coil.compose.AsyncImage
 import com.su.downloader.SuApp
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.Formatter
 import com.su.downloader.data.model.GallerySelection
@@ -133,8 +134,19 @@ fun HistoryScreen() {
 
     // 分类计数与筛选在内存中做(对齐设计稿"全部 · 128"样式)
     val counts = remember(records) {
-        val video = records.count { HistoryDb.mediaKindOf(it.optionsJson) == MediaKind.VIDEO }
-        val gallery = records.count { HistoryDb.mediaKindOf(it.optionsJson).isGallery }
+        val video = records.count {
+            HistoryDb.mediaKindOf(it.optionsJson) in
+                setOf(MediaKind.VIDEO, MediaKind.ANIMATED_GIF, MediaKind.MULTI_VIDEO)
+        }
+        val gallery = records.count {
+            HistoryDb.mediaKindOf(it.optionsJson) in setOf(
+                MediaKind.GALLERY,
+                MediaKind.GIF,
+                MediaKind.LIVE_PHOTO,
+                MediaKind.MIXED_GALLERY,
+                MediaKind.MIXED_MEDIA,
+            )
+        }
         val audio = records.count { it.optionsJson.contains("AUDIO") || it.optionsJson.contains("MP3") }
         val completed = records.count { it.status == "completed" }
         val failed = records.count { it.status == "failed" }
@@ -142,8 +154,19 @@ fun HistoryScreen() {
     }
     val filtered = remember(records, filter) {
         when (filter) {
-            "video" -> records.filter { HistoryDb.mediaKindOf(it.optionsJson) == MediaKind.VIDEO }
-            "gallery" -> records.filter { HistoryDb.mediaKindOf(it.optionsJson).isGallery }
+            "video" -> records.filter {
+                HistoryDb.mediaKindOf(it.optionsJson) in
+                    setOf(MediaKind.VIDEO, MediaKind.ANIMATED_GIF, MediaKind.MULTI_VIDEO)
+            }
+            "gallery" -> records.filter {
+                HistoryDb.mediaKindOf(it.optionsJson) in setOf(
+                    MediaKind.GALLERY,
+                    MediaKind.GIF,
+                    MediaKind.LIVE_PHOTO,
+                    MediaKind.MIXED_GALLERY,
+                    MediaKind.MIXED_MEDIA,
+                )
+            }
             "audio" -> records.filter { it.optionsJson.contains("AUDIO") || it.optionsJson.contains("MP3") }
             "completed" -> records.filter { it.status == "completed" }
             "failed" -> records.filter { it.status == "failed" }
@@ -244,6 +267,7 @@ fun HistoryScreen() {
                                     .map { it.trim() }.filter { it.isNotBlank() }
                                     .ifEmpty { listOf("zh-Hans", "en") }
                             }
+                            val mediaKind = MediaKind.from(options?.optString("media_kind"))
                             val task = DownloadTask(
                                 taskId = record.taskId,
                                 url = record.url,
@@ -255,9 +279,15 @@ fun HistoryScreen() {
                                 downloadType = DownloadType.from(options?.optString("download_type")),
                                 quality = options?.optString("quality")?.ifBlank { null } ?: "best",
                                 fileFormat = options?.optString("file_format")?.ifBlank { null } ?: "mp4",
-                                mediaKind = MediaKind.from(options?.optString("media_kind")),
+                                mediaKind = mediaKind,
+                                downloadBackend = DownloadBackend.from(
+                                    options?.optString("download_backend"),
+                                    record.site,
+                                    mediaKind,
+                                ),
                                 gallerySelection = GallerySelection.from(options?.optString("gallery_selection")),
                                 imageCount = options?.optInt("image_count") ?: 0,
+                                videoCount = options?.optInt("video_count") ?: 0,
                                 motionCount = options?.optInt("motion_count") ?: 0,
                                 gifCount = options?.optInt("gif_count") ?: 0,
                                 resultFileCount = options?.optInt("result_file_count") ?: 0,
@@ -282,7 +312,8 @@ fun HistoryScreen() {
                     onDelete = { deleteTarget = record },
                     onOpen = {
                         val result = File(record.savePath)
-                        if (result.isDirectory) {
+                        val mediaKind = HistoryDb.mediaKindOf(record.optionsJson)
+                        if (result.isDirectory || mediaKind == MediaKind.ANIMATED_GIF) {
                             com.su.downloader.ui.components.openFolderSafe(context, record.savePath)
                         } else {
                             com.su.downloader.ui.components.openFileSafe(context, record.savePath)
@@ -572,7 +603,9 @@ private fun HistoryRow(
     val context = androidx.compose.ui.platform.LocalContext.current
     val downloadType = HistoryDb.downloadTypeOf(record.optionsJson)
     val mediaKind = HistoryDb.mediaKindOf(record.optionsJson)
-    val typeLabel = if (mediaKind.isGallery) {
+    val typeLabel = if (mediaKind == MediaKind.ANIMATED_GIF) {
+        mediaKind.label
+    } else if (mediaKind.isGallery) {
         mediaKind.label
     } else {
         when (downloadType) {

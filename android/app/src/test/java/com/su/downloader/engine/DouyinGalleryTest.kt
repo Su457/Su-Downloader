@@ -1,8 +1,12 @@
 package com.su.downloader.engine
 
 import com.su.downloader.data.model.MediaKind
+import androidx.media3.common.MimeTypes
+import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class DouyinGalleryTest {
@@ -41,5 +45,29 @@ class DouyinGalleryTest {
         assertEquals(MediaKind.GIF, DouyinGallery.mediaKindForCounts(3, 0, 3))
         assertEquals(MediaKind.MIXED_GALLERY, DouyinGallery.mediaKindForCounts(3, 1, 0))
         assertEquals(MediaKind.MIXED_GALLERY, DouyinGallery.mediaKindForCounts(3, 0, 1))
+    }
+
+    @Test
+    fun `motion photo composer accepts mp4 and quicktime containers`() {
+        assertEquals(MimeTypes.VIDEO_MP4, MotionPhotoComposer.videoMimeType(File("motion.mp4")))
+        assertEquals(MimeTypes.VIDEO_QUICK_TIME, MotionPhotoComposer.videoMimeType(File("motion.mov")))
+        assertNull(MotionPhotoComposer.videoMimeType(File("motion.webm")))
+    }
+
+    @Test
+    fun `motion photo output follows the required MP filename pattern`() {
+        assertTrue(MotionPhotoComposer.hasCompliantFilename(File("01_MP.jpg")))
+        assertTrue(MotionPhotoComposer.hasCompliantFilename(File("coverMP.jpeg")))
+        assertFalse(MotionPhotoComposer.hasCompliantFilename(File("01_motion.jpg")))
+        assertFalse(MotionPhotoComposer.hasCompliantFilename(File("01_MP.png")))
+    }
+
+    @Test
+    fun `vivo live photo id uses timestamp token and reserved suffix`() {
+        val identifier = VivoLivePhotoComposer.generateLivePhotoId(nowMs = 1_778_983_017_369L)
+
+        assertTrue(identifier.matches(Regex("[0-9a-f]{28}")))
+        assertTrue(identifier.startsWith("1778983017369"))
+        assertTrue(identifier.endsWith("00000000"))
     }
 }

@@ -50,20 +50,49 @@ enum class DownloadType(val label: String) {
 
 enum class MediaKind(val label: String) {
     VIDEO("视频"),
+    ANIMATED_GIF("GIF 动图"),
     GALLERY("图集"),
+    MULTI_VIDEO("多视频"),
     GIF("GIF 动图"),
     LIVE_PHOTO("实况图"),
-    MIXED_GALLERY("混合图集");
+    MIXED_GALLERY("混合图集"),
+    MIXED_MEDIA("图片+视频");
 
-    val isGallery: Boolean get() = this != VIDEO
+    /** 是否使用多资源/文件夹界面；X 的 GIF 虽是动图，但仍由 yt-dlp 下载单个 MP4。 */
+    val isGallery: Boolean
+        get() = this in setOf(GALLERY, MULTI_VIDEO, GIF, LIVE_PHOTO, MIXED_GALLERY, MIXED_MEDIA)
 
     companion object {
         fun from(name: String?): MediaKind = entries.firstOrNull { it.name == name } ?: VIDEO
     }
 }
 
+/** 内容展示类型与实际下载实现分离，避免非抖音动图误入抖音图集下载器。 */
+enum class DownloadBackend {
+    YTDLP,
+    DOUYIN_GALLERY,
+    TWITTER_MEDIA;
+
+    /** 多文件任务由协程管理目录和资源，普通单媒体仍直接交给 yt-dlp。 */
+    val isCollection: Boolean
+        get() = this != YTDLP
+
+    companion object {
+        fun from(name: String?, site: String = "", mediaKind: MediaKind = MediaKind.VIDEO): DownloadBackend {
+            entries.firstOrNull { it.name == name }?.let { return it }
+            // 兼容 v1.3.0 及更早的暂停任务：旧快照还没有 download_backend 字段。
+            return if (site.equals("Douyin", ignoreCase = true) && mediaKind.isGallery) {
+                DOUYIN_GALLERY
+            } else {
+                YTDLP
+            }
+        }
+    }
+}
+
 enum class GallerySelection(val label: String) {
     ALL("全部内容"),
+    SMART("实况照片"),
     STATIC_ONLY("仅原图"),
     MOTION_ONLY("仅动态视频");
 
@@ -89,8 +118,10 @@ data class DownloadTask(
     val site: String = "Other",
     val thumbnail: String = "",
     val mediaKind: MediaKind = MediaKind.VIDEO,
+    val downloadBackend: DownloadBackend = DownloadBackend.YTDLP,
     val gallerySelection: GallerySelection = GallerySelection.ALL,
     val imageCount: Int = 0,
+    val videoCount: Int = 0,
     val motionCount: Int = 0,
     val gifCount: Int = 0,
     val resultFileCount: Int = 0,
@@ -118,7 +149,7 @@ data class DownloadTask(
         TaskStatus.PROCESSING ->
             if (stageNote.isNotBlank()) "下载完成,正在$stageNote…" else "下载完成,正在合并音视频或转换格式…"
         TaskStatus.COMPLETED -> if (mediaKind.isGallery) {
-            "下载完成 · $imageCount 张内容 · $resultFileCount 个文件 · ${Formatter.humanBytes(totalBytes)}"
+            "下载完成 · $resultFileCount 个文件 · ${Formatter.humanBytes(totalBytes)}"
         } else if (stageNote.isNotBlank()) {
             "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)} · $stageNote"
         } else {
@@ -128,9 +159,10 @@ data class DownloadTask(
         TaskStatus.CANCELLING -> "正在停止并释放文件…"
         TaskStatus.PAUSED -> "已暂停 · ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)} · ${Formatter.humanPercent(progress)}"
         TaskStatus.FAILED -> error.ifBlank { "下载失败" }
-        else -> if (mediaKind.isGallery && imageCount > 0) {
-            val done = (progress * imageCount / 100f).toInt().coerceIn(0, imageCount)
-            "${Formatter.humanPercent(progress)}   $done / $imageCount 张   ${Formatter.humanSpeed(speed)}"
+        else -> if (mediaKind.isGallery && imageCount + videoCount > 0) {
+            val totalItems = imageCount + videoCount
+            val done = (progress * totalItems / 100f).toInt().coerceIn(0, totalItems)
+            "${Formatter.humanPercent(progress)}   $done / $totalItems 项   ${Formatter.humanSpeed(speed)}"
         } else {
             "${Formatter.humanPercent(progress)}   ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)}   ${Formatter.humanSpeed(speed)}   剩余 ${Formatter.humanDuration(eta)}"
         }
@@ -178,7 +210,11 @@ data class ParsedVideo(
     /** 最高视频清晰度的短边；竖屏 1080x1920 应按 1080p 展示。 */
     val bestVideoEdge: Int,
     val mediaKind: MediaKind = MediaKind.VIDEO,
+    val downloadBackend: DownloadBackend = DownloadBackend.YTDLP,
+    /** yt-dlp 顶层资源扩展名，用于保留原始 GIF；不参与任务持久化。 */
+    val sourceExtension: String = "",
     val imageCount: Int = 0,
+    val videoCount: Int = 0,
     val motionCount: Int = 0,
     val gifCount: Int = 0,
 )

@@ -1,5 +1,6 @@
 package com.su.downloader.ui.components
 
+import android.content.ComponentName
 import android.content.Intent
 import android.provider.DocumentsContract
 
@@ -157,9 +158,9 @@ fun glassTextFieldColors(): TextFieldColors {
 
 /**
  * 在文件管理器中定位到文件所在文件夹(对齐 Win 版"打开位置"):
- * 1) 系统文件应用(externalstorage DocumentsProvider)定位到目录;
- * 2) 失败则打开系统"下载"列表;
- * 3) 再失败退回直接打开文件。
+ * 1) vivo/iQOO 设备优先用黄色图标的“文件管理”定位到目录;
+ * 2) 其他设备使用 externalstorage DocumentsProvider;
+ * 3) 失败则依次打开系统“下载”列表或直接打开文件。
  */
 fun openFolderSafe(context: android.content.Context, filePath: String) {
     val file = java.io.File(filePath)
@@ -171,6 +172,16 @@ fun openFolderSafe(context: android.content.Context, filePath: String) {
     val sdcard = android.os.Environment.getExternalStorageDirectory().absolutePath
     val path = dir.absolutePath
     if (path.startsWith(sdcard)) {
+        val vivoFileManagerIntent = Intent("com.android.filemanager.FILE_OPEN").apply {
+            component = ComponentName(
+                "com.android.filemanager",
+                "com.android.filemanager.FileManagerListActivity",
+            )
+            putExtra("OutsideOpenDir", true)
+            putExtra("FilePathToBeOpenAfterScan", path)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        if (runCatching { context.startActivity(vivoFileManagerIntent) }.isSuccess) return
 
         val docId = "primary:" + path
             .removePrefix(sdcard)

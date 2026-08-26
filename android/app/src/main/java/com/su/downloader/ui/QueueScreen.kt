@@ -59,6 +59,7 @@ import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.Formatter
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.TaskStatus
 import com.su.downloader.service.DownloadService
 import com.su.downloader.ui.components.GlassCard
@@ -67,14 +68,14 @@ import com.su.downloader.ui.components.SectionLabel
 import com.su.downloader.ui.components.StatusChip
 import java.io.File
 
-private val PLAYABLE_VIDEO_EXTENSIONS = setOf("mp4", "mkv", "webm")
+private val PLAYABLE_MEDIA_EXTENSIONS = setOf("mp4", "mkv", "webm", "gif")
 
-private fun DownloadTask.hasPlayableVideoResult(): Boolean {
+private fun DownloadTask.hasPlayableMediaResult(): Boolean {
     if (status != TaskStatus.COMPLETED || resultPath.isBlank()) return false
     if (downloadType != DownloadType.VIDEO && downloadType != DownloadType.VIDEO_SUBS) return false
     return runCatching {
         val resultFile = File(resultPath)
-        resultFile.isFile && resultFile.extension.lowercase() in PLAYABLE_VIDEO_EXTENSIONS
+        resultFile.isFile && resultFile.extension.lowercase() in PLAYABLE_MEDIA_EXTENSIONS
     }.getOrDefault(false)
 }
 
@@ -254,7 +255,7 @@ fun GlassIconButton(icon: @Composable () -> Unit, onClick: () -> Unit) {
 @Composable
 fun TaskCard(task: DownloadTask) {
     val context = LocalContext.current
-    val canPlayVideo = task.hasPlayableVideoResult()
+    val canOpenMedia = task.hasPlayableMediaResult()
     GlassCard(Modifier.fillMaxWidth()) {
         Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
             Row(verticalAlignment = Alignment.Top) {
@@ -264,16 +265,24 @@ fun TaskCard(task: DownloadTask) {
                         .clip(RoundedCornerShape(13.dp))
                         .background(Brush.linearGradient(listOf(Color(0xFF2A4474), Color(0xFF5B3A8F))))
                         .then(
-                            if (canPlayVideo) {
+                        if (canOpenMedia) {
                                 Modifier
                                     .clickable(
-                                        onClickLabel = "播放已下载视频",
+                                    onClickLabel = if (task.mediaKind == MediaKind.ANIMATED_GIF) {
+                                        "查看 GIF 动图"
+                                    } else {
+                                        "播放已下载视频"
+                                    },
                                         role = Role.Button,
                                     ) {
                                         com.su.downloader.ui.components.openFileSafe(context, task.resultPath)
                                     }
                                     .semantics(mergeDescendants = true) {
-                                        contentDescription = "播放已下载视频：${task.title}"
+                                    contentDescription = if (task.mediaKind == MediaKind.ANIMATED_GIF) {
+                                        "查看 GIF 动图：${task.title}"
+                                    } else {
+                                        "播放已下载视频：${task.title}"
+                                    }
                                     }
                             } else {
                                 Modifier.semantics(mergeDescendants = true) {
@@ -297,17 +306,28 @@ fun TaskCard(task: DownloadTask) {
                     Box(
                         Modifier
                             .align(Alignment.Center)
-                            .size(if (canPlayVideo) 34.dp else 30.dp)
+                            .size(if (canOpenMedia) 34.dp else 30.dp)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
-                                if (canPlayVideo) MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
+                                if (canOpenMedia) MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
                                 else Color(0x8F0A0F1E),
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (task.mediaKind.isGallery) {
+                        if (task.mediaKind == MediaKind.ANIMATED_GIF) {
                             Text(
-                                "图",
+                                "GIF",
+                                color = Color.White,
+                                fontSize = 10.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else if (task.mediaKind.isGallery) {
+                            Text(
+                                when {
+                                    task.imageCount > 0 && task.videoCount > 0 -> "混"
+                                    task.videoCount > 0 -> "视"
+                                    else -> "图"
+                                },
                                 color = Color.White,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -316,8 +336,8 @@ fun TaskCard(task: DownloadTask) {
                             Icon(
                                 Icons.Filled.PlayArrow,
                                 contentDescription = null,
-                                tint = Color.White.copy(alpha = if (canPlayVideo) 1f else 0.82f),
-                                modifier = Modifier.size(if (canPlayVideo) 21.dp else 19.dp),
+                                tint = Color.White.copy(alpha = if (canOpenMedia) 1f else 0.82f),
+                                modifier = Modifier.size(if (canOpenMedia) 21.dp else 19.dp),
                             )
                         }
                     }
@@ -341,8 +361,14 @@ fun TaskCard(task: DownloadTask) {
                     ) {
                         StatusChip(task.status)
                         Text(
-                            if (task.mediaKind.isGallery) {
-                                "${task.site} · ${task.mediaKind.label} · ${task.imageCount} 张"
+                            if (task.mediaKind == MediaKind.ANIMATED_GIF) {
+                            "${task.site} · GIF 动图 · GIF"
+                            } else if (task.mediaKind.isGallery) {
+                                buildString {
+                                    append("${task.site} · ${task.mediaKind.label}")
+                                    if (task.imageCount > 0) append(" · ${task.imageCount} 张图片")
+                                    if (task.videoCount > 0) append(" · ${task.videoCount} 个视频")
+                                }
                             } else {
                                 "${task.site} · ${task.fileFormat.uppercase()} · ${AppConfig.QUALITY_LABELS[task.quality] ?: task.quality}"
                             },

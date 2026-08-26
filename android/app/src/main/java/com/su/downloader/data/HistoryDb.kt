@@ -4,6 +4,7 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.MediaKind
@@ -61,8 +62,10 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("subtitle_download", task.subtitleDownload)
         json.put("subtitle_embed", task.subtitleEmbed)
         json.put("media_kind", task.mediaKind.name)
+        json.put("download_backend", task.downloadBackend.name)
         json.put("gallery_selection", task.gallerySelection.name)
         json.put("image_count", task.imageCount)
+        json.put("video_count", task.videoCount)
         json.put("motion_count", task.motionCount)
         json.put("gif_count", task.gifCount)
         json.put("result_file_count", task.resultFileCount)
@@ -168,5 +171,11 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         fun mediaKindOf(optionsJson: String): MediaKind = runCatching {
             MediaKind.from(JSONObject(optionsJson).optString("media_kind"))
         }.getOrDefault(MediaKind.VIDEO)
+
+        fun downloadBackendOf(optionsJson: String, site: String): DownloadBackend = runCatching {
+            val json = JSONObject(optionsJson)
+            val kind = MediaKind.from(json.optString("media_kind"))
+            DownloadBackend.from(json.optString("download_backend"), site, kind)
+        }.getOrDefault(DownloadBackend.YTDLP)
     }
 }

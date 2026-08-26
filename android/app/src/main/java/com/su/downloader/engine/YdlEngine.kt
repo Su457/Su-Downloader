@@ -4,9 +4,11 @@ import android.content.Context
 import android.util.Log
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.model.AppConfig
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.FormatInfo
+import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
@@ -157,6 +159,11 @@ object YdlEngine {
             )
         }
         return try {
+            TwitterMedia.tryParse(url, config)?.let { twitterMedia ->
+                cacheParse(cacheKey, twitterMedia)
+                Log.d(TAG, "twitter media parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+                return twitterMedia
+            }
             DouyinGallery.tryParse(url, config, cookieSnapshot)?.let { gallery ->
                 cacheParse(cacheKey, gallery)
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -267,7 +274,7 @@ object YdlEngine {
         val request = YoutubeDLRequest(url)
         applySharedOptions(request, config, cookieFile)
         // 核心解析参数最后追加，防止高级参数把解析变成下载或恢复播放列表。
-        request.addOption("--no-playlist")
+        request.addOption(if (isXUrl(url)) "--yes-playlist" else "--no-playlist")
         request.addOption("--dump-single-json")
         request.addOption("--simulate")
         request.addOption("--socket-timeout", 20)
@@ -309,12 +316,22 @@ object YdlEngine {
             val response = executeParseRequest(request, processId, timeoutMillis)
             coroutineContext.ensureActive()
             val root = org.json.JSONObject(extractJsonPayload(response.out))
+            val playlistEntries = root.optJSONArray("entries")
+            val twitterVideoCount = if (isXUrl(url) && playlistEntries != null) {
+                (0 until playlistEntries.length()).count { playlistEntries.optJSONObject(it) != null }
+            } else 0
+            val mediaRoot = if (twitterVideoCount > 0) {
+                (0 until playlistEntries!!.length())
+                    .firstNotNullOfOrNull { playlistEntries.optJSONObject(it) } ?: root
+            } else root
 
-            val formatsArr = root.optJSONArray("formats")
+            val formatsArr = mediaRoot.optJSONArray("formats")
+            val formatUrls = mutableListOf<String>()
             val formats = buildList {
                 if (formatsArr != null) {
                     for (i in 0 until formatsArr.length()) {
                         val f = formatsArr.optJSONObject(i) ?: continue
+                        f.optString("url").takeIf { it.isNotBlank() }?.let(formatUrls::add)
                         add(
                             FormatInfo(
                                 formatId = f.optString("format_id"),
@@ -335,31 +352,96 @@ object YdlEngine {
                 .filter { !(it.height == 0 && it.vcodec == "none") }  // 与桌面版一致:跳过纯音频流
                 .sortedWith(compareByDescending<FormatInfo> { it.height }.thenByDescending { it.fps })
 
-            var thumbnail = root.optString("thumbnail")
+            var thumbnail = mediaRoot.optString("thumbnail")
             if (thumbnail.isBlank()) {
-                val thumbs = root.optJSONArray("thumbnails")
+                val thumbs = mediaRoot.optJSONArray("thumbnails")
                 if (thumbs != null && thumbs.length() > 0) {
                     thumbnail = thumbs.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
                 }
             }
 
-            val rootWidth = root.optInt("width", 0)
-            val rootHeight = root.optInt("height", 0)
+            val rootWidth = mediaRoot.optInt("width", 0)
+            val rootHeight = mediaRoot.optInt("height", 0)
+            val webpageUrl = root.optString("webpage_url").ifBlank { url }
+            val site = root.optString("extractor_key").ifBlank { "Other" }
+            val sourceExtension = mediaRoot.optString("ext")
+                .ifBlank { formats.firstOrNull()?.ext.orEmpty() }
+                .lowercase()
+            val mediaKind = if (twitterVideoCount > 1) {
+                MediaKind.MULTI_VIDEO
+            } else {
+                mediaKindForYtdlp(
+                    extractorKey = site,
+                    webpageUrl = webpageUrl,
+                    extension = sourceExtension,
+                    directUrl = mediaRoot.optString("url"),
+                    thumbnail = thumbnail,
+                    formatUrls = formatUrls,
+                )
+            }
+            val duration = if (twitterVideoCount > 1) {
+                (0 until playlistEntries!!.length()).maxOfOrNull {
+                    playlistEntries.optJSONObject(it)?.optLong("duration", 0) ?: 0L
+                } ?: 0L
+            } else mediaRoot.optLong("duration", 0)
 
             ParsedVideo(
                 id = root.optString("id"),
                 title = root.optString("title").ifBlank { "未命名视频" },
                 uploader = root.optString("uploader")
-                    .ifBlank { root.optString("channel") }.ifBlank { "未知作者" },
-                duration = root.optLong("duration", 0),
+                    .ifBlank { root.optString("channel") }
+                    .ifBlank { mediaRoot.optString("uploader") }
+                    .ifBlank { "未知作者" },
+                duration = duration,
                 thumbnail = thumbnail,
-                webpageUrl = root.optString("webpage_url").ifBlank { url },
-                site = root.optString("extractor_key").ifBlank { "Other" },
+                webpageUrl = webpageUrl,
+                site = site,
                 formats = formats,
-                estimatedSize = estimatedMediaSize(root, formats),
+                estimatedSize = estimatedMediaSize(mediaRoot, formats),
                 bestVideoEdge = bestVideoEdge(formats, rootWidth, rootHeight),
+                mediaKind = mediaKind,
+                downloadBackend = if (twitterVideoCount > 1) {
+                    DownloadBackend.TWITTER_MEDIA
+                } else DownloadBackend.YTDLP,
+                sourceExtension = sourceExtension,
+                videoCount = twitterVideoCount,
             )
         }
+
+    /**
+     * yt-dlp 将 X 的 GIF 作为 MP4 返回，并且不会保留原始 animated_gif 字段。
+     * X 的动画资源路径使用 tweet_video，而普通视频使用 ext_tw_video/amplify_video。
+     */
+    internal fun mediaKindForYtdlp(
+        extractorKey: String,
+        webpageUrl: String,
+        extension: String,
+        directUrl: String,
+        thumbnail: String,
+        formatUrls: List<String>,
+    ): MediaKind {
+        val candidates = buildList {
+            add(directUrl)
+            add(thumbnail)
+            addAll(formatUrls)
+        }.filter { it.isNotBlank() }
+        val isX = extractorKey.contains("twitter", ignoreCase = true) || isXUrl(webpageUrl)
+        if (isX && candidates.any { raw ->
+                val lower = raw.lowercase()
+                "/tweet_video/" in lower || "/tweet_video_thumb/" in lower
+            }
+        ) {
+            return MediaKind.ANIMATED_GIF
+        }
+        if (extension.equals("gif", ignoreCase = true) || candidates.any(::isGifUrl)) {
+            return MediaKind.ANIMATED_GIF
+        }
+        return MediaKind.VIDEO
+    }
+
+    private fun isGifUrl(raw: String): Boolean = runCatching {
+        URI(raw).path.orEmpty().endsWith(".gif", ignoreCase = true)
+    }.getOrDefault(false)
 
     /** 优先使用 yt-dlp 已选流的总量；缺失时再按码率×时长估算，避免只取单个最大格式。 */
     private fun estimatedMediaSize(root: org.json.JSONObject, formats: List<FormatInfo>): Long {
@@ -506,9 +588,12 @@ object YdlEngine {
     ): YoutubeDLRequest {
         val request = YoutubeDLRequest(task.url)
 
-        val isAudio = isAudioTask(task)
+        val isTwitterCollection = task.downloadBackend == DownloadBackend.TWITTER_MEDIA
+        val isAudio = isAudioTask(task) && !isTwitterCollection
 
-        if (isAudio) {
+        if (task.mediaKind == MediaKind.ANIMATED_GIF) {
+            request.addOption("-f", "best")
+        } else if (isAudio) {
             request.addOption("-f", "ba/b")
             request.addOption("--extract-audio")
             request.addOption("--audio-format", task.fileFormat)
@@ -520,8 +605,15 @@ object YdlEngine {
             request.addOption("--remux-video", task.fileFormat)
         }
 
-        request.addOption("-o", File(task.outputDir, "${task.filename}.%(ext)s").absolutePath)
-        request.addOption("--no-playlist")
+        if (isTwitterCollection) {
+            val folder = File(task.outputDir, task.filename)
+            request.addOption("-o", File(folder, "%(playlist_index)02d_video.%(ext)s").absolutePath)
+            request.addOption("--yes-playlist")
+            if (task.videoCount > 0) request.addOption("--playlist-items", "1:${task.videoCount}")
+        } else {
+            request.addOption("-o", File(task.outputDir, "${task.filename}.%(ext)s").absolutePath)
+            request.addOption("--no-playlist")
+        }
         request.addOption("--continue")
         request.addOption("--socket-timeout", 20)
         request.addOption("--retries", config.retries)
@@ -533,7 +625,7 @@ object YdlEngine {
         request.addOption("--retry-sleep", "extractor:linear=1:5:1")
         request.addOption("--paths", "temp:${tempDir.absolutePath}")
         // 字幕配置在创建任务时固化，排队/重启期间修改全局设置不会改变旧任务行为。
-        if (requestsSubtitles(task)) {
+        if (!isTwitterCollection && requestsSubtitles(task)) {
             request.addOption("--write-subs")
             request.addOption("--write-auto-subs")
             request.addOption("--sub-langs", task.subtitleLanguages.joinToString(","))
@@ -713,10 +805,10 @@ object YdlEngine {
     fun cleanupTaskArtifacts(task: DownloadTask, keepPartial: Boolean) {
         val tempDir = File(task.outputDir, ".su-downloader/${task.taskId}")
         tempDir.deleteRecursively()
-        if (task.mediaKind.isGallery) {
+        if (task.downloadBackend == DownloadBackend.DOUYIN_GALLERY) {
             if (!keepPartial) {
                 val folder = File(task.outputDir, task.filename)
-                val ownedName = Regex("^\\d+(?:_live)?\\.[A-Za-z0-9]+(?:\\.part)?$")
+                val ownedName = Regex("^\\d+(?:_live|_motion|_MP)?\\.[A-Za-z0-9]+(?:\\.part)?$")
                 folder.listFiles()?.forEach { file ->
                     if (file.isFile && ownedName.matches(file.name)) file.delete()
                 }
@@ -724,12 +816,19 @@ object YdlEngine {
             }
             return
         }
+        if (task.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
+            if (!keepPartial) File(task.outputDir, task.filename).deleteRecursively()
+            return
+        }
         if (!keepPartial) {
             File(task.outputDir).listFiles()?.forEach { f ->
                 val stem = f.name.substringBeforeLast('.')
-                if ((stem == task.filename || stem.startsWith("${task.filename}.")) &&
+                val temporaryDownload = (stem == task.filename || stem.startsWith("${task.filename}.")) &&
                     (f.name.endsWith(".part") || f.name.endsWith(".ytdl"))
-                ) f.delete()
+                val animatedGifArtifact = task.mediaKind == MediaKind.ANIMATED_GIF &&
+                    (f.nameWithoutExtension == task.filename ||
+                        f.name == ".${task.filename}.part.gif")
+                if (temporaryDownload || animatedGifArtifact) f.delete()
             }
         }
     }

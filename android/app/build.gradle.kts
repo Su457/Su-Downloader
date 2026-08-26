@@ -80,6 +80,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.9.4")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
+    implementation("androidx.media3:media3-muxer:1.9.3")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")

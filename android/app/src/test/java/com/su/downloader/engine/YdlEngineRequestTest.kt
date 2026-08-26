@@ -2,8 +2,10 @@ package com.su.downloader.engine
 
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.FormatInfo
+import com.su.downloader.data.model.MediaKind
 import java.io.File
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -93,6 +95,28 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `x parse and collection download keep every requested video`() {
+        val parse = YdlEngine.buildParseRequest(
+            "https://x.com/user/status/123456789",
+            AppConfig(ytDlpArgs = "--no-playlist"),
+            null,
+        )
+        assertTrue(parse.buildCommand().lastIndexOf("--yes-playlist") > parse.buildCommand().lastIndexOf("--no-playlist"))
+
+        val collection = request(
+            task().copy(
+                url = "https://x.com/user/status/123456789",
+                downloadBackend = DownloadBackend.TWITTER_MEDIA,
+                mediaKind = MediaKind.MULTI_VIDEO,
+                videoCount = 3,
+            ),
+        )
+        assertTrue(collection.hasOption("--yes-playlist"))
+        assertEquals("1:3", collection.getOption("--playlist-items"))
+        assertTrue(collection.getOption("-o").orEmpty().contains("%(playlist_index)02d_video"))
+    }
+
+    @Test
     fun `parse and download retry transient webpage failures`() {
         val config = AppConfig(retries = 7)
         val parse = YdlEngine.buildParseRequest("https://www.tiktok.com/t/example", config, null)
@@ -146,6 +170,57 @@ class YdlEngineRequestTest {
     fun `media url extraction recognizes xiaohongshu short links`() {
         val raw = "打开小红书查看笔记 https://xhslink.com/a/example 备用 https://example.com/video"
         assertEquals("https://xhslink.com/a/example", YdlEngine.extractMediaUrl(raw))
+    }
+
+    @Test
+    fun `x tweet video paths distinguish animated gif from normal video`() {
+        assertEquals(
+            MediaKind.ANIMATED_GIF,
+            YdlEngine.mediaKindForYtdlp(
+                extractorKey = "Twitter",
+                webpageUrl = "https://x.com/user/status/123",
+                extension = "mp4",
+                directUrl = "https://video.twimg.com/tweet_video/example.mp4",
+                thumbnail = "https://pbs.twimg.com/tweet_video_thumb/example.jpg",
+                formatUrls = emptyList(),
+            ),
+        )
+        assertEquals(
+            MediaKind.VIDEO,
+            YdlEngine.mediaKindForYtdlp(
+                extractorKey = "Twitter",
+                webpageUrl = "https://x.com/user/status/456",
+                extension = "mp4",
+                directUrl = "https://video.twimg.com/ext_tw_video/example.mp4",
+                thumbnail = "https://pbs.twimg.com/ext_tw_video_thumb/example.jpg",
+                formatUrls = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `direct gif extension is recognized across generic extractors`() {
+        assertEquals(
+            MediaKind.ANIMATED_GIF,
+            YdlEngine.mediaKindForYtdlp(
+                extractorKey = "Generic",
+                webpageUrl = "https://example.com/post",
+                extension = "gif",
+                directUrl = "https://cdn.example.com/animation.gif?download=1",
+                thumbnail = "",
+                formatUrls = emptyList(),
+            ),
+        )
+    }
+
+    @Test
+    fun `direct gif download keeps original container without video remux`() {
+        val request = request(
+            task(format = "gif").copy(mediaKind = MediaKind.ANIMATED_GIF),
+        )
+        assertEquals("best", request.getOption("-f"))
+        assertFalse(request.hasOption("--merge-output-format"))
+        assertFalse(request.hasOption("--remux-video"))
     }
 
     @Test
