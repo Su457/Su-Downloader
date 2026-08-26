@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支整理；最新正式版本为 `v1.3.0`（发布提交 `d38d4e569629489c014444baeb80c421ace4e39d`），当前功能基线为 `6f623ce6b5999588384b84b491cf5feaccc3f7c3`。
+- 本文基于当前仓库 `main` 分支整理；最新正式版本为 `v1.4.0`，功能提交为 `6f623ce6b5999588384b84b491cf5feaccc3f7c3`，发布提交为 `e81f51e4bffe846bb9769cc5cd0d064883a9f39d`。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
 
@@ -127,7 +127,7 @@ build.bat assembleRelease
 
 `build.bat` 先调用 `env.bat` 注入便携 JDK、Android SDK 与 Gradle 环境，再转发参数给 Gradle。Android README 记录的便携工具链为 JDK 21、Android SDK、Gradle 9.7.1。
 
-`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.3.0.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
+`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.4.0.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
 
 ## 已完成优化与计划
 
@@ -153,6 +153,7 @@ build.bat assembleRelease
 | `SuDownloader-v1.1.1.apk` | 68,583,220 | 65.41 |
 | `SuDownloader-v1.2.0.apk` | 55,645,525 | 53.07 |
 | `SuDownloader-v1.2.1.apk` | 55,646,629 | 53.07 |
+| `SuDownloader-v1.4.0.apk` | 55,683,697 | 53.10 |
 
 从 `v1.1.0` 到 `v1.2.0` 减少 56,439,335 字节（53.82 MiB），体积下降约 50.35%。`dist/` 被 Git 忽略，因此该测量是本地交付物现状，不等同于 Git 中的可复现构建记录。
 
@@ -195,7 +196,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 ### Android X 多媒体、GIF 与实况照片扩展
 
-状态：已完成代码接入，尚未发布新版本。
+状态：已完成，并随 `v1.4.0` 发布。
 
 时间：2026-08-26。
 
@@ -205,13 +206,22 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - 任务模型、队列、待完成任务、历史记录和 Compose 界面同步适配下载后端与多资源计数。
 - 2026-08-26 已强制重跑 50 项 Android 单元测试和 `lintDebug`；测试 0 失败、0 错误，构建结果为 `BUILD SUCCESSFUL`。
 
-追溯：`6f623ce6b5999588384b84b491cf5feaccc3f7c3`。
+追溯：
 
-### 下一版本建议
+- `6f623ce6b5999588384b84b491cf5feaccc3f7c3`：功能接入。
+- `e81f51e4bffe846bb9769cc5cd0d064883a9f39d`：发布 Android `v1.4.0`。
 
-推荐版本：`v1.4.0`，建议 `versionCode = 7`。
+### v1.4.0 发布验证
 
-理由：该功能集新增下载后端、媒体类型、X 多资源下载、GIF 转换和两类实况照片输出，属于用户可见的功能扩展，不是仅修复 `v1.3.0` 缺陷的补丁。当前 Gradle、README 与封装脚本仍为 `1.3.0 / versionCode 6`，因此本条仅是版本建议，不代表 `v1.4.0` 已发布。
+状态：已完成。
+
+- 版本配置：`versionName = 1.4.0`，`versionCode = 7`。
+- 构建：`assembleRelease` 完成，R8、资源优化、Release Lint 和签名任务通过。
+- APK：`dist/SuDownloader-v1.4.0.apk`，55,683,697 字节（53.10 MiB），仅包含 `arm64-v8a`。
+- 签名：APK Signature Scheme v2 校验通过，签名者数量为 1。
+- SHA-256：`4DF4A23DB3F35730555DBE9C807B368B950C1F1370F6893268909EBCFBF6B5F7`。
+
+追溯：`e81f51e4bffe846bb9769cc5cd0d064883a9f39d`。
 
 ### WebView 生命周期优化计划
 
@@ -243,6 +253,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 为 Android v1.3.0 增加抖音图集、GIF、实况图与混合图集下载，并同步增强 Windows 抖音解析。 |
 | 2026-08-25 09:55 | `d38d4e569629489c014444baeb80c421ace4e39d` | 发布 Android v1.3.0，更新版本配置、README、设置页、封装脚本和相关开发文档。 |
 | 2026-08-26 11:12 | `6f623ce6b5999588384b84b491cf5feaccc3f7c3` | 扩展 Android X 多媒体、GIF 转换和标准/vivo 实况照片支持，并将下载后端与媒体展示类型解耦。 |
+| 2026-08-26 11:37 | `e81f51e4bffe846bb9769cc5cd0d064883a9f39d` | 发布 Android v1.4.0；更新版本配置、README、设置页和封装脚本，并完成签名 Release 构建。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -264,4 +275,4 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - WebView 生命周期优化仍只有计划，没有可用的已完成提交。
 - `android/dist/`、`android/tools/` 与 `android/keystore/` 被 Git 忽略，无法仅凭 Git 还原每次 APK 构建、工具链变更与签名操作。
 - 抖音高清解析虽然已在独立实验和 Windows 生产模块中实现，仍不能记录为 Android 正式功能。
-- `v1.4.0` 目前只是推荐版本号；仓库尚无对应版本配置、发布提交、Git 标签或可追溯 APK，不能记录为已发布。
+- `v1.4.0` APK、工具链和签名材料位于 Git 忽略目录；本文记录了本次本地构建校验结果，但 Git 本身不保存或复现该二进制产物。
