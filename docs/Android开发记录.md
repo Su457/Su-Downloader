@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支整理；Android `v1.3.0` 功能基线为 `22168df7cf07e712e9fcad079a9ae69e7b763d19`，新增抖音图集、GIF 与实况图下载支持。
+- 本文基于当前仓库 `main` 分支整理；最新正式版本为 `v1.3.0`（发布提交 `d38d4e569629489c014444baeb80c421ace4e39d`），当前功能基线为 `6f623ce6b5999588384b84b491cf5feaccc3f7c3`。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
 
@@ -18,6 +18,7 @@
 | 本地配置 | AndroidX DataStore Preferences |
 | 历史记录 | Android SQLite |
 | 图片加载 | Coil Compose |
+| Motion Photo | AndroidX Media3 Muxer `1.9.3` |
 | 下载引擎 | youtubedl-android `0.18.1`，内部调用 yt-dlp |
 | 媒体处理 | youtubedl-android FFmpeg `0.18.1` |
 | Python 运行环境 | 随 youtubedl-android 原生负载内嵌，不要求手机另装 Python |
@@ -38,7 +39,7 @@ android/
 │           ├── SuApp.kt                 # 应用初始化、队列恢复、通知渠道、引擎就绪
 │           ├── MainActivity.kt          # 单 Activity Compose 入口与导航
 │           ├── data/                    # 配置、Cookie、SQLite 历史、待恢复任务、数据模型
-│           ├── engine/                  # yt-dlp 封装、下载队列、进度聚合
+│           ├── engine/                  # yt-dlp、抖音/X 多资源下载、GIF/Motion Photo、队列与进度
 │           ├── service/                 # 下载前台服务与通知
 │           └── ui/                      # 新建任务、队列、历史、设置、登录等界面
 ├── build.bat                            # 加载便携环境后调用 Gradle
@@ -62,6 +63,7 @@ android/
 - `YdlEngine.init()` 调用 `YoutubeDL.init(context)` 初始化 youtubedl-android。
 - 解析时构造 `YoutubeDLRequest`，执行 yt-dlp 并从 JSON 输出归一化标题、作者、时长、封面、站点、格式和预估大小。
 - 链接提取优先识别小红书 `xiaohongshu.com` 与 `xhslink.com`，并将结果归入独立的“小红书”目录。
+- X/Twitter 状态链接会优先尝试 `TwitterMedia` 多资源解析；单视频和单动图仍可沿用 yt-dlp，包含多张图片、多个视频或图文混合时使用独立集合下载后端。
 - 下载时 `YdlEngine.buildDownloadRequest()` 根据任务类型设置格式选择、音频提取、容器合并、字幕、断点续传、重试、限速、冲突策略、代理与 Cookie 等参数。
 - `QueueManager` 最终通过 `YoutubeDL.getInstance().execute(request, processId, callback)` 执行下载，并把进度输出交给 `ProgressAggregator` 处理。
 - `SuApp` 在启动时可按配置静默更新稳定频道的 yt-dlp，设置页也提供引擎更新能力。
@@ -72,6 +74,21 @@ android/
 - Gradle 同时依赖 youtubedl-android 的 `library` 与 `ffmpeg` 模块；FFmpeg 用于音视频合并、音频提取、容器转换和字幕嵌入。
 - Android README 记录 APK 内含 Python 解释器、FFmpeg 与 QuickJS，因此运行时不依赖手机上的外部 Python/FFmpeg 安装。
 - `packaging.jniLibs.useLegacyPackaging = true` 用于把 Python/FFmpeg 原生库解压到磁盘运行。
+- `GifConverter` 使用应用内置 FFmpeg，把 X 等平台以 MP4 提供的循环动图转换为标准 GIF；来源本身为 GIF 时保留原容器。
+- `MotionPhotoComposer` 使用 AndroidX Media3 Muxer 把静态封面与 MP4/MOV 合成为标准单文件 Motion Photo；`VivoLivePhotoComposer` 为 vivo/iQOO 生成相册可识别的同名 JPG + MP4 配对文件。
+
+### X/Twitter 多媒体与 GIF
+
+- `TwitterMedia` 识别 `x.com`、`twitter.com` 状态链接，支持多图、多视频和图文混合内容。
+- 图片由专用下载逻辑保存原图，视频继续通过 yt-dlp 播放列表下载；两类资源统一进入队列进度、暂停/取消、历史和恢复链路。
+- `YdlEngine.mediaKindForYtdlp()` 根据 X 的 `tweet_video` 路径及 GIF 扩展名识别循环动图，避免把普通 X 视频误判为 GIF。
+- 新建任务页固定 GIF 输出和集合任务格式，队列页与历史页显示 GIF、多视频和混合媒体类型及资源数量。
+
+### 抖音实况照片合成
+
+- 抖音图集新增“实况照片（推荐）”智能选项；下载原图与动态视频后再按设备能力生成可被相册识别的实况照片。
+- vivo/iQOO 使用同名 JPG + MP4 双文件格式；其他设备使用文件名以 `_MP` 结尾的标准 Motion Photo JPEG。
+- 合成失败时保留原图和动态视频，并在任务结果说明中记录回退数量，不把失败的格式转换伪装成成功合成。
 
 ### WebView 登录与 Cookie 保存
 
@@ -85,10 +102,11 @@ android/
 ### 下载队列与任务恢复
 
 - `QueueManager.kt` 管理并发槽位、排队、开始、暂停、继续、取消、重试、删除和状态更新。
+- `DownloadBackend` 将内容展示类型与实际下载实现分离，目前包含 `YTDLP`、`DOUYIN_GALLERY`、`TWITTER_MEDIA`；队列依据后端选择停止、清理、下载与结果统计策略。
 - 暂停通过结束当前 yt-dlp 进程并保留部分文件实现；继续时依赖 yt-dlp 的 `--continue` 断点续传。
 - `ProgressAggregator.kt` 聚合字幕、视频流、音频流及后处理阶段的进度。
-- `PendingTasks.kt` 把未完成任务原子写入应用私有目录的 `pending_tasks.json`；`SuApp` 启动时先读取并恢复，再开放调度。
-- 任务完成、失败或取消后写入 `HistoryDb`；历史数据模型与 Windows `downloads` 表字段保持对应。
+- `PendingTasks.kt` 把未完成任务原子写入应用私有目录的 `pending_tasks.json`；快照新增下载后端和视频数量，并兼容没有这些字段的 `v1.3.0` 及更早任务。
+- 任务完成、失败或取消后写入 `HistoryDb`；历史选项同步保存下载后端和视频数量，重新下载时可恢复正确实现路径。
 
 ### 后台下载服务
 
@@ -175,6 +193,26 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 追溯：`22168df7cf07e712e9fcad079a9ae69e7b763d19`。
 
+### Android X 多媒体、GIF 与实况照片扩展
+
+状态：已完成代码接入，尚未发布新版本。
+
+时间：2026-08-26。
+
+- 新增 X/Twitter 多图、多视频和图文混合解析下载。
+- 新增通用循环动图识别及 MP4 到标准 GIF 的转换。
+- 抖音实况图新增标准 Motion Photo 与 vivo/iQOO 双文件合成，并保留失败回退。
+- 任务模型、队列、待完成任务、历史记录和 Compose 界面同步适配下载后端与多资源计数。
+- 2026-08-26 已强制重跑 50 项 Android 单元测试和 `lintDebug`；测试 0 失败、0 错误，构建结果为 `BUILD SUCCESSFUL`。
+
+追溯：`6f623ce6b5999588384b84b491cf5feaccc3f7c3`。
+
+### 下一版本建议
+
+推荐版本：`v1.4.0`，建议 `versionCode = 7`。
+
+理由：该功能集新增下载后端、媒体类型、X 多资源下载、GIF 转换和两类实况照片输出，属于用户可见的功能扩展，不是仅修复 `v1.3.0` 缺陷的补丁。当前 Gradle、README 与封装脚本仍为 `1.3.0 / versionCode 6`，因此本条仅是版本建议，不代表 `v1.4.0` 已发布。
+
 ### WebView 生命周期优化计划
 
 状态：计划中。
@@ -203,6 +241,8 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-24 17:46 | `3bab2b0d5254f7e4df9589414114de93c6384331` | 发布 Android v1.2.0；落实 ARM64 单 ABI、R8 与资源收缩，并优化解析流程、前台解析通知及包体。 |
 | 2026-08-25 05:52 | `00b966e4e3d36de708c21cd776ebc25ccd364064` | 发布 Android v1.2.1；新增小红书链接识别与目录映射，优化抖音 Cookie 自动获取和解析/自动下载请求隔离，并补充测试。 |
 | 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 为 Android v1.3.0 增加抖音图集、GIF、实况图与混合图集下载，并同步增强 Windows 抖音解析。 |
+| 2026-08-25 09:55 | `d38d4e569629489c014444baeb80c421ace4e39d` | 发布 Android v1.3.0，更新版本配置、README、设置页、封装脚本和相关开发文档。 |
+| 2026-08-26 11:12 | `6f623ce6b5999588384b84b491cf5feaccc3f7c3` | 扩展 Android X 多媒体、GIF 转换和标准/vivo 实况照片支持，并将下载后端与媒体展示类型解耦。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -224,3 +264,4 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - WebView 生命周期优化仍只有计划，没有可用的已完成提交。
 - `android/dist/`、`android/tools/` 与 `android/keystore/` 被 Git 忽略，无法仅凭 Git 还原每次 APK 构建、工具链变更与签名操作。
 - 抖音高清解析虽然已在独立实验和 Windows 生产模块中实现，仍不能记录为 Android 正式功能。
+- `v1.4.0` 目前只是推荐版本号；仓库尚无对应版本配置、发布提交、Git 标签或可追溯 APK，不能记录为已发布。
