@@ -4,6 +4,7 @@ import android.content.Intent
 import android.os.Build
 import android.os.Environment
 import android.provider.Settings
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -68,6 +69,7 @@ import androidx.compose.ui.unit.sp
 import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.model.AppConfig
+import com.su.downloader.engine.ProxyPolicy
 import com.su.downloader.engine.YdlEngine
 import com.su.downloader.ui.components.GlassCard
 import com.su.downloader.ui.components.SectionLabel
@@ -214,6 +216,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
                     SettingSwitch(
                         icon = Icons.Outlined.Language,
                         name = "代理",
+                        sub = "国内站点直连，其他站点使用代理",
                         checked = config.proxyEnabled,
                     ) { v -> save { it[ConfigKeys.proxyEnabled] = v } }
                     if (config.proxyEnabled) {
@@ -228,7 +231,15 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
                             name = "代理地址",
                             placeholder = "127.0.0.1:7890",
                             value = config.proxyUrl,
-                        ) { v -> save { it[ConfigKeys.proxyUrl] = v } }
+                        ) { value ->
+                            val candidate = config.copy(proxyUrl = value)
+                            val error = ProxyPolicy.validationError(candidate)
+                            if (error == null) {
+                                save { it[ConfigKeys.proxyUrl] = value }
+                            } else {
+                                Toast.makeText(context, error, Toast.LENGTH_SHORT).show()
+                            }
+                        }
                     }
         var cookieRevision by remember { mutableStateOf(0) }
         val savedSites = remember(cookieRevision) { CookieStore.savedSites(context) }
@@ -343,7 +354,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
                         sub = "联网时后台静默升级,修复站点解析变化",
                         checked = config.autoUpdateYtdlp,
                     ) { v -> save { it[ConfigKeys.autoUpdateYtdlp] = v } }
-                    SettingEngine()
+                    SettingEngine(config)
                     SettingRow(
                         icon = Icons.Outlined.Movie,
                         name = "FFmpeg",
@@ -373,7 +384,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
             }
 
             Text(
-            "Su Downloader v1.4.0 · 与 Windows 桌面版同源 · 仅限个人使用",
+            "Su Downloader v1.5.0 · 与 Windows 桌面版同源 · 仅限个人使用",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 10.dp),
             )
@@ -382,7 +393,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
 }
 
 @Composable
-private fun SettingEngine() {
+private fun SettingEngine(config: AppConfig) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var version by remember { mutableStateOf<String?>(null) }
@@ -393,7 +404,7 @@ private fun SettingEngine() {
     }
     SettingRow(
         icon = Icons.Outlined.Terminal,
-        name = "yt-dlp 版本",
+        name = "版本",
         sub = "内置运行时,可在线升级",
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -402,8 +413,12 @@ private fun SettingEngine() {
                 onClick = {
                     updating = true
                     scope.launch {
-                        val result = YdlEngine.update(context)
-                        message = if (result != null) "已更新到 $result" else "已是最新版本"
+                        val outcome = runCatching { YdlEngine.update(context, config) }
+                        val result = outcome.getOrNull()
+                        message = outcome.fold(
+                            onSuccess = { if (it != null) "已更新到 $it" else "已是最新版本" },
+                            onFailure = { "更新失败：${it.message.orEmpty().ifBlank { "代理或网络连接异常" }}" },
+                        )
                         version = runCatching { YdlEngine.versionName(context) }.getOrNull()
                         updating = false
                     }

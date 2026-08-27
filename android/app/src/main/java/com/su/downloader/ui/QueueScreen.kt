@@ -70,6 +70,19 @@ import java.io.File
 
 private val PLAYABLE_MEDIA_EXTENSIONS = setOf("mp4", "mkv", "webm", "gif")
 
+internal fun thumbnailMediaBadgeLabel(
+    mediaKind: MediaKind,
+    imageCount: Int = 0,
+    videoCount: Int = 0,
+): String = when (mediaKind) {
+    MediaKind.ANIMATED_GIF, MediaKind.GIF -> "GIF"
+    MediaKind.GALLERY -> if (imageCount == 1) "图片" else "图集"
+    MediaKind.LIVE_PHOTO -> "实况图"
+    MediaKind.MULTI_VIDEO -> "多视频"
+    MediaKind.MIXED_GALLERY, MediaKind.MIXED_MEDIA -> "混合"
+    MediaKind.VIDEO -> if (videoCount > 1) "多视频" else "视频"
+}
+
 private fun DownloadTask.hasPlayableMediaResult(): Boolean {
     if (status != TaskStatus.COMPLETED || resultPath.isBlank()) return false
     if (downloadType != DownloadType.VIDEO && downloadType != DownloadType.VIDEO_SUBS) return false
@@ -179,7 +192,7 @@ fun QueueScreen() {
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
-                .padding(end = 20.dp, bottom = 26.dp)
+                .padding(end = 20.dp, bottom = 105.dp)
                 .size(60.dp)
                 .clip(RoundedCornerShape(20.dp))
                 .background(Brush.linearGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
@@ -256,8 +269,17 @@ fun GlassIconButton(icon: @Composable () -> Unit, onClick: () -> Unit) {
 fun TaskCard(task: DownloadTask) {
     val context = LocalContext.current
     val canOpenMedia = task.hasPlayableMediaResult()
+    val thumbnailBadge = if (task.mediaKind == MediaKind.ANIMATED_GIF || task.mediaKind.isGallery) {
+        thumbnailMediaBadgeLabel(task.mediaKind, task.imageCount, task.videoCount)
+    } else {
+        null
+    }
+    val thumbnailBadgeHeight = if (canOpenMedia) 34.dp else 30.dp
     GlassCard(Modifier.fillMaxWidth()) {
-        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(11.dp)) {
+        Column(
+            Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
             Row(verticalAlignment = Alignment.Top) {
                 Box(
                     Modifier
@@ -306,7 +328,11 @@ fun TaskCard(task: DownloadTask) {
                     Box(
                         Modifier
                             .align(Alignment.Center)
-                            .size(if (canOpenMedia) 34.dp else 30.dp)
+                            .width(
+                                if (thumbnailBadge == null) thumbnailBadgeHeight
+                                else if (thumbnailBadge.length >= 3) 48.dp else 38.dp,
+                            )
+                            .height(thumbnailBadgeHeight)
                             .clip(RoundedCornerShape(10.dp))
                             .background(
                                 if (canOpenMedia) MaterialTheme.colorScheme.primary.copy(alpha = 0.82f)
@@ -314,22 +340,11 @@ fun TaskCard(task: DownloadTask) {
                             ),
                         contentAlignment = Alignment.Center,
                     ) {
-                        if (task.mediaKind == MediaKind.ANIMATED_GIF) {
+                        if (thumbnailBadge != null) {
                             Text(
-                                "GIF",
+                                thumbnailBadge,
                                 color = Color.White,
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
-                        } else if (task.mediaKind.isGallery) {
-                            Text(
-                                when {
-                                    task.imageCount > 0 && task.videoCount > 0 -> "混"
-                                    task.videoCount > 0 -> "视"
-                                    else -> "图"
-                                },
-                                color = Color.White,
-                                fontSize = 13.sp,
+                                fontSize = if (thumbnailBadge.length >= 3) 9.sp else 10.sp,
                                 fontWeight = FontWeight.Bold,
                             )
                         } else {
@@ -454,7 +469,7 @@ private fun TaskActionButton(
     }
     Row(
         modifier
-            .height(44.dp)
+            .height(40.dp)
             .clip(shape)
             .background(
                 when {

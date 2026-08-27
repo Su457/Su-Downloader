@@ -1,6 +1,6 @@
 # 抖音网页高清解析实验
 
-这是一个与 Su Downloader 生产代码隔离的最小可运行 Demo。它只验证抖音桌面网页播放器暴露的高清媒体资源，不修改 `windows/`、`android/` 或其他平台的现有下载逻辑。
+这是一个与 Su Downloader 生产代码隔离的最小可运行 Demo。它只验证抖音桌面网页播放器暴露的高清媒体资源，本目录不被 `windows/`、`android/` 或其他生产模块导入。Windows 后来基于实验结论建立了独立生产实现，但没有把本实验包直接接入生产运行路径。
 
 请只下载你有权保存的内容，并遵守平台条款、版权规定及所在地法律。
 
@@ -15,7 +15,7 @@
 - Windows 的 FFmpeg：由 yt-dlp 的合并、音频提取和字幕后处理器调用；程序允许从 `PATH` 或设置中的 FFmpeg 目录查找。
 - Android 的 FFmpeg：使用 youtubedl-android 的 FFmpeg 模块并打包进 APK。
 
-因此本实验选择 Python，放在仓库根目录 `experiments/douyin-hd-test/`，与两个生产客户端并列。模块接口以后可迁移到 Windows 端，但当前没有生产代码依赖本目录。
+因此本实验选择 Python，放在仓库根目录 `experiments/douyin-hd-test/`，与两个生产客户端并列。提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 已在 `windows/core/douyin_resolver.py` 建立独立生产实现；当前仍没有生产代码依赖本实验目录。
 
 ## 为什么不是只调用 yt-dlp
 
@@ -25,7 +25,7 @@
 - 带现有 Cookie 的 yt-dlp 可以解析，但当次只列出最高 1280×720、30fps 的普通合并流。
 - 抖音桌面网页播放器运行后的 `bitRateList` 同时列出了 3840×2160、60fps、H.265 高清候选。
 
-所以 Demo 使用 Playwright 启动本机 Chrome/Edge，读取浏览器内已经生成的播放器数据；yt-dlp 生产路径保持不变。
+所以 Demo 使用 Playwright 启动本机 Chrome/Edge，读取浏览器内已经生成的播放器数据。后续 Windows 生产实现保留 yt-dlp 作为失败回退和实际下载/合并入口，并没有用实验代码替换所有站点的通用 yt-dlp 路径。
 
 ## 模块结构
 
@@ -152,15 +152,19 @@ python -m unittest discover -s test -v
 
 这说明网页高清解析路径可以取得该样例的 4K/60fps 资源。站点数据、风控和签名地址会变化，不能据此保证所有抖音链接始终提供 4K；最终能力取决于原视频是否有对应清晰度、网页返回结果、地区、Cookie 与网络环境。
 
-## 后续接入 Su Downloader
+## 生产接入状态与后续边界
 
-建议先只接 Windows，并放在功能开关后：
+### Windows 已完成的独立接入
 
-1. 保留现有 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 默认路径。
-2. 新增独立的 `DouyinWebHdResolver` 适配器，只在“抖音 + 用户选择网页高清”时调用。
-3. 把 `MediaStream` 中的 codec tag、分辨率、fps、备用 URL 和“合并源/分离源”信息映射到现有解析结果模型。
-4. 下载阶段复用现有任务临时目录、进度 Signal、取消机制和 FFmpeg 路径配置。
-5. 网页解析失败、没有更高画质或遇到验证页时，无条件回退到现有 yt-dlp 路径，避免影响其他平台。
-6. 先补 Windows 集成测试，再考虑 Android。Android 不适合直接移植 Playwright，需要另行评估 WebView 播放器数据或受控服务方案。
+- `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55`：在 `windows/core/douyin_resolver.py` 建立生产解析器，接入 `VideoParser`、`DownloadWorker`、画质选择、Cookie 匿名重试、yt-dlp 下载和 FFmpeg 合并；网页路径失败时回退通用 yt-dlp。
+- `22168df7cf07e712e9fcad079a9ae69e7b763d19`：增加解析取消、Playwright 等待检查、FFprobe 子进程终止、音频 `urlList`/`playApi` 与 `size` 字段兼容，并阻止取消后的旧结果回填 UI。
+- Windows 生产实现只复用实验结论和数据结构思路，不导入 `experiments/douyin-hd-test/`；实验输出不进入生产队列、历史或配置。
 
-实验稳定前，不应替换现有通用格式选择表达式，也不应把抖音特例放入其他站点的下载分支。
+### 仍然保留的架构边界
+
+1. 通用 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 路径继续存在，抖音网页高清是站点专用增强而不是全局替代。
+2. 网页解析失败、没有更高画质或遇到验证页时回退 yt-dlp，避免影响其他平台。
+3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
+4. Android 尚未接入该 Playwright 网页高清能力。Android 不适合直接移植桌面 Playwright，未来如需实现，应单独评估 WebView 播放器数据或受控服务方案。
+
+站点数据、签名 URL、浏览器行为和风控会变化；实验样例与 Windows 生产接入都不能保证任意抖音链接始终提供指定画质或帧率。

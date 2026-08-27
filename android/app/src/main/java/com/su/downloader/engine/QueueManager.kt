@@ -107,7 +107,8 @@ class QueueManager(
 
     private fun stopActiveTask(task: DownloadTask) {
         when (task.downloadBackend) {
-            DownloadBackend.DOUYIN_GALLERY -> activeJobs[task.taskId]?.cancel()
+            DownloadBackend.DOUYIN_GALLERY,
+            DownloadBackend.XIAOHONGSHU_MEDIA -> activeJobs[task.taskId]?.cancel()
             DownloadBackend.TWITTER_MEDIA -> {
                 activeJobs[task.taskId]?.cancel()
                 runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(task.taskId)) }
@@ -432,6 +433,39 @@ class QueueManager(
                                             "已生成 ${gallery.motionPhotoCount} 张实况照片"
                                         else -> ""
                                     },
+                                )
+                            }
+                            DownloadBackend.XIAOHONGSHU_MEDIA -> {
+                                val media = XiaohongshuMedia.download(
+                                    context = context,
+                                    task = t,
+                                    config = config,
+                                    cookieFile = cookieSnapshot,
+                                    folder = folder,
+                                ) { progress ->
+                                    updateCollectionProgress(
+                                        progress.completed * 100f / progress.total,
+                                        progress.downloadedBytes,
+                                        progress.downloadedBytes,
+                                        progress.speed,
+                                    )
+                                }
+                                CollectionResult(
+                                    folder = media.folder,
+                                    totalBytes = media.totalBytes,
+                                    fileCount = media.fileCount,
+                                    imageCount = media.imageCount,
+                                    videoCount = 0,
+                                    stageNote = buildList {
+                                        if (media.failedResourceCount > 0) {
+                                            add("${media.failedResourceCount} 个资源失败，其余已保存")
+                                        }
+                                        if (media.fallbackPairCount > 0) {
+                                            add("${media.fallbackPairCount} 组实况格式不兼容，已保留原图和视频")
+                                        } else if (media.motionPhotoCount > 0) {
+                                            add("已生成 ${media.motionPhotoCount} 张实况照片")
+                                        }
+                                    }.joinToString("；"),
                                 )
                             }
                             DownloadBackend.TWITTER_MEDIA -> {

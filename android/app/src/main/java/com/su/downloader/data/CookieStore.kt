@@ -23,6 +23,7 @@ object CookieStore {
         "Bilibili" to "bilibili.com",
         "X" to "x.com",
         "抖音" to "douyin.com",
+        "小红书" to "xiaohongshu.com",
     )
 
     /** X 迁移后仍可能保留 twitter.com 域 Cookie，两个根域需成组保存/清理。 */

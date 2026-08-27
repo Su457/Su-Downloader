@@ -90,23 +90,28 @@ object YdlEngine {
     fun versionName(context: Context): String =
         runCatching { YoutubeDL.getInstance().versionName(context) }.getOrNull() ?: "未知"
 
-    /** 返回新版本号;已最新或失败返回 null */
-    suspend fun update(context: Context): String? = withContext(Dispatchers.IO) {
-        runCatching {
-            when (YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)) {
-                YoutubeDL.UpdateStatus.DONE -> {
-                    clearParseCache()
-                    YoutubeDL.getInstance().versionName(context)
-                }
-                else -> null
+    /** 返回新版本号；已是最新返回 null，更新失败向调用方抛出明确错误。 */
+    suspend fun update(context: Context, config: AppConfig): String? = withContext(Dispatchers.IO) {
+        val status = ProxyPolicy.withUpdateProxy(config) {
+            YoutubeDL.getInstance().updateYoutubeDL(context, YoutubeDL.UpdateChannel.STABLE)
+        }
+        when (status) {
+            YoutubeDL.UpdateStatus.DONE -> {
+                clearParseCache()
+                YoutubeDL.getInstance().versionName(context)
             }
-        }.getOrNull()
+            else -> null
+        }
     }
 
-    private fun applySharedOptions(request: YoutubeDLRequest, config: AppConfig, cookieFile: File?) {
-        if (config.proxyEnabled && config.proxyUrl.isNotBlank()) {
-            var proxy = config.proxyUrl.trim()
-            if (!proxy.contains("://")) proxy = "${config.proxyType}://$proxy"
+    private fun applySharedOptions(
+        request: YoutubeDLRequest,
+        config: AppConfig,
+        cookieFile: File?,
+        targetUrl: String,
+        site: String? = null,
+    ) {
+        ProxyPolicy.ytDlpProxyUrl(config, targetUrl, site)?.let { proxy ->
             request.addOption("--proxy", proxy)
         }
         if (cookieFile != null && cookieFile.exists()) {
@@ -168,6 +173,11 @@ object YdlEngine {
                 cacheParse(cacheKey, gallery)
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
+            }
+            XiaohongshuMedia.tryParse(url, config, cookieSnapshot)?.let { media ->
+                cacheParse(cacheKey, media)
+                Log.d(TAG, "xiaohongshu collection parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+                return media
             }
             val result = try {
                 parseWithTransientRetry(url, config, cookieSnapshot, processId, startedAt)
@@ -272,7 +282,7 @@ object YdlEngine {
 
     internal fun buildParseRequest(url: String, config: AppConfig, cookieFile: File?): YoutubeDLRequest {
         val request = YoutubeDLRequest(url)
-        applySharedOptions(request, config, cookieFile)
+        applySharedOptions(request, config, cookieFile, url)
         // 核心解析参数最后追加，防止高级参数把解析变成下载或恢复播放列表。
         request.addOption(if (isXUrl(url)) "--yes-playlist" else "--no-playlist")
         request.addOption("--dump-single-json")
@@ -662,7 +672,7 @@ object YdlEngine {
         val rate = config.rateLimit.trim()
         if (rate.isNotEmpty() && rate != "0") request.addOption("--limit-rate", rate)
 
-        applySharedOptions(request, config, cookieFile)
+        applySharedOptions(request, config, cookieFile, task.url, task.site)
         // 这些输出是队列进度正确性的协议，放在高级参数之后，避免 --quiet/--no-progress 覆盖。
         request.addOption("--print", ProgressOutputParser.PLAN_TEMPLATE)
         request.addOption("--progress-template", ProgressOutputParser.PROGRESS_TEMPLATE)
@@ -684,7 +694,7 @@ object YdlEngine {
     /** 已知站点(与桌面版 parser.py 偏好主机一致) */
     private val KNOWN_HOSTS = listOf(
         "youtube.com", "youtu.be", "bilibili.com", "b23.tv", "douyin.com",
-        "tiktok.com", "xiaohongshu.com", "xhslink.com", "twitter.com", "x.com",
+        "tiktok.com", "xiaohongshu.com", "xhslink.com", "xhslink.cn", "twitter.com", "x.com",
         "instagram.com", "facebook.com",
         "vimeo.com", "reddit.com", "twitch.tv", "soundcloud.com",
     )
@@ -805,7 +815,11 @@ object YdlEngine {
     fun cleanupTaskArtifacts(task: DownloadTask, keepPartial: Boolean) {
         val tempDir = File(task.outputDir, ".su-downloader/${task.taskId}")
         tempDir.deleteRecursively()
-        if (task.downloadBackend == DownloadBackend.DOUYIN_GALLERY) {
+        if (task.downloadBackend in setOf(
+                DownloadBackend.DOUYIN_GALLERY,
+                DownloadBackend.XIAOHONGSHU_MEDIA,
+            )
+        ) {
             if (!keepPartial) {
                 val folder = File(task.outputDir, task.filename)
                 val ownedName = Regex("^\\d+(?:_live|_motion|_MP)?\\.[A-Za-z0-9]+(?:\\.part)?$")

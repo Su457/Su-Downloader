@@ -71,7 +71,8 @@ enum class MediaKind(val label: String) {
 enum class DownloadBackend {
     YTDLP,
     DOUYIN_GALLERY,
-    TWITTER_MEDIA;
+    TWITTER_MEDIA,
+    XIAOHONGSHU_MEDIA;
 
     /** 多文件任务由协程管理目录和资源，普通单媒体仍直接交给 yt-dlp。 */
     val isCollection: Boolean
@@ -262,7 +263,7 @@ object SiteDirectories {
         "bilibili" to "Bilibili", "b23.tv" to "Bilibili",
         "twitter" to "Twitter", "x.com" to "Twitter",
         "tiktok" to "TikTok", "douyin" to "抖音",
-        "xiaohongshu" to "小红书", "xhslink.com" to "小红书",
+        "xiaohongshu" to "小红书", "xhslink.com" to "小红书", "xhslink.cn" to "小红书",
         "instagram" to "Instagram", "facebook" to "Facebook",
         "reddit" to "Reddit", "vimeo" to "Vimeo",
     )

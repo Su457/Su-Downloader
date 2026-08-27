@@ -2,6 +2,7 @@ package com.su.downloader.engine
 
 import android.content.Context
 import android.media.MediaScannerConnection
+import android.util.Log
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
@@ -15,8 +16,6 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -24,6 +23,7 @@ import kotlin.coroutines.coroutineContext
 
 /** 抖音图集、GIF 与实况图的解析和多文件下载。 */
 object DouyinGallery {
+    private const val TAG = "DouyinGallery"
     private const val DETAIL_API = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
     private const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
@@ -244,6 +244,8 @@ object DouyinGallery {
                             ),
                         )
                     }
+                }.onFailure { error ->
+                    Log.w(TAG, "live photo compose failed for item ${index + 1}", error)
                 }.getOrNull()
                 if (composedFiles != null) {
                     val outputs = composedFiles.map { it.absolutePath }.toSet()
@@ -494,21 +496,7 @@ object DouyinGallery {
 
     private fun openConnection(rawUrl: String, config: AppConfig): HttpURLConnection {
         val url = URL(rawUrl)
-        val proxy = proxyOf(config)
-        return (if (proxy == null) url.openConnection() else url.openConnection(proxy)) as HttpURLConnection
-    }
-
-    private fun proxyOf(config: AppConfig): Proxy? {
-        if (!config.proxyEnabled || config.proxyUrl.isBlank()) return null
-        val raw = config.proxyUrl.trim().let {
-            if (it.contains("://")) it else "${config.proxyType.lowercase()}://$it"
-        }
-        return runCatching {
-            val uri = URI(raw)
-            val type = if (config.proxyType.startsWith("socks", true)) Proxy.Type.SOCKS else Proxy.Type.HTTP
-            val port = if (uri.port > 0) uri.port else if (uri.scheme == "https") 443 else 80
-            Proxy(type, InetSocketAddress(uri.host, port))
-        }.getOrNull()
+        return url.openConnection(ProxyPolicy.javaProxy(config, rawUrl, site = "Douyin")) as HttpURLConnection
     }
 
     private fun cookieHeader(cookieFile: File?): String? {

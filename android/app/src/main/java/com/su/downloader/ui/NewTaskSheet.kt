@@ -278,11 +278,16 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 if (!isActive || !session.isCurrent(attempt)) return@launch
                 val msg = YdlEngine.cleanError(e.message)
                 val lower = msg.lowercase()
+                val isXiaohongshu = listOf("xiaohongshu.com", "xhslink.com", "xhslink.cn")
+                    .any { cleaned.contains(it, true) }
                 session.parseError = when {
                     msg.contains("412") ->
                         msg + "\n提示:Bilibili 风控。到 设置→网络与认证→登录账号 打开 Bilibili 保存 Cookie(不登录也可以),或升级 yt-dlp 后重试"
                     lower.contains("fresh cookies") ->
                         msg + "\n提示:该站点要求提供 Cookie。到 设置→网络与认证→登录账号 打开对应站点,页面加载后点「保存并返回」即可(抖音无需账号)"
+                    isXiaohongshu && listOf("no video", "no formats", "initial state")
+                        .any(lower::contains) ->
+                        msg + "\n提示:请到 设置→网络与认证→登录账号 打开小红书并保存 Cookie，然后复制最新分享链接重试"
                     lower.contains("no video could be found") ->
                         when {
                             !(cleaned.contains("x.com/", true) || cleaned.contains("twitter.com/", true) ||
@@ -722,8 +727,8 @@ private fun TaskLinkInput(context: Context, focusRequester: FocusRequester) {
     OutlinedTextField(
         value = session.url,
         onValueChange = { session.replaceUrl(it) },
-        label = { Text("视频链接", fontSize = 12.sp) },
-        placeholder = { Text("粘贴视频链接，支持 yt-dlp 站点", fontSize = 13.sp) },
+        label = { Text("作品链接", fontSize = 12.sp) },
+        placeholder = { Text("粘贴图片、实况或视频作品链接", fontSize = 13.sp) },
         leadingIcon = {
             Icon(
                 Icons.Outlined.Link,

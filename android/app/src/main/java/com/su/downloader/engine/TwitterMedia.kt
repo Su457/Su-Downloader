@@ -15,8 +15,6 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
-import java.net.InetSocketAddress
-import java.net.Proxy
 import java.net.URI
 import java.net.URL
 import java.net.URLEncoder
@@ -356,20 +354,6 @@ object TwitterMedia {
 
     private fun openConnection(rawUrl: String, config: AppConfig): HttpURLConnection {
         val url = URL(rawUrl)
-        val proxy = proxyOf(config)
-        return (if (proxy == null) url.openConnection() else url.openConnection(proxy)) as HttpURLConnection
-    }
-
-    private fun proxyOf(config: AppConfig): Proxy? {
-        if (!config.proxyEnabled || config.proxyUrl.isBlank()) return null
-        val raw = config.proxyUrl.trim().let {
-            if (it.contains("://")) it else "${config.proxyType.lowercase()}://$it"
-        }
-        return runCatching {
-            val uri = URI(raw)
-            val type = if (config.proxyType.startsWith("socks", true)) Proxy.Type.SOCKS else Proxy.Type.HTTP
-            val port = if (uri.port > 0) uri.port else if (uri.scheme == "https") 443 else 80
-            Proxy(type, InetSocketAddress(uri.host, port))
-        }.getOrNull()
+        return url.openConnection(ProxyPolicy.javaProxy(config, rawUrl, site = "Twitter")) as HttpURLConnection
     }
 }

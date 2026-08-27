@@ -6,19 +6,26 @@ import android.app.NotificationManager
 import android.content.Context
 import android.os.Build
 import android.util.Log
+import coil.ImageLoader
+import coil.ImageLoaderFactory
 import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.PendingTasks
+import com.su.downloader.engine.ProxyPolicy
 import com.su.downloader.engine.QueueManager
+import com.su.downloader.engine.WebViewProxyPolicy
 import com.su.downloader.engine.YdlEngine
 import com.su.downloader.service.DownloadService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.OkHttpClient
 
-class SuApp : Application() {
+class SuApp : Application(), ImageLoaderFactory {
 
     val appScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     lateinit var configStore: ConfigStore
@@ -36,6 +43,15 @@ class SuApp : Application() {
         queueManager = QueueManager(this, configStore, historyDb)
         createNotificationChannels()
 
+        appScope.launch {
+            configStore.config.collect { config ->
+                ProxyPolicy.update(config)
+                withContext(Dispatchers.Main) {
+                    WebViewProxyPolicy.apply(this@SuApp, config)
+                }
+            }
+        }
+
         appScope.launch(Dispatchers.IO) {
             // 旧版按站点分文件的 Cookie 迁移到共享 cookies.txt
             runCatching { com.su.downloader.data.CookieStore.migrateLegacy(this@SuApp) }
@@ -49,10 +65,8 @@ class SuApp : Application() {
             if (engineOk) {
                 // 启动时静默升级 yt-dlp:修复各站点解析变化(可在设置关闭)
                 if (startupConfig.autoUpdateYtdlp) {
-                    runCatching {
-                        com.yausername.youtubedl_android.YoutubeDL.getInstance()
-                            .updateYoutubeDL(this@SuApp, com.yausername.youtubedl_android.YoutubeDL.UpdateChannel.STABLE)
-                    }.onFailure { Log.w(TAG, "yt-dlp auto update failed: ${it.message}") }
+                    runCatching { YdlEngine.update(this@SuApp, startupConfig) }
+                        .onFailure { Log.w(TAG, "yt-dlp auto update failed: ${it.message}") }
                 }
                 YdlEngine.markOperationalReady()
                 queueManager.enableScheduling()
@@ -60,6 +74,15 @@ class SuApp : Application() {
             }
         }
     }
+
+    /** Coil 的所有在线封面使用同一动态分流器；国内 CDN 始终显式直连。 */
+    override fun newImageLoader(): ImageLoader = ImageLoader.Builder(this)
+        .okHttpClient {
+            OkHttpClient.Builder()
+                .proxySelector(ProxyPolicy.imageProxySelector())
+                .build()
+        }
+        .build()
 
     private fun createNotificationChannels() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return

@@ -603,10 +603,15 @@ private fun HistoryRow(
     val context = androidx.compose.ui.platform.LocalContext.current
     val downloadType = HistoryDb.downloadTypeOf(record.optionsJson)
     val mediaKind = HistoryDb.mediaKindOf(record.optionsJson)
+    val mediaCounts = remember(record.optionsJson) {
+        runCatching { JSONObject(record.optionsJson) }.getOrNull()?.let { options ->
+            options.optInt("image_count", 0) to options.optInt("video_count", 0)
+        } ?: (0 to 0)
+    }
     val typeLabel = if (mediaKind == MediaKind.ANIMATED_GIF) {
-        mediaKind.label
+        thumbnailMediaBadgeLabel(mediaKind)
     } else if (mediaKind.isGallery) {
-        mediaKind.label
+        thumbnailMediaBadgeLabel(mediaKind, mediaCounts.first, mediaCounts.second)
     } else {
         when (downloadType) {
             DownloadType.AUDIO -> "音频"

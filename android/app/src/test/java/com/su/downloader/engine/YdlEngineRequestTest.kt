@@ -133,6 +133,16 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `proxy is used for overseas requests but bypassed for domestic requests`() {
+        val config = AppConfig(proxyEnabled = true, proxyType = "http", proxyUrl = "127.0.0.1:7890")
+        val overseas = YdlEngine.buildParseRequest("https://youtube.com/watch?v=example", config, null)
+        assertEquals("http://127.0.0.1:7890", overseas.getOption("--proxy"))
+
+        val domestic = YdlEngine.buildParseRequest("https://www.bilibili.com/video/BV1example", config, null)
+        assertFalse(domestic.hasOption("--proxy"))
+    }
+
+    @Test
     fun `auth fallback matcher does not mistake webpage or generic 403 for login error`() {
         assertFalse(YdlEngine.looksLikeAuthError("Unable to download webpage: HTTP Error 403"))
         assertFalse(YdlEngine.looksLikeAuthError("Failed to parse webpage data"))

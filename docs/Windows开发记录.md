@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支、Windows 功能提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 整理。
+- 本文基于当前仓库 `main` 分支、Windows 抖音高清接入提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 以及后续增强提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 整理。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
 
@@ -64,6 +64,8 @@ windows/
 
 - `VideoParser.parse()` 对抖音视频优先调用 `DouyinResolver`，从桌面网页播放器取得分离的视频/音频候选；解析失败时回退到原有 yt-dlp 流程。其他媒体仍使用 `yt_dlp.YoutubeDL(options).extract_info(url, download=False)`。
 - `DouyinResolver` 使用 Playwright 读取播放器数据，按目标分辨率和同分辨率最高帧率选择候选，并通过 FFprobe 探测可用的 CDN 地址；结果被转换为 yt-dlp 可消费的透明信息字典。
+- 提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 补充了播放器音频字段兼容：除 `playAddr` 外，也识别音频条目的 `urlList`、`playApi`，并兼容 `size` 文件大小字段。
+- `VideoParser`、`DouyinResolver` 与 FFprobe 探测共享取消事件；取消时停止等待网页播放器数据，终止正在运行的 FFprobe 子进程，并以专用取消状态返回 UI，而不是显示为普通解析失败。
 - `DownloadWorker.run()` 对网页高清解析结果调用 `YoutubeDL.process_ie_result(..., download=True)`，复用原有 yt-dlp 下载、进度回调和 FFmpeg 合并能力；普通任务继续使用 `extract_info(url, download=True)`。
 - 从 `pending_tasks.json` 恢复的抖音高清任务不持久化完整媒体地址，下载时会重新解析；重新解析失败则回退 yt-dlp。
 - `build_ydl_options()` 统一生成输出模板、临时目录、画质、容器、音频提取、字幕、重试、覆盖策略、限速、代理、Cookie、FFmpeg 路径和高级参数。
@@ -93,6 +95,8 @@ windows/
 ```text
 粘贴链接/分享文本
   → DownloadPage 调用解析线程
+      ├─ 清空输入/关闭程序 → 设置取消事件并停止解析
+      └─ 解析完成信号到达前再次检查输入与取消状态，避免旧结果回填
   → VideoParser 提取并归一化媒体信息
       ├─ 抖音图集 → gallery.py
       ├─ 抖音视频 → DouyinResolver（失败回退 yt-dlp）
@@ -111,12 +115,14 @@ windows/
 - 默认并发数为 2，可配置；队列支持暂停、继续、取消、重试、删除和清理已结束任务。
 - `persist_pending()` 把运行状态任务保存为 `database/pending_tasks.json`；`MainWindow` 初始化时调用 `restore_pending()` 重新入队，并在读取后清理快照。
 - 暂停是工作线程内的控制等待；关闭应用时会取消活动工作并等待线程退出。
+- 元数据解析由 `ParseWorker` 在独立 Qt 线程中执行。清空链接时调用 `cancel_parse(reset_preview=True)`；程序退出时也会先取消解析，再持久化队列和停止下载工作线程。
 
 ## GUI
 
 - PySide6 `QApplication` 使用 Fusion 样式和自定义 `APP_STYLE`。
 - `MainWindow` 创建 `ConfigManager`、`HistoryDatabase` 和 `QueueManager`，装配下载页、历史页、设置页和系统托盘。
 - 下载页负责解析、任务参数和任务列表；历史页支持搜索、删除与重新下载；设置页覆盖下载、字幕、网络认证和高级参数。
+- 下载页在输入被清空时立即复位预览并请求取消后台解析；若完成信号已进入 Qt 事件队列，也会在写回 UI 前检查取消状态，防止旧标题和封面重新出现。
 - 完成后可发送系统通知，托盘菜单提供显示窗口与退出入口。
 
 ## 数据库与历史记录
@@ -154,6 +160,8 @@ SettingsPage
 
 提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 随后在 `windows/core/douyin_resolver.py` 落地生产实现，并接入 `VideoParser`、`DownloadWorker`、画质选择、依赖和测试。Windows 生产代码不导入实验包；实验目录继续作为隔离的验证样例保留。
 
+提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 在该生产实现上继续增加可取消解析、FFprobe 子进程终止、音频 URL/大小字段兼容和 UI 旧结果防回填，并增加预取消、解析线程取消和清空输入行为测试。该提交标题以 Android 抖音图集为主，但 Windows 文件改动可以由 Git 明确确认，因此单独记入本文件。
+
 ## Git 历史
 
 | 时间（Asia/Shanghai） | Commit | 已确认内容 |
@@ -162,6 +170,7 @@ SettingsPage
 | 2026-08-22 21:39 | `1bb7ee0d82b951fc4e3bfdfe25a561c885c7ad29` | 主要为 Android 初版；同时修改了当时仓库根目录的 `ui/main_window.py` 两行。提交标题未说明该 Windows 改动的具体目的。 |
 | 2026-08-23 18:03 | `8ed9ebd9105af848323ecd740270cc0627798947` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
 | 2026-08-25 06:57 | `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
+| 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 增强 Windows 抖音解析：增加解析取消、FFprobe 子进程终止、音频 URL/大小字段兼容、清空输入和退出时取消，并补充相关测试。 |
 
 多平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -171,3 +180,4 @@ SettingsPage
 - `.venv/`、`config/config.json`、`database/history.db`、`pending_tasks.json`、Cookie、日志和下载目录均不在 Git 中，无法从提交历史还原其创建与变更时间。
 - 当前仓库没有可确认的 Windows 打包提交，因此无法记录 EXE/安装器的既往构建操作。
 - 抖音网页高清能力依赖抖音网页结构、本机 Chrome/Edge、Cookie、网络、地区和站点风控，无法仅凭离线测试保证任意链接始终提供指定分辨率或帧率。
+- `22168df7cf07e712e9fcad079a9ae69e7b763d19` 可以确认增加了测试代码，但现有 Git 记录没有保存该提交当时完整测试命令和运行输出，因此本文不把“新增测试”扩写成未经证实的完整测试通过记录。

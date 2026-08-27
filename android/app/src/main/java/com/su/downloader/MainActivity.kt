@@ -122,7 +122,6 @@ fun AppRoot() {
     Box(Modifier.fillMaxSize().background(backgroundBrush(dark))) {
         Scaffold(
             containerColor = Color.Transparent,
-            bottomBar = { if (showBottomBar) SuBottomBar(navController, route) },
         ) { padding ->
             Box(Modifier.padding(padding)) {
                 NavHost(
@@ -195,6 +194,11 @@ fun AppRoot() {
                         }
                     }
                 }
+            }
+        }
+        if (showBottomBar) {
+            Box(Modifier.align(Alignment.BottomCenter)) {
+                SuBottomBar(navController, route)
             }
         }
     }

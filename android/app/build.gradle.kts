@@ -12,8 +12,8 @@ android {
         applicationId = "com.su.downloader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.4.0"
+        versionCode = 8
+        versionName = "1.5.0"
         ndk {
             // 真机只需这两种 ARM 架构;去掉 x86/x86_64 可显著减小体积(模拟器无法运行)
             abiFilters += listOf("arm64-v8a")
@@ -81,6 +81,7 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.9.4")
     implementation("androidx.datastore:datastore-preferences:1.1.7")
     implementation("androidx.media3:media3-muxer:1.9.3")
+    implementation("androidx.webkit:webkit:1.17.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
 
     implementation("io.github.junkfood02.youtubedl-android:library:0.18.1")

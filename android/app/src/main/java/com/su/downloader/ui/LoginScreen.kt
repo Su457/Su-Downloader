@@ -74,7 +74,12 @@ private val SITE_DESCRIPTIONS = mapOf(
     "Bilibili" to "扫码或密码登录 · 支持大会员画质,绕过 412 风控",
     "X" to "登录 X 账号 · 解析需要登录的推文视频",
     "抖音" to "自动获取 Cookie；失败时可按页面提示手动操作",
+    "小红书" to "电脑端网页登录 · 完成后保存 Cookie，提高受限作品解析成功率",
 )
+
+private const val DESKTOP_CHROME_USER_AGENT =
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 @Composable
 private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
@@ -101,6 +106,7 @@ private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
                 // B 站直接进登录页,避开"首页 → 点登录 → 跳转"这段最容易白屏的链路
                 val startUrl = when (name) {
                     "Bilibili" -> "https://passport.bilibili.com/login"
+                    "小红书" -> "https://www.xiaohongshu.com/explore"
                     else -> "https://$domain"
                 }
                 onChoose(Triple(name, startUrl, AUTH_KEYS[name] ?: ""))
@@ -190,8 +196,8 @@ private fun PrivacyNote(modifier: Modifier = Modifier) {
 
 /**
  * 配置登录用 WebView:
- * 1. 默认移动 UA——登录页(X 的 accounts.x.com 等重 JS 页面)对 WebView 兼容性优先,
- *    桌面 UA 会被站点环境校验识破导致渲染错乱/白屏;
+ * 1. 默认移动 UA——登录页(X 的 accounts.x.com 等重 JS 页面)对 WebView 兼容性优先;
+ *    只有小红书使用桌面 UA 和宽视口，以显示电脑端登录页面;
  * 2. 拦截 bilibili:// 等非 http(s) 深链,避免"网页无法打开";
  * 3. 标准 WebChromeClient(JS 对话框等基础能力);
  * 4. window.open 打开的空白页回退(返回上一页),避免卡白屏;
@@ -200,6 +206,7 @@ private fun PrivacyNote(modifier: Modifier = Modifier) {
 private fun configureLoginWebView(
     view: WebView,
     homeUrl: String,
+    desktopMode: Boolean,
     onUrlChanged: (String) -> Unit,
     onError: (String) -> Unit,
     onPageLoaded: (WebView, String) -> Unit,
@@ -208,6 +215,14 @@ private fun configureLoginWebView(
     view.settings.domStorageEnabled = true
     view.settings.javaScriptCanOpenWindowsAutomatically = true
     view.settings.mediaPlaybackRequiresUserGesture = false
+    if (desktopMode) {
+        view.settings.userAgentString = DESKTOP_CHROME_USER_AGENT
+        view.settings.useWideViewPort = true
+        view.settings.loadWithOverviewMode = true
+        view.settings.setSupportZoom(true)
+        view.settings.builtInZoomControls = true
+        view.settings.displayZoomControls = false
+    }
     CookieManager.getInstance().setAcceptCookie(true)
     CookieManager.getInstance().setAcceptThirdPartyCookies(view, true)
 
@@ -380,7 +395,11 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                 fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Box(Modifier.weight(1f))
-            Text("内嵌浏览器", fontSize = 10.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(
+                if (target.first == "小红书") "电脑端模式" else "内嵌浏览器",
+                fontSize = 10.5.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
 
         Box(Modifier.weight(1f)) {
@@ -390,6 +409,7 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                         configureLoginWebView(
                             this,
                             target.second,
+                            desktopMode = target.first == "小红书",
                             onUrlChanged = { url -> currentUrl = url },
                             onError = { loadError = it },
                             onPageLoaded = { loadedView, url ->
