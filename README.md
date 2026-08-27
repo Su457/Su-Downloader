@@ -12,7 +12,7 @@ Android 最新正式版本为 `v1.5.0`。当前功能、发布验证与 `v1.0` �
 
 长期文档：[`Android 开发记录`](docs/Android开发记录.md) · [`Windows 开发记录`](docs/Windows开发记录.md) · [`优化记录`](docs/优化记录.md) · [`架构说明`](docs/架构说明.md)
 
-当前 Android 发布说明：[`v1.5.0`](docs/releases/v1.5.0.md)
+当前 Android 发布说明：[`v1.5.0`](docs/releases/v1.5.0.md) · [GitHub Release 与 APK](https://github.com/Su457/Su-Downloader/releases/tag/v1.5.0)
 
 ## 快速开始
 

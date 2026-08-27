@@ -6,7 +6,7 @@
 
 ## 交付物
 
-- **`dist/SuDownloader-v1.5.0.apk`** — 已签名正式版,传到手机安装即可(需允许"安装未知来源应用")。
+- **`dist/SuDownloader-v1.5.0.apk`** — 已签名正式版；可从 [GitHub Release](https://github.com/Su457/Su-Downloader/releases/tag/v1.5.0) 下载后传到手机安装(需允许"安装未知来源应用")。
 - 系统要求:Android 7.0(API 24)及以上,64 位 ARM 手机(`arm64-v8a`)。
 - **APK 约 53MB**:内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
 

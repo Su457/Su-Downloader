@@ -272,6 +272,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - APK：`dist/SuDownloader-v1.5.0.apk`，55,723,326 字节（53.14 MiB），包名 `com.su.downloader`，仅包含 `arm64-v8a`。
 - 签名：APK Signature Scheme v2 校验通过，签名者数量为 1；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`FDF1E0440CEF26C9C2D8CD36D711C02FD5AC5750202AD0BBE2DA3E7823EE2976`。
+- 分发：`v1.5.0` GitHub Release 已发布 APK 资产，远端大小 55,723,326 字节，远端 digest 与本地 SHA-256 一致。
 
 追溯：`915e8ffb1a2d81a7db591174938d9b4c99af6c26`、`v1.5.0`。
 

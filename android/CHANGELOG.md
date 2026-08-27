@@ -67,6 +67,7 @@
 - 包信息：`com.su.downloader`，`versionCode = 8`，`versionName = 1.5.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
 - 签名：APK Signature Scheme v2 校验通过，签名者数量为 1；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`FDF1E0440CEF26C9C2D8CD36D711C02FD5AC5750202AD0BBE2DA3E7823EE2976`。
+- GitHub Release：已发布 `SuDownloader-v1.5.0.apk` 资产；远端大小与 SHA-256 均和本地签名交付物一致。
 - 已在 vivo V2408A 真机定位实况仅保存 MP4 的原因：`notes_uhdr` 与 `note_pre_post_uhdr` 原图命名空间被丢失；补全后的原图 CDN 地址已验证返回 `HTTP 200 image/jpeg`。
 - 用户已确认修复后小红书实况下载测试成功，静态图与动态视频能够正常取得，不再只留下 `_live.mp4`。
 - 真机下载目录已确认普通图集、多图图集及多组实况图片/视频可以写入公共 `Download/Su Downloader/小红书` 目录。
