@@ -3,7 +3,7 @@
 ## 记录基线
 
 - 本文基于当前仓库 `main` 分支和 2026-08-27 发布工作区整理；最新正式版本为 `v1.5.0`（`versionCode = 8`）。
-- `v1.5.0` 集成小红书集合媒体、统一代理分流、WebView/Coil/更新器代理覆盖、vivo/iQOO 实况方向兼容及相关界面调整；发布提交与标签追溯将在正式提交后补记。
+- `v1.5.0` 集成小红书集合媒体、统一代理分流、WebView/Coil/更新器代理覆盖、vivo/iQOO 实况方向兼容及相关界面调整；发布提交为 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
 
@@ -98,7 +98,7 @@ android/
 - 单个资源失败时刷新作品页取得新签名地址并重试一次；仍失败时保留已成功资源。集合下载最多 3 路并发，失败的 `.part` 文件会清理，部分成功结果记录失败资源数量。
 - 智能实况输出复用现有 `MotionPhotoComposer` 与 `VivoLivePhotoComposer`：vivo/iQOO 生成同名 JPG + MP4，其他兼容设备生成标准 Motion Photo；也可单独保存静态或动态资源。
 - 任务模型、队列、暂停/取消、待恢复快照、历史记录、结果清理和 Compose 媒体标签已接入新后端。
-- 以上能力随 `v1.5.0` 发布；正式发布提交 hash 将在提交完成后补记。
+- 以上能力随 `v1.5.0` 发布；追溯提交为 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`。
 
 ### 抖音实况照片合成
 
@@ -258,7 +258,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 真机记录：用户已确认 vivo V2408A 上小红书实况的静态图与动态视频能够同时取得，并确认普通图集、多图及多组实况资源可写入公共下载目录。任务卡无水印封面、带 EXIF 旋转的动态方向、小红书 WebView 登录与 Cookie 保存、静态/动态单独选择、国内直连、海外代理、在线封面和 yt-dlp 在线更新仍需持续真机覆盖。
 
-追溯：`v1.5.0`；正式发布 commit hash 将在提交完成后补记。详细逐项变化见 `android/CHANGELOG.md` 的 `1.5.0` 章节。
+追溯：`915e8ffb1a2d81a7db591174938d9b4c99af6c26`、`v1.5.0`。详细逐项变化见 `android/CHANGELOG.md` 的 `1.5.0` 章节。
 
 ### v1.5.0 发布验证
 
@@ -273,7 +273,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - 签名：APK Signature Scheme v2 校验通过，签名者数量为 1；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`FDF1E0440CEF26C9C2D8CD36D711C02FD5AC5750202AD0BBE2DA3E7823EE2976`。
 
-追溯：`v1.5.0`；发布 commit hash 将在正式提交后补记。
+追溯：`915e8ffb1a2d81a7db591174938d9b4c99af6c26`、`v1.5.0`。
 
 ### WebView 生命周期优化计划
 
@@ -306,6 +306,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-25 09:55 | `d38d4e569629489c014444baeb80c421ace4e39d` | 发布 Android v1.3.0，更新版本配置、README、设置页、封装脚本和相关开发文档。 |
 | 2026-08-26 11:12 | `6f623ce6b5999588384b84b491cf5feaccc3f7c3` | 扩展 Android X 多媒体、GIF 转换和标准/vivo 实况照片支持，并将下载后端与媒体展示类型解耦。 |
 | 2026-08-26 11:37 | `e81f51e4bffe846bb9769cc5cd0d064883a9f39d` | 发布 Android v1.4.0；更新版本配置、README、设置页和封装脚本，并完成签名 Release 构建。 |
+| 2026-08-27 | `915e8ffb1a2d81a7db591174938d9b4c99af6c26` | 发布 Android v1.5.0；接入小红书集合媒体、统一代理、WebView/Coil/更新器代理覆盖、vivo/iQOO 实况方向兼容与 UI 调整，并完成干净 Release 验证。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
