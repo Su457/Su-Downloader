@@ -5,7 +5,7 @@
 - 本文基于当前仓库 `main` 分支、Windows 抖音高清接入提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 以及后续增强提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 整理。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
-- 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交将在提交后回填。
+- 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交为 `712c1f7520e4abedda20e645298ba030c01d4087`。
 
 ## Python 环境与依赖
 
@@ -183,7 +183,7 @@ SettingsPage
 
 边界：尚未记录 Windows 10/11 真机下系统主题实时切换、Acrylic、高对比度和不同 DPI 的人工视觉验收；不将离线测试扩写为这些界面效果已全部验证。
 
-追溯：功能提交将在提交后回填。
+追溯：`712c1f7520e4abedda20e645298ba030c01d4087`。
 
 ## Git 历史
 
@@ -194,7 +194,7 @@ SettingsPage
 | 2026-08-23 18:03 | `8ed9ebd9105af848323ecd740270cc0627798947` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
 | 2026-08-25 06:57 | `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
 | 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 增强 Windows 抖音解析：增加解析取消、FFprobe 子进程终止、音频 URL/大小字段兼容、清空输入和退出时取消，并补充相关测试。 |
-| 2026-08-30 | 待回填 | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
+| 2026-08-30 | `712c1f7520e4abedda20e645298ba030c01d4087` | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
 
 多平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
