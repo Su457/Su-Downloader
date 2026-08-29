@@ -1,6 +1,62 @@
 # Su Downloader Android 变更记录
 
-本文件记录 Android 客户端的用户可见变化。当前正式版本为 `v1.5.0`（`versionCode = 8`）。
+本文件记录 Android 客户端的用户可见变化。当前正式版本为 `v1.6.0`（`versionCode = 9`）。
+
+## 1.6.0（2026-08-30）
+
+### 新增
+
+- 下载、历史和设置三页改用 Jetpack Compose `HorizontalPager`；手势滑页和底部导航使用同一 Pager 状态，选中项始终同步。
+- 三页分别保留 `LazyListState`/`ScrollState`，横向切换后恢复原滚动位置；相邻页面保持预加载。
+- 历史页新增顶部下拉聚焦搜索：列表已在顶部时继续下拉并松手，会定位搜索框、请求焦点并唤起键盘。
+- 历史卡片左滑操作改为单卡互斥；列表滚动、横向切页、点击卡片或外部区域时自动收起。
+- MP4 循环动图新增 GIF 目标体积压缩，可选 5 MB、10 MB、20 MB 或 1～200 MB 自定义目标。
+- GIF 任务新增源格式/大小、预计输出区间、当前压缩档和最终未达目标提示。
+- 抖音、小红书实况照片后处理新增 `合成实况 x/y` 阶段进度。
+
+### 完善
+
+- 移除旧的顶层自定义横向指针手势和三页导航栈跳转，统一交由 Pager 处理页面拖动和动画。
+- 历史搜索词和筛选条件使用可保存 Compose 状态，页面重组后继续保留。
+- 清空历史和删除单条记录改用统一自定义确认弹窗；明确区分“仅删除记录”和“删除记录与文件”，并提示同名字幕会随文件删除。
+- GIF 标准转换继续使用最高 1080px、20 fps、256 色；压缩模式依据目标从 1080p/20 fps 逐步降低到 320p/10 fps。
+- GIF 压缩最多尝试两档，首档超过目标时再执行下一档，并保留有效结果中体积更小的文件；异常或取消时清理所有隐藏 `.part.gif` 候选。
+- GIF 转换阶段显示目标体积；无法达到目标时仍保留有效 GIF，并在完成状态明确说明。
+- 实况合成失败继续保留原始图片和动态视频，单组失败不阻断后续组合。
+
+### 修复
+
+- 修复顶层切页手势与历史记录卡片左滑手势竞争的问题。
+- 修复横向切换页面后队列、历史和设置滚动位置丢失的问题。
+- 修复多个历史卡片操作区可能同时保持展开的问题。
+- 修复 GIF 压缩开关和目标大小未写入待恢复任务及历史记录，导致重启/重新下载后配置丢失的问题。
+- 修复重新下载 GIF 历史任务时格式可能回落到 MP4 的问题。
+- 修复来源本身为 GIF 时，下载已成功但 `YdlEngine.findResultFile()` 未把 `.gif` 识别为媒体结果的问题。
+- 修复发布首轮 Lint 发现的最低系统兼容问题：新 GIF 子进程清理调用 API 26 的 `Process.isAlive()`/`destroyForcibly()`，与 `minSdk 24` 冲突；现恢复使用 API 24 可用的 `Process.destroy()`。
+
+### 内部更改
+
+- `DownloadTask` 新增 `gifCompressionEnabled`、`gifTargetBytes`；`PendingTasks` 与 `HistoryDb` 同步持久化，旧记录默认关闭压缩并使用 10 MB 目标。
+- `GifCompression` 集中管理目标字节换算、压缩档选择、最多两次尝试和输出区间估算。
+- `DouyinGallery`、`XiaohongshuMedia` 增加实况合成进度回调，`QueueManager` 统一转换为 `PROCESSING` 状态和阶段文案。
+- Android 版本更新为 `versionName = 1.6.0`、`versionCode = 9`，签名交付文件名更新为 `SuDownloader-v1.6.0.apk`。
+- 本版本只修改 Android；Windows 客户端和 `experiments/douyin-hd-test/` 没有生产代码变更。
+
+### 发布验证
+
+- 首轮执行 `clean testDebugUnitTest lintDebug lintRelease assembleRelease`：单元测试及 Release 打包完成，但 Debug/Release Lint 报告 GIF 子进程清理包含 2 个 `NewApi` 错误；完成 API 24 兼容修复后从 `clean` 重新完整验证。
+- 最终干净验证：`BUILD SUCCESSFUL in 1m 43s`，86 个任务中 84 个执行、2 个为最新状态。
+- `testDebugUnitTest`：61 项测试，0 失败、0 错误、0 跳过，共 10 个测试套件。
+- `lintDebug` 与 `lintRelease`：均通过；每个变体 0 错误、25 个非阻断警告、1 个提示。
+- Kotlin Debug/Release 编译、R8、资源优化、签名与 APK 打包均通过。
+- 已知非阻断构建提示：AGP 旧 Variant API/旧 Kotlin 集成配置后续将弃用；部分内置原生库无法剥离调试符号。
+- APK：`SuDownloader-v1.6.0.apk`，55,760,414 字节（53.18 MiB）。
+- 包信息：`com.su.downloader`，`versionCode = 9`，`versionName = 1.6.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
+- 签名：APK Signature Scheme v2 校验通过，签名者 1 个；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
+- APK SHA-256：`832524FF96E80234ABACB17ADB7E8A31CC6A3952D2AC222AC0EDC25CFDEC4473`。
+- 待真机回归：Pager 页面手势及状态保留、历史页下拉搜索和互斥左滑、不同长度 GIF 的压缩效果、多组实况合成阶段进度。
+
+追溯：发布提交将在提交后回填；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
 
 ## 1.5.0（2026-08-27）
 

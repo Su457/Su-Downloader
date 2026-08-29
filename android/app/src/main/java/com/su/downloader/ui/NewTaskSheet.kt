@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.outlined.Close
@@ -38,6 +39,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.SheetValue
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -58,6 +60,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -73,6 +76,7 @@ import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import com.su.downloader.data.model.SiteDirectories
+import com.su.downloader.engine.GifCompression
 import com.su.downloader.engine.YdlEngine
 import com.su.downloader.service.DownloadService
 import com.su.downloader.ui.components.GlassCard
@@ -167,6 +171,9 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
     val session = ParseSession
     var contentTypeSel by remember { mutableStateOf<DownloadType?>(null) }
     var gallerySelection by remember { mutableStateOf(GallerySelection.ALL) }
+    var gifCompressionEnabled by remember { mutableStateOf(false) }
+    var gifTargetChoice by remember { mutableStateOf("10") }
+    var gifCustomTargetMb by remember { mutableStateOf("10") }
     // 默认下载内容取设置(默认仅视频),弹窗内手动选择后以手动为准
     val contentType = contentTypeSel ?: DownloadType.from(config.defaultContentType)
     var quality by remember { mutableStateOf("") }
@@ -187,6 +194,9 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         if (!audio && format in listOf("mp3", "flac")) format = "mp4"
     }
 
+    fun defaultGallerySelection(info: ParsedVideo): GallerySelection =
+        if (info.motionCount > 0) GallerySelection.SMART else GallerySelection.ALL
+
     fun startDownload(info: ParsedVideo, autoStarted: Boolean = false) {
         val dir = if (config.autoClassify) {
             "$baseDir/${SiteDirectories.forSite(info.site)}"
@@ -196,6 +206,16 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         val filename = customName.trim().ifBlank { Formatter.safeFilename(info.title) }
         val isAnimatedGif = info.mediaKind == MediaKind.ANIMATED_GIF
         val isTwitterCollection = info.downloadBackend == DownloadBackend.TWITTER_MEDIA
+        val compressAnimatedGif = isAnimatedGif &&
+            !info.sourceExtension.equals("gif", true) &&
+            !autoStarted && gifCompressionEnabled
+        val gifTargetBytes = GifCompression.targetBytes(
+            if (gifTargetChoice == "custom") {
+                gifCustomTargetMb.toDoubleOrNull() ?: 10.0
+            } else {
+                gifTargetChoice.toDoubleOrNull() ?: 10.0
+            },
+        )
         SuApp.queueManager.addTask(
             DownloadTask(
                 url = info.webpageUrl,
@@ -209,6 +229,8 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                     isTwitterCollection -> "mp4"
                     else -> format
                 },
+                gifCompressionEnabled = compressAnimatedGif,
+                gifTargetBytes = gifTargetBytes,
                 subtitleLanguages = langs,
                 subtitleDownload = config.subtitleDownload,
                 subtitleEmbed = config.subtitleEmbed,
@@ -216,7 +238,7 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                 thumbnail = info.thumbnail,
                 mediaKind = info.mediaKind,
                 downloadBackend = info.downloadBackend,
-                gallerySelection = gallerySelection,
+                gallerySelection = if (autoStarted) defaultGallerySelection(info) else gallerySelection,
                 imageCount = info.imageCount,
                 videoCount = info.videoCount,
                 motionCount = info.motionCount,
@@ -357,11 +379,10 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
     // 解析出结果:自动动画到全高展示完整选项
     LaunchedEffect(session.parsed) {
         session.parsed?.let { parsed ->
-            gallerySelection = if (parsed.motionCount > 0) {
-                GallerySelection.SMART
-            } else {
-                GallerySelection.ALL
-            }
+            gallerySelection = defaultGallerySelection(parsed)
+            gifCompressionEnabled = false
+            gifTargetChoice = "10"
+            gifCustomTargetMb = "10"
             runCatching { sheetState.expand() }
         }
     }
@@ -521,17 +542,129 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
                     }
                 } else if (info.mediaKind == MediaKind.ANIMATED_GIF) {
                     item(key = "animated-gif-content") {
-                    ChipGroup(
-                        "下载内容",
-                        listOf(
-                            "gif" to if (info.sourceExtension.equals("gif", true)) {
-                                "原始 GIF 动图（推荐）"
-                            } else {
-                                "转换为标准 GIF（推荐）"
-                            },
-                        ),
-                        "gif",
-                    ) {}
+                        ChipGroup(
+                            "下载内容",
+                            listOf(
+                                "gif" to if (info.sourceExtension.equals("gif", true)) {
+                                    "保存原始 GIF"
+                                } else {
+                                    "保存为标准 GIF"
+                                },
+                            ),
+                            "gif",
+                        ) {}
+                    }
+                    item(key = "animated-gif-source") {
+                        Text(
+                            "原文件：${info.sourceExtension.ifBlank { "MP4" }.uppercase()} · " +
+                                Formatter.humanBytes(info.estimatedSize),
+                            fontSize = 11.5.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    if (!info.sourceExtension.equals("gif", true)) {
+                        item(key = "animated-gif-compression") {
+                            GlassCard {
+                                Row(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 11.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(Modifier.weight(1f)) {
+                                        Text(
+                                            "压缩 GIF",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        Text(
+                                            "按目标大小自动降低帧率、颜色数或分辨率",
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 3.dp),
+                                        )
+                                    }
+                                    Switch(
+                                        checked = gifCompressionEnabled,
+                                        onCheckedChange = { gifCompressionEnabled = it },
+                                    )
+                                }
+                            }
+                        }
+                        if (gifCompressionEnabled) {
+                            item(key = "animated-gif-target") {
+                                ChipGroup(
+                                    "目标大小",
+                                    listOf(
+                                        "5" to "5 MB",
+                                        "10" to "10 MB",
+                                        "20" to "20 MB",
+                                        "custom" to "自定义",
+                                    ),
+                                    gifTargetChoice,
+                                ) { gifTargetChoice = it }
+                            }
+                            if (gifTargetChoice == "custom") {
+                                item(key = "animated-gif-custom-target") {
+                                    OutlinedTextField(
+                                        value = gifCustomTargetMb,
+                                        onValueChange = { value ->
+                                            gifCustomTargetMb = value.filter { it.isDigit() || it == '.' }
+                                        },
+                                        label = { Text("自定义目标大小（MB）") },
+                                        singleLine = true,
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(14.dp),
+                                        colors = glassTextFieldColors(),
+                                    )
+                                }
+                            }
+                        }
+                        item(key = "animated-gif-estimate") {
+                            val targetBytes = GifCompression.targetBytes(
+                                if (gifTargetChoice == "custom") {
+                                    gifCustomTargetMb.toDoubleOrNull() ?: 10.0
+                                } else {
+                                    gifTargetChoice.toDoubleOrNull() ?: 10.0
+                                },
+                            )
+                            val estimate = GifCompression.estimateOutputRange(
+                                sourceBytes = info.estimatedSize,
+                                compressionEnabled = gifCompressionEnabled,
+                                targetBytes = targetBytes,
+                            )
+                            GlassCard {
+                                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                                    Text(
+                                        if (estimate.first > 0L) {
+                                            val prefix = if (gifCompressionEnabled) "预计压缩后" else "预计标准 GIF"
+                                            "$prefix ${Formatter.humanBytes(estimate.first)}～${Formatter.humanBytes(estimate.last)}"
+                                        } else {
+                                            "暂时无法预估 GIF 大小"
+                                        },
+                                        fontSize = 12.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    if (gifCompressionEnabled) {
+                                        Text(
+                                            GifCompression.profileForTarget(targetBytes).summary,
+                                            fontSize = 10.5.sp,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.padding(top = 4.dp),
+                                        )
+                                    }
+                                    Text(
+                                        "GIF 无法按码率精确控制，最终大小以转换完成后显示为准",
+                                        fontSize = 10.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 4.dp),
+                                    )
+                                }
+                            }
+                        }
                     }
                 } else {
                     item(key = "content-type") {
@@ -922,9 +1055,9 @@ private fun ParsedVideoCard(info: ParsedVideo, context: Context) {
             Text(
                 if (info.mediaKind == MediaKind.ANIMATED_GIF) {
                     if (info.sourceExtension.equals("gif", true)) {
-                        "${info.uploader} · 循环动图 · GIF"
+                        "${info.uploader} · 循环动图 · GIF · ${Formatter.humanBytes(info.estimatedSize)}"
                     } else {
-                        "${info.uploader} · 循环动图 · ${info.sourceExtension.ifBlank { "mp4" }.uppercase()} 源 · 保存为 GIF"
+                        "${info.uploader} · 循环动图 · ${info.sourceExtension.ifBlank { "mp4" }.uppercase()} 源 · ${Formatter.humanBytes(info.estimatedSize)}"
                     }
                 } else if (info.mediaKind.isGallery) {
                     buildString {

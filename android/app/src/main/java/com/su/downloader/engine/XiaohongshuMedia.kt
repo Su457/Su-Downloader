@@ -144,6 +144,7 @@ object XiaohongshuMedia {
         config: AppConfig,
         cookieFile: File?,
         folder: File,
+        onComposeProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
         onProgress: (DownloadProgress) -> Unit,
     ): DownloadResult {
         val page = withContext(Dispatchers.IO) {
@@ -227,7 +228,7 @@ object XiaohongshuMedia {
         }
 
         val finalized = if (task.gallerySelection == GallerySelection.SMART) {
-            finalizeMotionPhotos(context, downloaded, folder, width)
+            finalizeMotionPhotos(context, downloaded, folder, width, onComposeProgress)
         } else {
             FinalizedDownload(downloaded.map { it.file }, 0, 0)
         }
@@ -510,11 +511,18 @@ object XiaohongshuMedia {
         downloaded: List<DownloadedResource>,
         folder: File,
         width: Int,
+        onProgress: (completed: Int, total: Int) -> Unit,
     ): FinalizedDownload {
         val files = mutableListOf<File>()
         var motionPhotoCount = 0
         var fallbackPairCount = 0
-        downloaded.groupBy { it.resource.index }.toSortedMap().forEach { (index, group) ->
+        val groups = downloaded.groupBy { it.resource.index }.toSortedMap()
+        val totalPairs = groups.values.count { group ->
+            group.any { !it.resource.motion } && group.any { it.resource.motion }
+        }
+        var completedPairs = 0
+        if (totalPairs > 0) onProgress(0, totalPairs)
+        groups.forEach { (index, group) ->
             val image = group.firstOrNull { !it.resource.motion }
             val motion = group.firstOrNull { it.resource.motion }
             if (image != null && motion != null) {
@@ -552,6 +560,8 @@ object XiaohongshuMedia {
                     files += group.map { it.file }
                     fallbackPairCount++
                 }
+                completedPairs++
+                onProgress(completedPairs, totalPairs)
             } else {
                 files += group.map { it.file }
             }

@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -80,7 +81,10 @@ private val ConfigKeys = com.su.downloader.data.ConfigStore.Keys
 
 /** 页面 04 · 设置 */
 @Composable
-fun SettingsScreen(onOpenLogin: () -> Unit) {
+fun SettingsScreen(
+    onOpenLogin: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
+) {
     val config by SuApp.configStore.config.collectAsState(initial = AppConfig())
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -92,7 +96,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
     Column(
         Modifier
             .fillMaxSize()
-            .verticalScroll(rememberScrollState())
+            .verticalScroll(scrollState)
             .padding(bottom = 130.dp),
     ) {
         Text(
@@ -384,7 +388,7 @@ fun SettingsScreen(onOpenLogin: () -> Unit) {
             }
 
             Text(
-            "Su Downloader v1.5.0 · 与 Windows 桌面版同源 · 仅限个人使用",
+            "Su Downloader v1.6.0 · 与 Windows 桌面版同源 · 仅限个人使用",
                 fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(vertical = 10.dp),
             )

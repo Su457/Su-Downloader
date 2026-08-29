@@ -6,9 +6,9 @@
 
 ## 交付物
 
-- **`dist/SuDownloader-v1.5.0.apk`** — 已签名正式版；可从 [GitHub Release](https://github.com/Su457/Su-Downloader/releases/tag/v1.5.0) 下载后传到手机安装(需允许"安装未知来源应用")。
+- **`dist/SuDownloader-v1.6.0.apk`** — 已签名正式版；可从 [GitHub Release](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) 下载后传到手机安装(需允许"安装未知来源应用")。
 - 系统要求:Android 7.0(API 24)及以上,64 位 ARM 手机(`arm64-v8a`)。
-- **APK 约 53MB**:内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
+- **APK 53.18 MiB**:内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
 
 ## 功能(与桌面版对齐)
 
@@ -17,8 +17,10 @@
   画质(自动最佳、2160p–480p)、格式(MP4/MKV/WEBM/MP3/FLAC)
 - 抖音图集:支持普通图集、GIF、实况图与混合图集；实况图可智能生成标准 Motion Photo 或 vivo/iQOO 相册格式；vivo/iQOO 输出会校正封面 EXIF、视频像素方向和 Display Matrix
 - X/Twitter 多媒体:支持多图、多视频、图文混合及循环动图，MP4 动图可转换为标准 GIF
+- GIF 输出控制:MP4 循环动图可按 5/10/20 MB 或自定义目标逐档压缩，并显示预估范围、压缩档和未达目标提示；原始 GIF 保持原文件
 - 小红书图文:支持单图、多图、实况图和静态/实况混合图集；优先保存无水印原图，单个资源失败时自动刷新地址重试并继续保存其余内容；视频笔记继续使用 yt-dlp 下载；实况内容可智能生成标准 Motion Photo 或 vivo/iQOO 相册格式
 - 历史记录:SQLite 存储(表结构与桌面版完全一致)、搜索、类型/状态筛选、失败重试、清空已结束
+- 页面交互:下载/历史/设置使用横向 Pager 与底部导航联动，保留各页滚动位置；历史支持下拉聚焦搜索、互斥左滑操作和明确的记录/文件删除确认
 - 设置:并发/重试/限速/站点自动分类/文件冲突策略(自动重命名·覆盖·跳过)/默认画质格式、
   代理(HTTP/HTTPS/SOCKS4/5)、yt-dlp 高级参数
 - **智能代理分流**:Bilibili、抖音、小红书等国内页面与 CDN 默认直连；海外站点、在线封面、登录 WebView 和 yt-dlp 在线更新在代理开启时按统一规则分流
@@ -38,7 +40,7 @@
 工具链全部便携化放在 `tools/` 内(JDK 21 / Android SDK / Gradle 9.7.1),不污染系统:
 
 **一键封装(推荐)**:双击 `封装.bat` 即可——自动设置环境、构建签名正式包并复制到
-`dist\SuDownloader-v1.5.0.apk`,看到 `[DONE]` 提示后在 dist 取包。
+`dist\SuDownloader-v1.6.0.apk`,看到 `[DONE]` 提示后在 dist 取包。
 可右键"发送到 → 桌面快捷方式"方便使用。中途不要关闭黑色窗口。
 
 命令行方式(等效):
@@ -73,7 +75,7 @@ android/
 │       └── ui/                  # 六屏 UI + 主题系统
 ├── tools/                       # JDK / Android SDK / Gradle(便携)
 ├── keystore/                    # 签名密钥
-└── dist/SuDownloader-v1.5.0.apk   # 交付物
+└── dist/SuDownloader-v1.6.0.apk   # 交付物
 ```
 
 ## 已知差异(相对桌面版)
@@ -88,4 +90,4 @@ android/
 
 ## 变更记录
 
-当前开发内容、修复项目和真机验证状态见 [`CHANGELOG.md`](CHANGELOG.md)；`v1.5.0` 的完整发布说明见 [`../docs/releases/v1.5.0.md`](../docs/releases/v1.5.0.md)。
+当前开发内容、修复项目和真机验证状态见 [`CHANGELOG.md`](CHANGELOG.md)；`v1.6.0` 的完整发布说明见 [`../docs/releases/v1.6.0.md`](../docs/releases/v1.6.0.md)，上一版 `v1.5.0` 记录继续保留在 [`../docs/releases/v1.5.0.md`](../docs/releases/v1.5.0.md)。

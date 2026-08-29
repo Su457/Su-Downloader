@@ -789,7 +789,7 @@ object YdlEngine {
         val dir = File(task.outputDir)
         if (!dir.isDirectory) return null
         val mediaExtensions = setOf(
-            "mp4", "mkv", "webm", "mov", "m4v", "avi", "flv", "ts", "m2ts",
+            "mp4", "mkv", "webm", "mov", "m4v", "avi", "flv", "ts", "m2ts", "gif",
             "mp3", "m4a", "flac", "opus", "ogg", "oga", "wav", "aac",
         )
         fun isMedia(file: File): Boolean =

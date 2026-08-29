@@ -5,6 +5,7 @@
 - 本文基于当前仓库 `main` 分支、Windows 抖音高清接入提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 以及后续增强提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 整理。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
+- 2026-08-30 再次核对 Android `v1.6.0` 发布范围：本次 Pager、历史记录、GIF 压缩和实况合成进度均只修改 `android/`，没有可写入 Windows 功能历史的新生产代码。
 
 ## Python 环境与依赖
 
@@ -181,3 +182,4 @@ SettingsPage
 - 当前仓库没有可确认的 Windows 打包提交，因此无法记录 EXE/安装器的既往构建操作。
 - 抖音网页高清能力依赖抖音网页结构、本机 Chrome/Edge、Cookie、网络、地区和站点风控，无法仅凭离线测试保证任意链接始终提供指定分辨率或帧率。
 - `22168df7cf07e712e9fcad079a9ae69e7b763d19` 可以确认增加了测试代码，但现有 Git 记录没有保存该提交当时完整测试命令和运行输出，因此本文不把“新增测试”扩写成未经证实的完整测试通过记录。
+- Android `v1.6.0` 的 GIF 目标体积、Compose Pager 和实况合成进度不能记录为 Windows 已支持功能；两端仍是独立实现。

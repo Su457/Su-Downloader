@@ -4,6 +4,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -15,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -25,9 +27,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -36,38 +41,53 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Search
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.su.downloader.SuApp
 import com.su.downloader.data.HistoryDb
@@ -89,16 +109,48 @@ import kotlin.math.roundToInt
 
 /** 页面 03 · 历史记录 */
 @Composable
-fun HistoryScreen() {
-    var search by remember { mutableStateOf("") }
-    var filter by remember { mutableStateOf("all") }
+fun HistoryScreen(
+    listState: LazyListState = rememberLazyListState(),
+    dismissRevealed: Boolean = false,
+) {
+    var search by rememberSaveable { mutableStateOf("") }
+    var filter by rememberSaveable { mutableStateOf("all") }
     var confirmClear by remember { mutableStateOf(false) }
     // 待确认删除的历史记录(null = 无)
     var deleteTarget by remember { mutableStateOf<HistoryRecord?>(null) }
+    var revealedRecordId by remember { mutableStateOf<Long?>(null) }
+    var searchFocusRequest by remember { mutableIntStateOf(0) }
     val revision by SuApp.historyDb.revisionFlow.collectAsState()
     var records by remember { mutableStateOf<List<HistoryRecord>>(emptyList()) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val searchFocusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val pullToSearchThreshold = with(LocalDensity.current) { 64.dp.toPx() }
+    val pullToSearchConnection = remember(listState, pullToSearchThreshold) {
+        object : NestedScrollConnection {
+            private var pullDistance = 0f
+            private var armed = false
+
+            override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (source == NestedScrollSource.UserInput && !listState.canScrollBackward) {
+                    pullDistance = (pullDistance + available.y).coerceAtLeast(0f)
+                    armed = pullDistance >= pullToSearchThreshold
+                } else if (listState.canScrollBackward) {
+                    pullDistance = 0f
+                    armed = false
+                }
+                return Offset.Zero
+            }
+
+            override suspend fun onPreFling(available: Velocity): Velocity {
+                if (armed) searchFocusRequest += 1
+                pullDistance = 0f
+                armed = false
+                return Velocity.Zero
+            }
+        }
+    }
 
     fun deleteRecord(record: HistoryRecord, withFile: Boolean) {
         scope.launch {
@@ -130,6 +182,18 @@ fun HistoryScreen() {
 
     LaunchedEffect(search, revision) {
         records = SuApp.historyDb.query(search, "all")
+    }
+
+    LaunchedEffect(searchFocusRequest) {
+        if (searchFocusRequest > 0) {
+            listState.animateScrollToItem(1)
+            searchFocusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(listState.isScrollInProgress, dismissRevealed) {
+        if (listState.isScrollInProgress || dismissRevealed) revealedRecordId = null
     }
 
     // 分类计数与筛选在内存中做(对齐设计稿"全部 · 128"样式)
@@ -176,7 +240,22 @@ fun HistoryScreen() {
 
     // 标题、搜索、筛选和记录共用一个滚动容器，卡片不会再被固定头部硬裁切。
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        state = listState,
+        modifier = Modifier
+            .fillMaxSize()
+            .nestedScroll(pullToSearchConnection)
+            .pointerInput(revealedRecordId) {
+                val revealedAtStart = revealedRecordId ?: return@pointerInput
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    var pressed: Boolean
+                    do {
+                        val event = awaitPointerEvent(PointerEventPass.Final)
+                        pressed = event.changes.any { it.pressed }
+                    } while (pressed)
+                    if (revealedRecordId == revealedAtStart) revealedRecordId = null
+                }
+            },
         contentPadding = PaddingValues(bottom = 120.dp),
     ) {
         item(key = "header") {
@@ -222,7 +301,8 @@ fun HistoryScreen() {
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 18.dp)
+                    .focusRequester(searchFocusRequester),
                 shape = RoundedCornerShape(16.dp),
                 colors = com.su.downloader.ui.components.glassTextFieldColors(),
             )
@@ -247,7 +327,13 @@ fun HistoryScreen() {
                 HistoryRow(
                     modifier = Modifier.padding(start = 18.dp, end = 18.dp, bottom = 12.dp),
                     record = record,
+                    revealed = revealedRecordId == record.id,
+                    onReveal = { revealedRecordId = record.id },
+                    onDismissReveal = {
+                        if (revealedRecordId == record.id) revealedRecordId = null
+                    },
                     onRetry = {
+                        revealedRecordId = null
                         val existing = SuApp.queueManager.task(record.taskId)
                         if (existing != null) {
                             if (existing.status in TaskStatus.TERMINAL) {
@@ -278,7 +364,19 @@ fun HistoryScreen() {
                                     ?: Formatter.safeFilename(record.title),
                                 downloadType = DownloadType.from(options?.optString("download_type")),
                                 quality = options?.optString("quality")?.ifBlank { null } ?: "best",
-                                fileFormat = options?.optString("file_format")?.ifBlank { null } ?: "mp4",
+                                fileFormat = if (mediaKind == MediaKind.ANIMATED_GIF) {
+                                    "gif"
+                                } else {
+                                    options?.optString("file_format")?.ifBlank { null } ?: "mp4"
+                                },
+                                gifCompressionEnabled = options?.optBoolean(
+                                    "gif_compression_enabled",
+                                    false,
+                                ) ?: false,
+                                gifTargetBytes = options?.optLong(
+                                    "gif_target_bytes",
+                                    10L * 1024L * 1024L,
+                                )?.coerceAtLeast(1024L * 1024L) ?: 10L * 1024L * 1024L,
                                 mediaKind = mediaKind,
                                 downloadBackend = DownloadBackend.from(
                                     options?.optString("download_backend"),
@@ -309,14 +407,21 @@ fun HistoryScreen() {
                         }
                         runCatching { DownloadService.start(context) }
                     },
-                    onDelete = { deleteTarget = record },
+                    onDelete = {
+                        revealedRecordId = null
+                        deleteTarget = record
+                    },
                     onOpen = {
-                        val result = File(record.savePath)
-                        val mediaKind = HistoryDb.mediaKindOf(record.optionsJson)
-                        if (result.isDirectory || mediaKind == MediaKind.ANIMATED_GIF) {
-                            com.su.downloader.ui.components.openFolderSafe(context, record.savePath)
+                        if (revealedRecordId != null) {
+                            revealedRecordId = null
                         } else {
-                            com.su.downloader.ui.components.openFileSafe(context, record.savePath)
+                            val result = File(record.savePath)
+                            val mediaKind = HistoryDb.mediaKindOf(record.optionsJson)
+                            if (result.isDirectory || mediaKind == MediaKind.ANIMATED_GIF) {
+                                com.su.downloader.ui.components.openFolderSafe(context, record.savePath)
+                            } else {
+                                com.su.downloader.ui.components.openFileSafe(context, record.savePath)
+                            }
                         }
                     },
                 )
@@ -336,64 +441,231 @@ fun HistoryScreen() {
     }
 
     if (confirmClear) {
-        AlertDialog(
+        HistoryConfirmDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("清空已结束任务") },
-            text = { Text("将删除所有已完成/失败/已取消的历史记录(不会删除已下载的文件)。") },
-            confirmButton = {
-                TextButton(onClick = {
-                    scope.launch { SuApp.historyDb.clearFinished() }
-                    confirmClear = false
-                }) { Text("清空") }
+            title = "清空已结束任务",
+            danger = true,
+            content = {
+                Text(
+                    "将删除所有已完成、失败和已取消的历史记录。已下载到设备的文件会保留。",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             },
-            dismissButton = { TextButton(onClick = { confirmClear = false }) { Text("取消") } },
+            actions = {
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    HistoryDialogButton(
+                        label = "取消",
+                        modifier = Modifier.weight(1f),
+                        onClick = { confirmClear = false },
+                    )
+                    HistoryDialogButton(
+                        label = "确认清空",
+                        modifier = Modifier.weight(1f),
+                        danger = true,
+                        filled = true,
+                        onClick = {
+                            scope.launch { SuApp.historyDb.clearFinished() }
+                            confirmClear = false
+                        },
+                    )
+                }
+            },
         )
     }
 
     deleteTarget?.let { record ->
         val fileExists = record.savePath.isNotBlank() && File(record.savePath).exists()
-        AlertDialog(
+        HistoryConfirmDialog(
             onDismissRequest = { deleteTarget = null },
-            title = { Text("删除这条记录?") },
-            text = {
-                Column {
-                    Text(record.title, fontWeight = FontWeight.Bold, fontSize = 13.5.sp)
-                    if (fileExists) {
-                        Text(
-                            "文件:${record.savePath}",
-                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                        Text(
-                            "「删除记录和文件」会连同磁盘上的文件与同名字幕一起删除,不可恢复。",
-                            fontSize = 11.5.sp, color = Color(0xFFFF919C),
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
-                    } else {
-                        Text(
-                            "文件不存在或已被移动,将仅删除记录。",
-                            fontSize = 11.5.sp, color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(top = 6.dp),
-                        )
+            title = "删除这条记录？",
+            danger = true,
+            content = {
+                Text(
+                    record.title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (fileExists) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(top = 12.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.055f))
+                            .padding(12.dp),
+                    ) {
+                        Column {
+                            Text(
+                                "文件位置",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Text(
+                                record.savePath,
+                                fontSize = 11.5.sp,
+                                lineHeight = 16.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(top = 4.dp),
+                            )
+                        }
                     }
+                    Text(
+                        "删除文件后不可恢复，同名字幕也会一并删除。",
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = MaterialTheme.colorScheme.error,
+                        modifier = Modifier.padding(top = 12.dp),
+                    )
+                } else {
+                    Text(
+                        "文件不存在或已被移动，本次只会删除历史记录。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 10.dp),
+                    )
                 }
             },
-            confirmButton = {
-                TextButton(onClick = {
-                    deleteRecord(record, withFile = true)
-                    deleteTarget = null
-                }) { Text("删除记录和文件", color = Color(0xFFFF919C)) }
-            },
-            dismissButton = {
-                Row {
-                    TextButton(onClick = {
-                        deleteRecord(record, withFile = false)
+            actions = {
+                HistoryDialogButton(
+                    label = if (fileExists) "删除记录和文件" else "删除记录",
+                    modifier = Modifier.fillMaxWidth(),
+                    danger = true,
+                    filled = true,
+                    onClick = {
+                        deleteRecord(record, withFile = fileExists)
                         deleteTarget = null
-                    }) { Text("仅删记录") }
-                    TextButton(onClick = { deleteTarget = null }) { Text("取消") }
+                    },
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    if (fileExists) {
+                        HistoryDialogButton(
+                            label = "仅删除记录",
+                            modifier = Modifier.weight(1f),
+                            onClick = {
+                                deleteRecord(record, withFile = false)
+                                deleteTarget = null
+                            },
+                        )
+                    }
+                    HistoryDialogButton(
+                        label = "取消",
+                        modifier = Modifier.weight(1f),
+                        onClick = { deleteTarget = null },
+                    )
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun HistoryConfirmDialog(
+    title: String,
+    danger: Boolean,
+    onDismissRequest: () -> Unit,
+    content: @Composable ColumnScope.() -> Unit,
+    actions: @Composable ColumnScope.() -> Unit,
+) {
+    val accent = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    Dialog(
+        onDismissRequest = onDismissRequest,
+        properties = DialogProperties(usePlatformDefaultWidth = false),
+    ) {
+        Surface(
+            modifier = Modifier
+                .padding(horizontal = 20.dp)
+                .widthIn(max = 480.dp)
+                .fillMaxWidth(),
+            shape = RoundedCornerShape(26.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            tonalElevation = 2.dp,
+            shadowElevation = 22.dp,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f)),
+        ) {
+            Column(Modifier.padding(22.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(accent.copy(alpha = 0.14f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            Icons.Outlined.Delete,
+                            contentDescription = null,
+                            tint = accent,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    Text(
+                        title,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        modifier = Modifier.padding(start = 13.dp),
+                    )
+                }
+                Column(
+                    modifier = Modifier.padding(top = 18.dp),
+                    content = content,
+                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 22.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    content = actions,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun HistoryDialogButton(
+    label: String,
+    modifier: Modifier = Modifier,
+    danger: Boolean = false,
+    filled: Boolean = false,
+    onClick: () -> Unit,
+) {
+    val accent = if (danger) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary
+    if (filled) {
+        Button(
+            onClick = onClick,
+            modifier = modifier.height(46.dp),
+            shape = RoundedCornerShape(14.dp),
+            colors = ButtonDefaults.buttonColors(
+                containerColor = accent,
+                contentColor = if (danger) MaterialTheme.colorScheme.onError else MaterialTheme.colorScheme.onPrimary,
+            ),
+        ) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+        }
+    } else {
+        OutlinedButton(
+            onClick = onClick,
+            modifier = modifier.height(46.dp),
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.onSurfaceVariant),
+        ) {
+            Text(label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+        }
     }
 }
 
@@ -595,6 +867,9 @@ private fun HistoryEmptyState(title: String, subtitle: String) {
 @Composable
 private fun HistoryRow(
     record: HistoryRecord,
+    revealed: Boolean,
+    onReveal: () -> Unit,
+    onDismissReveal: () -> Unit,
     onRetry: () -> Unit,
     onDelete: () -> Unit,
     onOpen: () -> Unit,
@@ -624,6 +899,9 @@ private fun HistoryRow(
     val revealPx = with(LocalDensity.current) { revealWidth.toPx() }
     var targetOffset by remember(record.id) { mutableFloatStateOf(0f) }
     var dragging by remember(record.id) { mutableStateOf(false) }
+    LaunchedEffect(revealed, revealPx) {
+        targetOffset = if (revealed) -revealPx else 0f
+    }
     val offsetX by animateFloatAsState(
         targetValue = targetOffset,
         animationSpec = if (dragging) {
@@ -659,11 +937,13 @@ private fun HistoryRow(
                         change.consume()
                     }
                     dragging = false
-                    targetOffset = if (completed && targetOffset <= -revealPx * 0.44f) {
+                    val shouldReveal = completed && targetOffset <= -revealPx * 0.44f
+                    targetOffset = if (shouldReveal) {
                         -revealPx
                     } else {
                         0f
                     }
+                    if (shouldReveal) onReveal() else onDismissReveal()
                 }
             }
         }
@@ -705,7 +985,7 @@ private fun HistoryRow(
                         shape = actionShape,
                     )
                     .clickable {
-                        targetOffset = 0f
+                        onDismissReveal()
                         onDelete()
                     },
                 contentAlignment = Alignment.Center,
@@ -737,7 +1017,7 @@ private fun HistoryRow(
                 .offset { IntOffset(offsetX.roundToInt(), 0) }
                 .then(swipeModifier)
                 .clickable(enabled = record.status == TaskStatus.COMPLETED) {
-                    if (targetOffset < 0f) targetOffset = 0f else onOpen()
+                    if (revealed || targetOffset < 0f) onDismissReveal() else onOpen()
                 },
         ) {
             Column(

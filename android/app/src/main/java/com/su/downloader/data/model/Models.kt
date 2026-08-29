@@ -112,6 +112,10 @@ data class DownloadTask(
     val downloadType: DownloadType = DownloadType.VIDEO,
     val quality: String = "best",
     val fileFormat: String = "mp4",
+    /** X 等平台循环动图转为 GIF 时，是否启用目标大小压缩。 */
+    val gifCompressionEnabled: Boolean = false,
+    /** GIF 目标大小（字节）；仅在 [gifCompressionEnabled] 为 true 时生效。 */
+    val gifTargetBytes: Long = 10L * 1024L * 1024L,
     val subtitleLanguages: List<String> = listOf("zh-Hans", "en"),
     /** 创建任务时固化，避免排队/重启后受全局设置变化影响。 */
     val subtitleDownload: Boolean = false,

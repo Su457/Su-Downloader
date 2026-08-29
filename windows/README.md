@@ -98,3 +98,5 @@ YouTube 出现“Sign in to confirm you're not a bot”时，请在“设置 →
 ## 开发记录
 
 Windows 的模块说明、下载流程、Cookie 机制和完整 Git 历史见 [`../docs/Windows开发记录.md`](../docs/Windows开发记录.md)。抖音网页高清实验与生产接入的边界见 [`../experiments/douyin-hd-test/README.md`](../experiments/douyin-hd-test/README.md)。
+
+发布边界：Android `v1.6.0` 的 Pager、历史记录、GIF 压缩和实况合成进度改动没有修改 Windows 生产代码；Windows 当前能力仍以本 README 和《Windows 开发记录》所列提交为准。

@@ -234,6 +234,24 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `result lookup accepts an original gif`() {
+        val dir = java.nio.file.Files.createTempDirectory("su-gif-result-test").toFile()
+        try {
+            val gif = File(dir, "animation.gif").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+            val result = YdlEngine.findResultFile(
+                task(format = "gif").copy(
+                    outputDir = dir.absolutePath,
+                    filename = "animation",
+                    mediaKind = MediaKind.ANIMATED_GIF,
+                ),
+            )
+            assertEquals(gif.absolutePath, result?.absolutePath)
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
+
+    @Test
     fun `result lookup never chooses subtitle or thumbnail`() {
         val dir = java.nio.file.Files.createTempDirectory("su-result-test").toFile()
         try {

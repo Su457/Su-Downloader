@@ -11,6 +11,7 @@ import com.su.downloader.data.PendingTasks
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.Formatter
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.SiteDirectories
 import com.su.downloader.data.model.TaskStatus
@@ -412,6 +413,18 @@ class QueueManager(
                                     config = config,
                                     cookieFile = cookieSnapshot,
                                     folder = folder,
+                                    onComposeProgress = { completed, total ->
+                                        updateRaw(taskId) {
+                                            it.copy(
+                                                status = TaskStatus.PROCESSING,
+                                                progress = 99.5f,
+                                                speed = 0L,
+                                                eta = -1,
+                                                stageNote = "合成实况 $completed/$total",
+                                            )
+                                        }
+                                        persistProgressMaybe()
+                                    },
                                 ) { progress ->
                                     updateCollectionProgress(
                                         progress.completed * 100f / progress.total,
@@ -442,6 +455,18 @@ class QueueManager(
                                     config = config,
                                     cookieFile = cookieSnapshot,
                                     folder = folder,
+                                    onComposeProgress = { completed, total ->
+                                        updateRaw(taskId) {
+                                            it.copy(
+                                                status = TaskStatus.PROCESSING,
+                                                progress = 99.5f,
+                                                speed = 0L,
+                                                eta = -1,
+                                                stageNote = "合成实况 $completed/$total",
+                                            )
+                                        }
+                                        persistProgressMaybe()
+                                    },
                                 ) { progress ->
                                     updateCollectionProgress(
                                         progress.completed * 100f / progress.total,
@@ -592,13 +617,18 @@ class QueueManager(
                             progress = 99.5f,
                             speed = 0L,
                             eta = -1,
-                            stageNote = "正在转换为 GIF 动图",
+                            stageNote = if (cur.gifCompressionEnabled) {
+                                "压缩 GIF 动图（目标 ${Formatter.humanBytes(cur.gifTargetBytes)}）"
+                            } else {
+                                "转换为 GIF 动图"
+                            },
                         )
                     }
                     val gif = GifConverter.convert(
                         context,
                         downloadedResult,
                         File(dir, "${cur.filename}.gif"),
+                        targetBytes = if (cur.gifCompressionEnabled) cur.gifTargetBytes else 0L,
                     )
                     withContext(Dispatchers.IO) {
                         downloadedResult.delete()
@@ -651,7 +681,13 @@ class QueueManager(
                     totalBytes = result?.length() ?: cur.totalBytes,
                     resultPath = result?.absolutePath ?: "",
                     stageNote = if (cur.mediaKind == MediaKind.ANIMATED_GIF) {
-                        "已保存为 GIF 动图"
+                        when {
+                            cur.gifCompressionEnabled &&
+                                result != null && result.length() > cur.gifTargetBytes ->
+                                "已尽量压缩，未达到 ${Formatter.humanBytes(cur.gifTargetBytes)} 目标"
+                            cur.gifCompressionEnabled -> "已压缩为 GIF 动图"
+                            else -> "已保存为 GIF 动图"
+                        }
                     } else subtitleNote,
                 )
                 updateRaw(taskId) { finished }

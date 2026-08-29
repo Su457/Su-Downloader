@@ -17,7 +17,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
@@ -94,7 +96,7 @@ private fun DownloadTask.hasPlayableMediaResult(): Boolean {
 
 /** 页面 01 · 下载队列 */
 @Composable
-fun QueueScreen() {
+fun QueueScreen(listState: LazyListState = rememberLazyListState()) {
     val liveTasks = SuApp.queueManager.tasks.collectAsState()
     val context = LocalContext.current
     var showSheet by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -115,6 +117,7 @@ fun QueueScreen() {
 
     Box(Modifier.fillMaxSize()) {
         LazyColumn(
+            state = listState,
             contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 6.dp, bottom = 130.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {

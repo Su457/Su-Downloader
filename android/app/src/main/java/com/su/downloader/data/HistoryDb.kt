@@ -55,6 +55,8 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("download_type", task.downloadType.name)
         json.put("quality", task.quality)
         json.put("file_format", task.fileFormat)
+        json.put("gif_compression_enabled", task.gifCompressionEnabled)
+        json.put("gif_target_bytes", task.gifTargetBytes)
         json.put("filename", task.filename)
         json.put("output_dir", task.outputDir)
         json.put("filename_allocated", task.filenameAllocated)

@@ -75,6 +75,8 @@ object PendingTasks {
                     put("download_type", t.downloadType.name)
                     put("quality", t.quality)
                     put("file_format", t.fileFormat)
+                    put("gif_compression_enabled", t.gifCompressionEnabled)
+                    put("gif_target_bytes", t.gifTargetBytes)
                     put("subtitle_languages", JSONArray(t.subtitleLanguages))
                     put("subtitle_download", t.subtitleDownload)
                     put("subtitle_embed", t.subtitleEmbed)
@@ -147,6 +149,11 @@ object PendingTasks {
                     downloadType = DownloadType.from(o.optString("download_type")),
                     quality = o.optString("quality").ifBlank { "best" },
                     fileFormat = o.optString("file_format").ifBlank { "mp4" },
+                    gifCompressionEnabled = o.optBoolean("gif_compression_enabled", false),
+                    gifTargetBytes = o.optLong(
+                        "gif_target_bytes",
+                        10L * 1024L * 1024L,
+                    ).coerceAtLeast(1024L * 1024L),
                     subtitleLanguages = langs.ifEmpty { listOf("zh-Hans", "en") },
                     subtitleDownload = o.optBoolean("subtitle_download", false),
                     subtitleEmbed = o.optBoolean("subtitle_embed", true),
