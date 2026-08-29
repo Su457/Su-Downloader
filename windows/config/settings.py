@@ -29,6 +29,7 @@ DEFAULT_CONFIG: dict[str, Any] = {
         "cookies_from_browser": "",
         "cookie_file": "",
     },
+    "appearance": {"theme_mode": "system"},
     "advanced": {"yt_dlp_args": "", "ffmpeg_location": ""},
 }
 

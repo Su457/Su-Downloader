@@ -149,11 +149,9 @@ class DownloadPage(QWidget):
         info_layout.setContentsMargins(18, 18, 18, 18)
         info_layout.setSpacing(18)
         self.thumbnail_label = QLabel("等待解析")
+        self.thumbnail_label.setObjectName("ThumbnailPlaceholder")
         self.thumbnail_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.thumbnail_label.setFixedSize(248, 140)
-        self.thumbnail_label.setStyleSheet(
-            "background: rgba(3,7,18,110); border-radius: 12px; color: #77829e;"
-        )
         info_layout.addWidget(self.thumbnail_label)
         info_text = QVBoxLayout()
         self.video_title = QLabel("尚未解析视频")

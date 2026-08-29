@@ -40,7 +40,7 @@
 - `GifCompression` 集中管理目标字节换算、压缩档选择、最多两次尝试和输出区间估算。
 - `DouyinGallery`、`XiaohongshuMedia` 增加实况合成进度回调，`QueueManager` 统一转换为 `PROCESSING` 状态和阶段文案。
 - Android 版本更新为 `versionName = 1.6.0`、`versionCode = 9`，签名交付文件名更新为 `SuDownloader-v1.6.0.apk`。
-- 本版本只修改 Android；Windows 客户端和 `experiments/douyin-hd-test/` 没有生产代码变更。
+- 同次仓库更新还独立完善 Windows 深色/浅色/跟随系统主题，但 Windows 与 Android 仍不共享运行时代码；`experiments/douyin-hd-test/` 未修改。
 
 ### 发布验证
 
@@ -56,7 +56,7 @@
 - APK SHA-256：`832524FF96E80234ABACB17ADB7E8A31CC6A3952D2AC222AC0EDC25CFDEC4473`。
 - 待真机回归：Pager 页面手势及状态保留、历史页下拉搜索和互斥左滑、不同长度 GIF 的压缩效果、多组实况合成阶段进度。
 
-追溯：发布提交将在提交后回填；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
+追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
 
 ## 1.5.0（2026-08-27）
 

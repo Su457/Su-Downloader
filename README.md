@@ -4,7 +4,7 @@ Su Downloader 是一个同时提供 Windows 桌面版和 Android 版的视频、
 
 ## 平台
 
-- [`windows/`](windows/)：PySide6 + yt-dlp + SQLite，适用于 Windows 10/11。
+- [`windows/`](windows/)：PySide6 + yt-dlp + SQLite，支持跟随系统/深色/浅色主题，适用于 Windows 10/11。
 - [`android/`](android/)：Kotlin + Jetpack Compose + youtubedl-android，适用于 Android 7.0 及以上 ARM 设备。
 - [`docs/`](docs/)：设计稿和跨平台文档。
 

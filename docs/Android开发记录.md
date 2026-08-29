@@ -3,7 +3,8 @@
 ## 记录基线
 
 - 本文基于当前仓库 `main` 分支和 2026-08-30 发布工作区整理；最新正式版本为 `v1.6.0`（`versionCode = 9`）。
-- `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交将在提交后回填。
+- `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
+- 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
 - `v1.5.0` 的小红书集合媒体、统一代理分流、WebView/Coil/更新器代理覆盖和 vivo/iQOO 实况兼容仍为当前架构基础，发布提交为 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`。
 - Git 历史、现有源码、Gradle 配置、Manifest、构建脚本和现存 APK 是本文的主要证据。
 - ARM64 单架构与 R8 代码/资源压缩随 `v1.2.0` 纳入发布，并通过完整 Release 构建验证。
@@ -300,7 +301,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - `YdlEngine.findResultFile()` 增加 `.gif` 结果识别，避免原始 GIF 下载成功后无法确定结果文件。
 - 抖音和小红书集合后端增加实况合成进度回调，队列显示 `合成实况 x/y`，失败回退仍保留原始资源。
 
-追溯：发布提交将在提交后回填；标签 `v1.6.0`。详细逐项变化见 `android/CHANGELOG.md` 和 `docs/releases/v1.6.0.md`。
+追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。详细逐项变化见 `android/CHANGELOG.md` 和 `docs/releases/v1.6.0.md`。
 
 ### v1.6.0 发布验证
 
@@ -318,7 +319,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - 非阻断提示：AGP 旧 Variant API/旧 Kotlin 集成配置后续将弃用；部分内置原生库无法剥离调试符号。
 - 真机边界：Pager、历史手势与搜索、不同素材的 GIF 目标逼近效果和多组实况进度仍需持续设备回归。
 
-追溯：发布提交将在提交后回填；标签 `v1.6.0`。
+追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。
 
 ### WebView 生命周期优化计划
 
@@ -352,7 +353,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-26 11:12 | `6f623ce6b5999588384b84b491cf5feaccc3f7c3` | 扩展 Android X 多媒体、GIF 转换和标准/vivo 实况照片支持，并将下载后端与媒体展示类型解耦。 |
 | 2026-08-26 11:37 | `e81f51e4bffe846bb9769cc5cd0d064883a9f39d` | 发布 Android v1.4.0；更新版本配置、README、设置页和封装脚本，并完成签名 Release 构建。 |
 | 2026-08-27 | `915e8ffb1a2d81a7db591174938d9b4c99af6c26` | 发布 Android v1.5.0；接入小红书集合媒体、统一代理、WebView/Coil/更新器代理覆盖、vivo/iQOO 实况方向兼容与 UI 调整，并完成干净 Release 验证。 |
-| 2026-08-30 | 待回填 | 发布 Android v1.6.0；统一三页 Pager、保留滚动状态、完善历史交互、增加 GIF 目标体积压缩与实况合成进度，并修复 API 24 兼容阻断。 |
+| 2026-08-30 | `c2e7cab2bad049cfc823459ed2954ca028036df0` | 发布 Android v1.6.0；统一三页 Pager、保留滚动状态、完善历史交互、增加 GIF 目标体积压缩与实况合成进度，并修复 API 24 兼容阻断。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

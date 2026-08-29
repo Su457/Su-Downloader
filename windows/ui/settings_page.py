@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QUrl, Signal, Slot
 from PySide6.QtNetwork import QNetworkAccessManager, QNetworkReply, QNetworkRequest
 from PySide6.QtWidgets import (
     QCheckBox,
+    QButtonGroup,
     QComboBox,
     QFileDialog,
     QGridLayout,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
 from config.settings import ConfigManager
 from core.formatter import apply_advanced_options, parse_rate
 from ui.components import GlassCard
+from ui.theme import normalize_theme_mode
 
 
 logger = logging.getLogger("su_downloader")
@@ -35,6 +37,12 @@ class SettingsPage(QWidget):
     """Application settings editor backed by :class:`ConfigManager`."""
 
     settings_saved = Signal(dict)
+
+    THEME_CHOICES = (
+        ("跟随系统", "system"),
+        ("深色", "dark"),
+        ("浅色", "light"),
+    )
 
     QUALITY_CHOICES = (
         ("自动最佳", "best"),
@@ -103,6 +111,7 @@ class SettingsPage(QWidget):
         content_layout.setContentsMargins(0, 3, 6, 10)
         content_layout.setSpacing(16)
 
+        content_layout.addWidget(self._build_appearance_card())
         content_layout.addWidget(self._build_download_card())
         content_layout.addWidget(self._build_network_card())
         content_layout.addWidget(self._build_advanced_card())
@@ -126,6 +135,49 @@ class SettingsPage(QWidget):
         self.save_button.clicked.connect(self.save_settings)
         actions.addWidget(self.save_button)
         outer.addLayout(actions)
+
+    def _build_appearance_card(self) -> GlassCard:
+        card = GlassCard()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 17, 18, 18)
+        layout.setSpacing(12)
+
+        title = QLabel("外观")
+        title.setObjectName("SectionTitle")
+        layout.addWidget(title)
+
+        description = QLabel("选择深色、浅色，或随 Windows 外观自动切换。")
+        description.setObjectName("Muted")
+        layout.addWidget(description)
+
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        row.addWidget(QLabel("主题模式"))
+
+        segmented = QWidget()
+        segmented.setObjectName("SegmentedControl")
+        segment_layout = QHBoxLayout(segmented)
+        segment_layout.setContentsMargins(3, 3, 3, 3)
+        segment_layout.setSpacing(2)
+        self.theme_group = QButtonGroup(self)
+        self.theme_group.setExclusive(True)
+        self._theme_buttons: dict[str, QPushButton] = {}
+        for index, (label, value) in enumerate(self.THEME_CHOICES):
+            button = QPushButton(label)
+            button.setObjectName("SegmentButton")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            self.theme_group.addButton(button, index)
+            self._theme_buttons[value] = button
+            segment_layout.addWidget(button)
+        row.addWidget(segmented)
+        row.addStretch()
+        layout.addLayout(row)
+
+        note = QLabel("保存后立即应用；跟随系统模式会在 Windows 深浅色切换时同步更新。")
+        note.setObjectName("Muted")
+        layout.addWidget(note)
+        return card
 
     def _build_download_card(self) -> GlassCard:
         card = GlassCard()
@@ -329,6 +381,8 @@ class SettingsPage(QWidget):
     def refresh(self) -> None:
         """Discard unsaved edits and reload values from the config manager."""
 
+        theme_mode = normalize_theme_mode(self.config.get("appearance.theme_mode", "system"))
+        self._theme_buttons[theme_mode].setChecked(True)
         self.directory_input.setText(str(self.config.get("download.default_directory", "downloads")))
         self._select_data(
             self.quality_combo, str(self.config.get("download.default_quality", "best"))
@@ -523,6 +577,16 @@ class SettingsPage(QWidget):
             return None
 
         return {
+            "appearance": {
+                "theme_mode": next(
+                    (
+                        mode
+                        for mode, button in self._theme_buttons.items()
+                        if button.isChecked()
+                    ),
+                    "system",
+                ),
+            },
             "download": {
                 "default_directory": directory,
                 "default_quality": str(self.quality_combo.currentData() or "best"),

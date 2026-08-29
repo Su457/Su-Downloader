@@ -7,7 +7,6 @@ from PySide6.QtWidgets import QApplication
 
 from core.app_log import setup_logging
 from ui.main_window import MainWindow
-from ui.styles import APP_STYLE
 
 
 def _install_excepthook(logger) -> None:
@@ -32,7 +31,6 @@ def main() -> int:
     app.setApplicationName("Su Downloader")
     app.setOrganizationName("Su Downloader")
     app.setStyle("Fusion")
-    app.setStyleSheet(APP_STYLE)
 
     window = MainWindow()
     window.show()

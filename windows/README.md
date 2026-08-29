@@ -18,6 +18,8 @@ Su Downloader 是一款面向个人长期使用的 Windows 桌面视频/音频�
 - 配置 HTTP/SOCKS 代理、浏览器/Cookie 文件认证、FFmpeg 路径和 yt-dlp 高级参数
 - 下载完成后发送系统通知，托盘菜单支持快速显示窗口与退出
 - 内置 yt-dlp 版本检查，运行日志自动写入 `logs/` 目录便于排查问题
+- 支持跟随 Windows、深色和浅色主题；保存设置后立即切换，跟随系统模式会响应系统配色变化
+- Windows 11 支持时启用 Acrylic 系统背景、沉浸式标题栏和原生圆角，不支持时自动使用普通主题背景
 
 ## 环境要求
 
@@ -61,8 +63,9 @@ windows/
 │   ├── download_page.py    # Dashboard
 │   ├── history_page.py     # 历史记录
 │   ├── main_window.py      # 主窗口与页面联动
-│   ├── settings_page.py    # 设置
-│   └── styles.py           # Liquid Glass 样式
+│   ├── settings_page.py    # 设置与主题选择
+│   ├── styles.py           # 深/浅主题令牌、QSS 与 QPalette
+│   └── theme.py            # 主题模式解析、系统配色和 Windows DWM 背景
 ├── database/
 │   └── database.py         # SQLite 历史记录
 ├── config/
@@ -75,6 +78,7 @@ windows/
 ## 数据与配置
 
 - 配置保存在 `config/config.json`。
+- 外观配置保存在 `appearance.theme_mode`，有效值为 `system`、`dark`、`light`；缺失或无效值按 `system` 处理。
 - 下载历史保存在 `database/history.db`，首次运行时自动创建。
 - 退出时未完成任务保存在 `database/pending_tasks.json`，下次启动自动恢复并清理。
 - 运行日志写入 `logs/su-downloader.log`（自动轮转，最多保留 3 个备份）。
@@ -99,4 +103,4 @@ YouTube 出现“Sign in to confirm you're not a bot”时，请在“设置 →
 
 Windows 的模块说明、下载流程、Cookie 机制和完整 Git 历史见 [`../docs/Windows开发记录.md`](../docs/Windows开发记录.md)。抖音网页高清实验与生产接入的边界见 [`../experiments/douyin-hd-test/README.md`](../experiments/douyin-hd-test/README.md)。
 
-发布边界：Android `v1.6.0` 的 Pager、历史记录、GIF 压缩和实况合成进度改动没有修改 Windows 生产代码；Windows 当前能力仍以本 README 和《Windows 开发记录》所列提交为准。
+发布边界：Android `v1.6.0` 的 Pager、历史记录、GIF 压缩和实况合成进度没有移植到 Windows；同次仓库更新只为 Windows 独立增加主题系统，不修改抖音高清解析、下载队列或历史数据格式。

@@ -167,6 +167,6 @@ python -m unittest discover -s test -v
 3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
 4. Android 尚未接入该 Playwright 网页高清能力。Android 不适合直接移植桌面 Playwright，未来如需实现，应单独评估 WebView 播放器数据或受控服务方案。
 
-Android `v1.6.0` 只调整 Pager、历史记录、GIF 压缩和实况合成进度，没有把本实验接入 Android，也没有修改实验代码或 Windows 的独立生产解析器。
+Android `v1.6.0` 调整 Pager、历史记录、GIF 压缩和实况合成进度；同次 Windows 更新只完善独立主题系统。两者都没有修改本实验，也没有改变 Windows 抖音高清生产解析器。
 
 站点数据、签名 URL、浏览器行为和风控会变化；实验样例与 Windows 生产接入都不能保证任意抖音链接始终提供指定画质或帧率。

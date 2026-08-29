@@ -5,8 +5,9 @@ from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QTimer, Qt, Slot
-from PySide6.QtGui import QCloseEvent
+from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QHBoxLayout,
     QLabel,
@@ -28,6 +29,8 @@ from database.database import HistoryDatabase
 from ui.download_page import DownloadPage
 from ui.history_page import HistoryPage
 from ui.settings_page import SettingsPage
+from ui.styles import build_app_palette, build_app_style
+from ui.theme import apply_windows_backdrop, resolve_dark_theme
 
 
 logger = logging.getLogger("su_downloader")
@@ -55,10 +58,14 @@ class MainWindow(QMainWindow):
         self._notified_tasks: set[str] = set()
         self._nav_buttons: list[QPushButton] = []
         self.tray_icon: QSystemTrayIcon | None = None
+        self._resolved_dark_theme = resolve_dark_theme(
+            self.config.get("appearance.theme_mode", "system")
+        )
 
         self.setWindowTitle("Su Downloader")
         self.setMinimumSize(1050, 680)
         self.resize(1280, 820)
+        self._apply_theme(sync_native=False)
         self.setWindowIcon(self.style().standardIcon(QStyle.StandardPixmap.SP_ArrowDown))
 
         self._build_ui()
@@ -77,7 +84,7 @@ class MainWindow(QMainWindow):
 
         sidebar = QWidget()
         sidebar.setObjectName("Sidebar")
-        sidebar.setFixedWidth(220)
+        sidebar.setFixedWidth(258)
         sidebar_layout = QVBoxLayout(sidebar)
         sidebar_layout.setContentsMargins(22, 26, 22, 22)
         sidebar_layout.setSpacing(10)
@@ -126,6 +133,35 @@ class MainWindow(QMainWindow):
         self.history_page.redownload_requested.connect(self._redownload_from_history)
         self.settings_page.settings_saved.connect(self._settings_saved)
         self.queue_manager.task_updated.connect(self._task_updated)
+        app = QApplication.instance()
+        if app is not None:
+            color_scheme_changed = getattr(app.styleHints(), "colorSchemeChanged", None)
+            if color_scheme_changed is not None:
+                color_scheme_changed.connect(self._system_color_scheme_changed)
+
+    def _apply_theme(self, *, sync_native: bool = True) -> None:
+        mode = self.config.get("appearance.theme_mode", "system")
+        self._resolved_dark_theme = resolve_dark_theme(mode)
+        app = QApplication.instance()
+        if app is not None:
+            app.setPalette(build_app_palette(self._resolved_dark_theme))
+            app.setStyleSheet(build_app_style(self._resolved_dark_theme))
+        if sync_native and self.isVisible():
+            self._sync_native_material()
+
+    def _sync_native_material(self) -> None:
+        enabled = apply_windows_backdrop(self, self._resolved_dark_theme)
+        if self.property("nativeMaterial") == enabled:
+            return
+        self.setProperty("nativeMaterial", enabled)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.update()
+
+    @Slot()
+    def _system_color_scheme_changed(self, *_args) -> None:
+        if self.config.get("appearance.theme_mode", "system") == "system":
+            self._apply_theme()
 
     def _create_tray_icon(self) -> None:
         if not QSystemTrayIcon.isSystemTrayAvailable():
@@ -173,6 +209,11 @@ class MainWindow(QMainWindow):
             int(self.config.get("download.max_concurrent", 2))
         )
         self.download_page.refresh_defaults()
+        self._apply_theme()
+
+    def showEvent(self, event: QShowEvent) -> None:  # noqa: N802 - Qt API
+        super().showEvent(event)
+        self._sync_native_material()
 
     @Slot(dict)
     def _task_updated(self, task: dict[str, Any]) -> None:

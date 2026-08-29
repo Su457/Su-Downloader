@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
+    QGraphicsDropShadowEffect,
     QHBoxLayout,
     QLabel,
     QProgressBar,
@@ -57,6 +59,11 @@ class GlassCard(QFrame):
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setObjectName("GlassCard")
+        shadow = QGraphicsDropShadowEffect(self)
+        shadow.setBlurRadius(28)
+        shadow.setColor(QColor(0, 0, 0, 52))
+        shadow.setOffset(0, 6)
+        self.setGraphicsEffect(shadow)
 
 
 class TaskCard(GlassCard):
@@ -136,16 +143,7 @@ class TaskCard(GlassCard):
         self.title_label.setText(title)
         self.title_label.setToolTip(title)
         self.status_label.setText(STATUS_LABELS.get(self._status, self._status))
-        status_colors = {
-            "completed": "#7ee2ad",
-            "failed": "#ff919c",
-            "cancelled": "#9eabc9",
-            "paused": "#ffd27e",
-            "processing": "#b7a1ff",
-        }
-        self.status_label.setStyleSheet(
-            f"color: {status_colors.get(self._status, '#aebcff')}; font-size: 12px;"
-        )
+        self._set_style_property(self.status_label, "taskStatus", self._status)
         progress = float(task.get("progress") or 0)
         busy = self._status == "processing"
         if busy != self._bar_busy:
@@ -163,11 +161,11 @@ class TaskCard(GlassCard):
 
         detail = task_detail_text(task)
         if self._status == "failed":
-            self.detail_label.setStyleSheet("color: #ff919c;")
+            self._set_style_property(self.detail_label, "taskError", True)
             self.detail_label.setToolTip(detail)
             self.detail_label.setText(detail)
         else:
-            self.detail_label.setStyleSheet("")
+            self._set_style_property(self.detail_label, "taskError", False)
             self.detail_label.setToolTip("")
             self.detail_label.setText(detail)
 
@@ -178,3 +176,12 @@ class TaskCard(GlassCard):
         self.retry_button.setVisible(self._status in {"failed", "cancelled", "completed"})
         self.open_button.setVisible(self._status == "completed" and bool(task.get("result_path")))
         self.delete_button.setVisible(self._status in {"failed", "cancelled", "completed"})
+
+    @staticmethod
+    def _set_style_property(widget, name: str, value: object) -> None:
+        if widget.property(name) == value:
+            return
+        widget.setProperty(name, value)
+        widget.style().unpolish(widget)
+        widget.style().polish(widget)
+        widget.update()

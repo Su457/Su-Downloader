@@ -5,7 +5,7 @@
 - 本文基于当前仓库 `main` 分支、Windows 抖音高清接入提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 以及后续增强提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 整理。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
-- 2026-08-30 再次核对 Android `v1.6.0` 发布范围：本次 Pager、历史记录、GIF 压缩和实况合成进度均只修改 `android/`，没有可写入 Windows 功能历史的新生产代码。
+- 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交将在提交后回填。
 
 ## Python 环境与依赖
 
@@ -55,8 +55,9 @@ windows/
 │   ├── download_page.py     # 链接解析、新建任务与下载页
 │   ├── history_page.py      # 历史搜索、删除与重新下载
 │   ├── main_window.py       # 主窗口、服务装配、托盘与关闭流程
-│   ├── settings_page.py     # 设置界面
-│   └── styles.py            # Liquid Glass 风格样式
+│   ├── settings_page.py     # 设置界面与主题模式选择
+│   ├── styles.py            # 深/浅主题令牌、全局 QSS 和 QPalette
+│   └── theme.py             # 模式归一化、系统配色检测与 Windows DWM 背景
 ├── downloads/               # 默认下载目录；内容被 Git 忽略
 └── logs/                    # 运行日志；Git 忽略
 ```
@@ -125,6 +126,9 @@ windows/
 - 下载页负责解析、任务参数和任务列表；历史页支持搜索、删除与重新下载；设置页覆盖下载、字幕、网络认证和高级参数。
 - 下载页在输入被清空时立即复位预览并请求取消后台解析；若完成信号已进入 Qt 事件队列，也会在写回 UI 前检查取消状态，防止旧标题和封面重新出现。
 - 完成后可发送系统通知，托盘菜单提供显示窗口与退出入口。
+- 2026-08-30 的主题更新由 `MainWindow` 读取 `appearance.theme_mode`，应用对应 `QPalette`/QSS；设置保存后立即刷新，`system` 模式还监听 Qt `colorSchemeChanged`。
+- `styles.py` 用深/浅两套令牌统一窗口、侧栏、卡片、输入框、按钮、表格、滚动条、提示和任务状态颜色；任务卡不再用局部硬编码颜色，封面占位也改为主题对象属性。
+- `GlassCard` 增加柔和阴影。Windows 11 支持时 `theme.py` 通过 DWM 请求 Acrylic、沉浸式深色标题栏和原生圆角；调用失败或系统不支持时回退普通窗口背景。
 
 ## 数据库与历史记录
 
@@ -136,7 +140,8 @@ windows/
 ## 配置文件
 
 - `ConfigManager` 将用户设置保存到 `windows/config/config.json`，采用临时文件加 `os.replace()` 的方式替换写入。
-- 默认配置分为 `download`、`subtitles`、`network`、`advanced` 四组。
+- 默认配置分为 `appearance`、`download`、`subtitles`、`network`、`advanced` 五组。
+- `appearance.theme_mode` 支持 `system`、`dark`、`light`，缺失或非法值归一为 `system`；默认跟随系统。
 - 下载配置包括目录、画质、格式、并发、重试、站点分类、冲突策略和限速。
 - 网络配置包括代理、浏览器 Cookie 和 cookies.txt 文件；高级配置包括 yt-dlp 参数和 FFmpeg 路径。
 - 相对下载目录以 `windows/` 为项目根目录解析。
@@ -163,6 +168,23 @@ SettingsPage
 
 提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 在该生产实现上继续增加可取消解析、FFprobe 子进程终止、音频 URL/大小字段兼容和 UI 旧结果防回填，并增加预取消、解析线程取消和清空输入行为测试。该提交标题以 Android 抖音图集为主，但 Windows 文件改动可以由 Git 明确确认，因此单独记入本文件。
 
+## Windows 主题系统更新（2026-08-30）
+
+状态：已完成代码接入与离线测试。
+
+- 新增 `ui/theme.py`，负责主题值归一化、系统深浅色判断和 Windows DWM 属性调用。
+- `main.py` 不再启动时写死单一 `APP_STYLE`；`MainWindow` 在配置加载后生成调色板和样式，并在窗口显示后同步原生背景。
+- 设置页新增“跟随系统 / 深色 / 浅色”三段选择，保存后走既有 `settings_saved` 链路立即应用。
+- 跟随系统模式监听 `QStyleHints.colorSchemeChanged`；固定深色或浅色时忽略后续系统切换。
+- 深/浅主题令牌使用中性系统色和蓝色强调色，覆盖导航、卡片、表单、按钮、表格、滚动条、菜单、提示及任务状态。
+- Windows 11 DWM 请求包括沉浸式深色标题栏、圆角偏好与 Acrylic 系统背景；所有调用都以返回值判断，失败时不阻断应用。
+- 新增 `tests/test_theme.py`，验证模式归一化、显式/系统主题解析、核心颜色令牌和配置持久化。
+- 2026-08-30 执行 Windows 全量 `pytest -q`：76 项通过；执行 `python -m compileall -q config core database ui main.py`：通过。
+
+边界：尚未记录 Windows 10/11 真机下系统主题实时切换、Acrylic、高对比度和不同 DPI 的人工视觉验收；不将离线测试扩写为这些界面效果已全部验证。
+
+追溯：功能提交将在提交后回填。
+
 ## Git 历史
 
 | 时间（Asia/Shanghai） | Commit | 已确认内容 |
@@ -172,6 +194,7 @@ SettingsPage
 | 2026-08-23 18:03 | `8ed9ebd9105af848323ecd740270cc0627798947` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
 | 2026-08-25 06:57 | `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
 | 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 增强 Windows 抖音解析：增加解析取消、FFprobe 子进程终止、音频 URL/大小字段兼容、清空输入和退出时取消，并补充相关测试。 |
+| 2026-08-30 | 待回填 | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
 
 多平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -183,3 +206,4 @@ SettingsPage
 - 抖音网页高清能力依赖抖音网页结构、本机 Chrome/Edge、Cookie、网络、地区和站点风控，无法仅凭离线测试保证任意链接始终提供指定分辨率或帧率。
 - `22168df7cf07e712e9fcad079a9ae69e7b763d19` 可以确认增加了测试代码，但现有 Git 记录没有保存该提交当时完整测试命令和运行输出，因此本文不把“新增测试”扩写成未经证实的完整测试通过记录。
 - Android `v1.6.0` 的 GIF 目标体积、Compose Pager 和实况合成进度不能记录为 Windows 已支持功能；两端仍是独立实现。
+- Windows 主题已通过离线逻辑测试和 Python 编译检查，但系统主题事件、DWM Acrylic、标题栏、圆角、高对比度和不同 DPI 的真实显示效果尚无可确认的人工验收记录。
