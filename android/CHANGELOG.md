@@ -54,6 +54,7 @@
 - 包信息：`com.su.downloader`，`versionCode = 9`，`versionName = 1.6.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
 - 签名：APK Signature Scheme v2 校验通过，签名者 1 个；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`832524FF96E80234ABACB17ADB7E8A31CC6A3952D2AC222AC0EDC25CFDEC4473`。
+- GitHub Release：已发布 `SuDownloader-v1.6.0.apk`；远端资产状态为 `uploaded`，大小 55,760,414 字节，远端 digest 与本地 SHA-256 一致。
 - 待真机回归：Pager 页面手势及状态保留、历史页下拉搜索和互斥左滑、不同长度 GIF 的压缩效果、多组实况合成阶段进度。
 
 追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。

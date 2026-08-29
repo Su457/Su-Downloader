@@ -316,6 +316,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - APK：`dist/SuDownloader-v1.6.0.apk`，55,760,414 字节（53.18 MiB），包名 `com.su.downloader`，仅包含 `arm64-v8a`。
 - 签名：APK Signature Scheme v2 校验通过，签名者 1 个；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`832524FF96E80234ABACB17ADB7E8A31CC6A3952D2AC222AC0EDC25CFDEC4473`。
+- 分发：`v1.6.0` GitHub Release 已发布同名 APK，远端状态为 `uploaded`，大小和 SHA-256 与本地签名交付物一致。
 - 非阻断提示：AGP 旧 Variant API/旧 Kotlin 集成配置后续将弃用；部分内置原生库无法剥离调试符号。
 - 真机边界：Pager、历史手势与搜索、不同素材的 GIF 目标逼近效果和多组实况进度仍需持续设备回归。
 
