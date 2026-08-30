@@ -4,11 +4,12 @@ import logging
 from pathlib import Path
 from typing import Any
 
-from PySide6.QtCore import QTimer, Qt, Slot
+from PySide6.QtCore import QEvent, QTimer, Qt, Slot
 from PySide6.QtGui import QCloseEvent, QShowEvent
 from PySide6.QtWidgets import (
     QApplication,
     QButtonGroup,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -30,7 +31,11 @@ from ui.download_page import DownloadPage
 from ui.history_page import HistoryPage
 from ui.settings_page import SettingsPage
 from ui.styles import build_app_palette, build_app_style
-from ui.theme import apply_windows_backdrop, resolve_dark_theme
+from ui.theme import (
+    apply_windows_backdrop,
+    apply_windows_dialog_frame,
+    resolve_dark_theme,
+)
 
 
 logger = logging.getLogger("su_downloader")
@@ -138,6 +143,7 @@ class MainWindow(QMainWindow):
             color_scheme_changed = getattr(app.styleHints(), "colorSchemeChanged", None)
             if color_scheme_changed is not None:
                 color_scheme_changed.connect(self._system_color_scheme_changed)
+            app.installEventFilter(self)
 
     def _apply_theme(self, *, sync_native: bool = True) -> None:
         mode = self.config.get("appearance.theme_mode", "system")
@@ -157,6 +163,11 @@ class MainWindow(QMainWindow):
         self.style().unpolish(self)
         self.style().polish(self)
         self.update()
+
+    def eventFilter(self, watched, event: QEvent) -> bool:  # noqa: N802 - Qt API
+        if event.type() == QEvent.Type.Show and isinstance(watched, QDialog):
+            apply_windows_dialog_frame(watched, self._resolved_dark_theme)
+        return super().eventFilter(watched, event)
 
     @Slot()
     def _system_color_scheme_changed(self, *_args) -> None:

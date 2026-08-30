@@ -19,14 +19,13 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QScrollArea,
-    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
 from config.settings import ConfigManager
 from core.formatter import apply_advanced_options, parse_rate
-from ui.components import GlassCard
+from ui.components import GlassCard, GlassComboBox, GlassSpinBox
 from ui.theme import normalize_theme_mode
 
 
@@ -211,32 +210,32 @@ class SettingsPage(QWidget):
         grid.addLayout(directory_row, 0, 1, 1, 3)
 
         grid.addWidget(QLabel("默认画质"), 1, 0)
-        self.quality_combo = QComboBox()
+        self.quality_combo = GlassComboBox()
         for label, value in self.QUALITY_CHOICES:
             self.quality_combo.addItem(label, value)
         grid.addWidget(self.quality_combo, 1, 1)
 
         grid.addWidget(QLabel("默认格式"), 1, 2)
-        self.format_combo = QComboBox()
+        self.format_combo = GlassComboBox()
         for label, value in self.FORMAT_CHOICES:
             self.format_combo.addItem(label, value)
         grid.addWidget(self.format_combo, 1, 3)
 
         grid.addWidget(QLabel("同时下载"), 2, 0)
-        self.concurrent_spin = QSpinBox()
+        self.concurrent_spin = GlassSpinBox()
         self.concurrent_spin.setRange(1, 10)
         self.concurrent_spin.setSuffix(" 个任务")
         self.concurrent_spin.setToolTip("较高的并发数会占用更多带宽与系统资源。")
         grid.addWidget(self.concurrent_spin, 2, 1)
 
         grid.addWidget(QLabel("失败重试"), 2, 2)
-        self.retries_spin = QSpinBox()
+        self.retries_spin = GlassSpinBox()
         self.retries_spin.setRange(0, 20)
         self.retries_spin.setSuffix(" 次")
         grid.addWidget(self.retries_spin, 2, 3)
 
         grid.addWidget(QLabel("文件冲突"), 3, 0)
-        self.conflict_combo = QComboBox()
+        self.conflict_combo = GlassComboBox()
         for label, value in self.CONFLICT_CHOICES:
             self.conflict_combo.addItem(label, value)
         grid.addWidget(self.conflict_combo, 3, 1)
@@ -285,7 +284,7 @@ class SettingsPage(QWidget):
 
         self.proxy_type_label = QLabel("代理类型")
         grid.addWidget(self.proxy_type_label, 0, 0)
-        self.proxy_type_combo = QComboBox()
+        self.proxy_type_combo = GlassComboBox()
         for label, value in self.PROXY_CHOICES:
             self.proxy_type_combo.addItem(label, value)
         self.proxy_type_combo.currentIndexChanged.connect(self._update_proxy_placeholder)
@@ -299,7 +298,7 @@ class SettingsPage(QWidget):
         grid.addWidget(self.proxy_url_input, 0, 3)
 
         grid.addWidget(QLabel("浏览器 Cookie"), 1, 0)
-        self.cookie_browser_combo = QComboBox()
+        self.cookie_browser_combo = GlassComboBox()
         for label, value in self.BROWSER_CHOICES:
             self.cookie_browser_combo.addItem(label, value)
         self.cookie_browser_combo.setToolTip("读取所选浏览器当前用户的 Cookie；使用前建议关闭浏览器。")

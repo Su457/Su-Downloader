@@ -593,8 +593,6 @@ class DouyinResolver:
         executable = self._find_browser_executable()
         timeout_ms = max(1, int(self.timeout * 1000))
         logger.info("[Resolver] 启动浏览器读取抖音网页播放器数据")
-        cookies = self._load_cookies()
-        self._check_cancelled()
         try:
             with sync_playwright() as playwright:
                 launch_options: dict[str, Any] = {
@@ -611,10 +609,9 @@ class DouyinResolver:
                     launch_options["proxy"] = proxy
                 browser = playwright.chromium.launch(**launch_options)
                 try:
-                    attempts: list[tuple[str, list[dict[str, Any]], int]] = []
-                    if cookies:
-                        attempts.append(("Cookie", cookies, min(timeout_ms, 30_000)))
-                    attempts.append(("匿名", [], timeout_ms))
+                    attempts: list[tuple[str, list[dict[str, Any]], int]] = [
+                        ("匿名", [], timeout_ms)
+                    ]
                     last_error: Exception | None = None
                     for index, (label, attempt_cookies, attempt_timeout) in enumerate(attempts):
                         self._check_cancelled()
@@ -630,8 +627,8 @@ class DouyinResolver:
                                     "[Resolver] 已载入 %d 个抖音 Cookie",
                                     len(attempt_cookies),
                                 )
-                            elif cookies:
-                                logger.info("[Resolver] 使用全新匿名页面重试")
+                            else:
+                                logger.info("[Resolver] 优先使用匿名页面解析")
                             page = context.new_page()
                             page.goto(
                                 url,
@@ -655,11 +652,23 @@ class DouyinResolver:
                         except Exception as exc:
                             self._check_cancelled()
                             last_error = exc
+                            if label == "匿名":
+                                fallback_cookies = self._load_cookies()
+                                self._check_cancelled()
+                                if fallback_cookies:
+                                    attempts.append(
+                                        (
+                                            "Cookie",
+                                            fallback_cookies,
+                                            min(timeout_ms, 30_000),
+                                        )
+                                    )
                             if index + 1 >= len(attempts):
                                 raise
                             logger.warning(
-                                "[Resolver] %s 页面未返回播放器数据，切换匿名页面：%s",
+                                "[Resolver] %s 页面未返回播放器数据，切换 %s 页面：%s",
                                 label,
+                                attempts[index + 1][0],
                                 exc,
                             )
                         finally:

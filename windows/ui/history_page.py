@@ -73,7 +73,16 @@ class HistoryPage(QWidget):
         search_layout.addWidget(self.refresh_button)
         outer.addWidget(search_card)
 
-        table_header = QHBoxLayout()
+        table_card = GlassCard()
+        table_card.setObjectName("HistoryTableCard")
+        table_layout = QVBoxLayout(table_card)
+        table_layout.setContentsMargins(0, 0, 0, 0)
+        table_layout.setSpacing(0)
+
+        table_header_widget = QWidget()
+        table_header_widget.setObjectName("HistoryTableHeader")
+        table_header = QHBoxLayout(table_header_widget)
+        table_header.setContentsMargins(18, 14, 18, 10)
         section_title = QLabel("全部下载")
         section_title.setObjectName("SectionTitle")
         table_header.addWidget(section_title)
@@ -81,14 +90,10 @@ class HistoryPage(QWidget):
         self.count_label = QLabel("0 条记录")
         self.count_label.setObjectName("Muted")
         table_header.addWidget(self.count_label)
-        outer.addLayout(table_header)
-
-        table_card = GlassCard()
-        table_layout = QVBoxLayout(table_card)
-        table_layout.setContentsMargins(1, 1, 1, 1)
-        table_layout.setSpacing(0)
+        table_layout.addWidget(table_header_widget)
 
         self.table = QTableWidget(0, 7)
+        self.table.setObjectName("HistoryTable")
         self.table.setHorizontalHeaderLabels(
             ["标题", "来源", "状态", "大小", "下载时间", "保存位置", "操作"]
         )
@@ -102,6 +107,7 @@ class HistoryPage(QWidget):
         self.table.setWordWrap(False)
 
         header = self.table.horizontalHeader()
+        header.setObjectName("HistoryTableHeaderView")
         header.setHighlightSections(False)
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)

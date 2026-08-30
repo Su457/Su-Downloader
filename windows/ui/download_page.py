@@ -19,6 +19,7 @@ from PySide6.QtNetwork import (
     QNetworkRequest,
 )
 from PySide6.QtWidgets import (
+    QApplication,
     QCheckBox,
     QComboBox,
     QFileDialog,
@@ -45,7 +46,7 @@ from core.formatter import (
 from core.models import DownloadTask, RUNNING_STATUSES
 from core.parser import ParseCancelled, VideoParser, extract_media_url
 from core.queue_manager import QueueManager
-from ui.components import GlassCard, TaskCard
+from ui.components import GlassCard, GlassComboBox, TaskCard
 
 
 logger = logging.getLogger("su_downloader")
@@ -138,6 +139,11 @@ class DownloadPage(QWidget):
         self.url_input.textChanged.connect(self._url_text_changed)
         self.url_input.returnPressed.connect(self.parse_url)
         input_layout.addWidget(self.url_input, 1)
+        self.paste_button = QPushButton("粘贴")
+        self.paste_button.setObjectName("PasteButton")
+        self.paste_button.setToolTip("从剪贴板粘贴链接或分享文本")
+        self.paste_button.clicked.connect(self._paste_url)
+        input_layout.addWidget(self.paste_button)
         self.parse_button = QPushButton("解析链接")
         self.parse_button.setObjectName("PrimaryButton")
         self.parse_button.clicked.connect(self.parse_url)
@@ -185,7 +191,7 @@ class DownloadPage(QWidget):
         grid.setColumnStretch(1, 1)
         grid.setColumnStretch(3, 1)
         grid.addWidget(QLabel("下载类型"), 0, 0)
-        self.type_combo = QComboBox()
+        self.type_combo = GlassComboBox()
         self.type_combo.addItem("视频", "video")
         self.type_combo.addItem("视频 + 字幕", "video_subs")
         self.type_combo.addItem("仅音频", "audio")
@@ -193,7 +199,7 @@ class DownloadPage(QWidget):
         self.type_combo.currentIndexChanged.connect(self._update_format_choices)
         grid.addWidget(self.type_combo, 0, 1)
         grid.addWidget(QLabel("视频质量"), 0, 2)
-        self.quality_combo = QComboBox()
+        self.quality_combo = GlassComboBox()
         for label, value in (
             ("自动最佳", "best"),
             ("4K · 2160p", "2160"),
@@ -207,7 +213,7 @@ class DownloadPage(QWidget):
         grid.addWidget(self.quality_combo, 0, 3)
 
         grid.addWidget(QLabel("文件格式"), 1, 0)
-        self.format_combo = QComboBox()
+        self.format_combo = GlassComboBox()
         grid.addWidget(self.format_combo, 1, 1)
         grid.addWidget(QLabel("字幕语言"), 1, 2)
         self.language_input = QLineEdit()
@@ -357,6 +363,16 @@ class DownloadPage(QWidget):
         if text.strip():
             return
         self.cancel_parse(reset_preview=True)
+
+    @Slot()
+    def _paste_url(self) -> None:
+        text = QApplication.clipboard().text().strip()
+        if not text:
+            QMessageBox.information(self, "剪贴板为空", "请先复制视频链接或分享文本。")
+            return
+        self.url_input.setText(text)
+        self.url_input.setFocus()
+        self.url_input.setCursorPosition(len(text))
 
     def cancel_parse(self, *, reset_preview: bool = False) -> None:
         """Cancel the active metadata parse without blocking the Qt UI thread."""

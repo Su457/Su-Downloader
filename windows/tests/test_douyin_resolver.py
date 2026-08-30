@@ -190,7 +190,7 @@ def test_video_parser_prefers_douyin_web_resolver(monkeypatch) -> None:
     assert info["douyin_hd"] is True
 
 
-def test_cookie_player_timeout_retries_with_anonymous_context(monkeypatch) -> None:
+def test_anonymous_player_timeout_retries_with_cookie_context(monkeypatch) -> None:
     contexts: list[object] = []
 
     class FakeTimeout(Exception):
@@ -263,8 +263,76 @@ def test_cookie_player_timeout_retries_with_anonymous_context(monkeypatch) -> No
 
     assert payload["id"] == "7653784649063524773"
     assert len(contexts) == 2
-    assert contexts[0].cookies
-    assert not contexts[1].cookies
+    assert not contexts[0].cookies
+    assert contexts[1].cookies
+
+
+def test_anonymous_success_does_not_load_cookies(monkeypatch) -> None:
+    contexts: list[object] = []
+
+    class FakeTimeout(Exception):
+        pass
+
+    class FakePage:
+        url = "https://www.douyin.com/video/7653784649063524773"
+
+        def goto(self, *_args, **_kwargs) -> None:
+            pass
+
+        def wait_for_function(self, *_args, **_kwargs) -> None:
+            pass
+
+        def evaluate(self, _script: str) -> dict:
+            return {"id": "7653784649063524773", "videos": [{"urls": ["https://cdn"]}]}
+
+    class FakeContext:
+        def add_cookies(self, _cookies: list[dict]) -> None:
+            raise AssertionError("匿名成功时不应载入 Cookie")
+
+        def new_page(self) -> FakePage:
+            return FakePage()
+
+        def close(self) -> None:
+            pass
+
+    class FakeBrowser:
+        def new_context(self, **_kwargs) -> FakeContext:
+            context = FakeContext()
+            contexts.append(context)
+            return context
+
+        def close(self) -> None:
+            pass
+
+    class FakeChromium:
+        def launch(self, **_kwargs) -> FakeBrowser:
+            return FakeBrowser()
+
+    class FakePlaywrightManager:
+        def __enter__(self):
+            return SimpleNamespace(chromium=FakeChromium())
+
+        def __exit__(self, *_args) -> None:
+            pass
+
+    fake_sync_api = SimpleNamespace(
+        TimeoutError=FakeTimeout,
+        sync_playwright=lambda: FakePlaywrightManager(),
+    )
+    monkeypatch.setitem(sys.modules, "playwright.sync_api", fake_sync_api)
+    resolver = DouyinResolver({}, timeout=0.02)
+    monkeypatch.setattr(
+        resolver,
+        "_load_cookies",
+        lambda: (_ for _ in ()).throw(AssertionError("不应读取 Cookie")),
+    )
+
+    payload, _final_url = resolver._read_player_data(
+        "https://www.douyin.com/video/7653784649063524773"
+    )
+
+    assert payload["id"] == "7653784649063524773"
+    assert len(contexts) == 1
 
 
 def test_player_script_reads_direct_audio_url_list() -> None:

@@ -158,14 +158,51 @@ QLineEdit:disabled, QComboBox:disabled, QSpinBox:disabled {
     color: $tertiary;
     background: $field_disabled;
 }
+QSpinBox { padding-right: 40px; }
+QSpinBox::up-button,
+QSpinBox::down-button {
+    subcontrol-origin: border;
+    width: 30px;
+    background: $button;
+    border: 0;
+    border-left: 1px solid $separator;
+}
+QSpinBox::up-button {
+    subcontrol-position: top right;
+    border-top-right-radius: 10px;
+    border-bottom: 1px solid $separator;
+}
+QSpinBox::down-button {
+    subcontrol-position: bottom right;
+    border-bottom-right-radius: 10px;
+}
+QSpinBox::up-button:hover,
+QSpinBox::down-button:hover { background: $button_hover; }
+QSpinBox::up-button:pressed,
+QSpinBox::down-button:pressed { background: $button_pressed; }
+QSpinBox::up-arrow,
+QSpinBox::down-arrow { image: none; width: 0; height: 0; }
 QComboBox::drop-down { border: 0; width: 28px; }
-QComboBox QAbstractItemView {
-    background: $tooltip;
-    border: 1px solid $tooltip_border;
-    selection-background-color: $accent;
-    selection-color: $highlight_text;
+QFrame#GlassComboPopup, QComboBoxPrivateContainer {
+    background: transparent;
+    border: 0;
+}
+QAbstractItemView#GlassComboPopupView {
+    background: transparent;
+    border: 0;
     outline: 0;
-    padding: 5px;
+    padding: 0;
+}
+QAbstractItemView#GlassComboPopupView::item {
+    background: transparent;
+    min-height: 32px;
+    padding: 0 12px;
+    border: 0;
+}
+QAbstractItemView#GlassComboPopupView::item:hover,
+QAbstractItemView#GlassComboPopupView::item:selected {
+    background: transparent;
+    border: 0;
 }
 QPushButton {
     border: 1px solid $card_border;
@@ -188,6 +225,14 @@ QPushButton#PrimaryButton {
 }
 QPushButton#PrimaryButton:hover { background: $accent_hover; }
 QPushButton#PrimaryButton:pressed { background: $accent_pressed; }
+QPushButton#PasteButton {
+    color: $accent;
+    border-color: $nav_border;
+    background: $accent_soft;
+    padding: 11px 17px;
+}
+QPushButton#PasteButton:hover { background: $button_hover; }
+QPushButton#PasteButton:pressed { background: $button_pressed; }
 QPushButton#DangerButton { color: $danger; }
 QWidget#SegmentedControl {
     background: $segment;
@@ -262,6 +307,13 @@ QTableWidget {
     selection-background-color: $selection;
     outline: 0;
 }
+QFrame#HistoryTableCard {
+    background: $card;
+    border: 1px solid $card_border;
+    border-radius: 18px;
+}
+QWidget#HistoryTableHeader { background: transparent; border: 0; }
+QHeaderView#HistoryTableHeaderView::section { background: transparent; }
 QHeaderView::section {
     background: $table_header;
     color: $secondary;

@@ -65,13 +65,46 @@ def apply_windows_backdrop(window: QWidget, dark: bool) -> bool:
     if not dark_applied:
         _set_dwm_int(hwnd, 19, int(dark))
     _set_dwm_int(hwnd, 33, 2)
+    # 34: DWMWA_BORDER_COLOR. -2 is DWMWA_COLOR_NONE and prevents the
+    # light one-pixel resize border from leaking through dark rounded corners.
+    _set_dwm_int(hwnd, 34, -2)
     return _set_dwm_int(hwnd, 38, 3)
+
+
+def apply_windows_dialog_frame(window: QWidget, dark: bool) -> bool:
+    """Keep native dialog corners and borders consistent with the app theme."""
+
+    if sys.platform != "win32":
+        return False
+
+    hwnd = int(window.winId())
+    dark_applied = _set_dwm_int(hwnd, 20, int(dark))
+    if not dark_applied:
+        dark_applied = _set_dwm_int(hwnd, 19, int(dark))
+    _set_dwm_int(hwnd, 33, 2)
+    border_applied = _set_dwm_int(hwnd, 34, -2)
+    return dark_applied or border_applied
+
+
+def suppress_windows_popup_frame(window: QWidget) -> bool:
+    """Disable DWM's rectangular border around a custom transparent popup."""
+
+    if sys.platform != "win32":
+        return False
+
+    hwnd = int(window.winId())
+    # The popup keeps Qt.Popup and its native close/focus behavior. DWM is only
+    # asked not to add another rounded frame or a light one-pixel border.
+    _set_dwm_int(hwnd, 33, 1)
+    return _set_dwm_int(hwnd, 34, -2)
 
 
 __all__ = [
     "THEME_MODES",
     "apply_windows_backdrop",
+    "apply_windows_dialog_frame",
     "normalize_theme_mode",
     "resolve_dark_theme",
+    "suppress_windows_popup_frame",
     "system_prefers_dark",
 ]
