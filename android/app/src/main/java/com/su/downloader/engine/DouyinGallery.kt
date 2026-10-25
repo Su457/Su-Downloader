@@ -10,6 +10,7 @@ import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
@@ -82,11 +83,12 @@ object DouyinGallery {
         cookieFile: File?,
     ): ParsedVideo? = withContext(Dispatchers.IO) {
         val initial = classify(rawUrl) ?: return@withContext null
-        val strict = initial.kind == TargetKind.NOTE
+        var strict = initial.kind == TargetKind.NOTE
         try {
             val target = if (initial.kind == TargetKind.SHORT) {
                 classify(resolveShortLink(rawUrl, config)) ?: return@withContext null
             } else initial
+            strict = target.kind == TargetKind.NOTE
             if (target.id.isBlank()) return@withContext null
             val detail = fetchDetail(target.id, config, cookieFile)
             val assets = extractAssets(detail)
@@ -97,8 +99,11 @@ object DouyinGallery {
                 return@withContext null
             }
             parsedVideo(detail, assets, rawUrl)
+        } catch (error: CancellationException) {
+            throw error
         } catch (error: GalleryException) {
             if (strict) throw error
+            Log.w(TAG, "Gallery detail unavailable; trying browser data", error)
             null
         } catch (error: Exception) {
             if (strict) {
@@ -107,6 +112,7 @@ object DouyinGallery {
                     error,
                 )
             }
+            Log.w(TAG, "Gallery detail unavailable; trying browser data", error)
             null
         }
     }
@@ -120,16 +126,7 @@ object DouyinGallery {
         onComposeProgress: (completed: Int, total: Int) -> Unit = { _, _ -> },
         onProgress: (DownloadProgress) -> Unit,
     ): DownloadResult {
-        val detail = withContext(Dispatchers.IO) {
-            val initial = classify(task.url)
-                ?: throw GalleryException("无法识别该抖音图集链接")
-            val target = if (initial.kind == TargetKind.SHORT) {
-                classify(resolveShortLink(task.url, config))
-                    ?: throw GalleryException("无法从抖音短链中识别作品 ID")
-            } else initial
-            if (target.id.isBlank()) throw GalleryException("无法从链接中识别作品 ID")
-            fetchDetail(target.id, config, cookieFile)
-        }
+        val detail = detailForDownload(task.url, config, cookieFile)
         val assets = extractAssets(detail)
         if (assets.isEmpty()) throw GalleryException("作品没有返回可下载的图片内容")
 
@@ -295,7 +292,7 @@ object DouyinGallery {
         return null
     }
 
-    private fun parsedVideo(
+    internal fun parsedVideo(
         detail: JSONObject,
         assets: List<Asset>,
         originalUrl: String,
@@ -327,21 +324,37 @@ object DouyinGallery {
         )
     }
 
-    private fun extractAssets(detail: JSONObject): List<Asset> {
-        val images = detail.optJSONArray("images") ?: return emptyList()
+    internal fun imageEntries(detail: JSONObject): JSONArray? = listOfNotNull(
+        detail.optJSONArray("images"),
+        detail.optJSONObject("imagePostInfo")?.optJSONArray("images"),
+        detail.optJSONObject("image_post_info")?.optJSONArray("images"),
+    ).firstOrNull { it.length() > 0 }
+
+    internal fun extractAssets(detail: JSONObject): List<Asset> {
+        val images = imageEntries(detail) ?: return emptyList()
         return buildList {
             for (index in 0 until images.length()) {
                 val item = images.optJSONObject(index) ?: continue
                 var imageCandidates = urlCandidates(item.opt("url_list")) +
                     urlCandidates(item.opt("urlList"))
                 if (imageCandidates.isEmpty()) {
-                    imageCandidates = urlCandidates(item.opt("download_url_list")) +
-                        urlCandidates(item.opt("downloadUrlList"))
+                    imageCandidates = listOf("displayImage", "originImage", "imageURL", "imageUrl")
+                        .flatMap { urlCandidates(item.opt(it)) }
                 }
-                val video = item.optJSONObject("video")
+                if (imageCandidates.isEmpty()) {
+                    imageCandidates = urlCandidates(item.opt("download_url_list")) +
+                        urlCandidates(item.opt("downloadUrlList")) + urlCandidates(item.opt("downloadImage"))
+                }
+                val video = item.optJSONObject("video") ?: item.optJSONObject("livePhoto")
                 val motionCandidates = if (video == null) emptyList() else buildList {
-                    listOf("play_addr", "playAddr", "download_addr", "downloadAddr").forEach { key ->
+                    listOf("play_addr", "playAddr", "download_addr", "downloadAddr", "playApi").forEach { key ->
                         addAll(urlCandidates(video.opt(key)))
+                    }
+                    val rates = video.optJSONArray("bitRateList") ?: video.optJSONArray("bit_rate")
+                    if (rates != null) for (rateIndex in 0 until rates.length()) {
+                        val rate = rates.optJSONObject(rateIndex) ?: continue
+                        addAll(urlCandidates(rate.opt("playAddr")))
+                        addAll(urlCandidates(rate.opt("play_addr")))
                     }
                 }.distinct()
                 val markers = listOf(
@@ -369,6 +382,32 @@ object DouyinGallery {
         }
         else -> emptyList()
     }.distinct()
+
+    private suspend fun detailForDownload(
+        rawUrl: String,
+        config: AppConfig,
+        cookieFile: File?,
+    ): JSONObject {
+        DouyinWebResolver.cachedGalleryDetail(rawUrl)?.let { return it }
+        try {
+            val detail = withContext(Dispatchers.IO) {
+                val initial = classify(rawUrl) ?: throw GalleryException("无法识别该抖音图集链接")
+                val target = if (initial.kind == TargetKind.SHORT) {
+                    classify(resolveShortLink(rawUrl, config))
+                        ?: throw GalleryException("无法从抖音短链中识别作品 ID")
+                } else initial
+                if (target.id.isBlank()) throw GalleryException("无法从链接中识别作品 ID")
+                fetchDetail(target.id, config, cookieFile)
+            }
+            if (extractAssets(detail).isNotEmpty()) return detail
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            Log.w(TAG, "Gallery download detail unavailable; trying browser data", error)
+        }
+        return DouyinWebResolver.resolve(rawUrl, config).galleryDetail
+            ?: throw GalleryException("浏览器没有返回可下载的图集资源，请重新解析该作品")
+    }
 
     private fun fetchDetail(awemeId: String, config: AppConfig, cookieFile: File?): JSONObject {
         val query = listOf(

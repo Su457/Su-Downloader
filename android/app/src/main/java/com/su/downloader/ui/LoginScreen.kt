@@ -31,6 +31,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,7 +46,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
+import com.su.downloader.data.model.AppConfig
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -53,12 +56,17 @@ import kotlinx.coroutines.launch
 /** 页面 06 · 内置登录:WebView 完成账号登录,自动抓取 Cookie 存为本机 cookies.txt */
 @Composable
 fun LoginScreen(onDone: () -> Unit) {
+    val config by SuApp.configStore.config.collectAsState(initial = AppConfig())
     // (站点名, 登录起始地址, 登录成功需出现的 Cookie 键)
     var target by remember { mutableStateOf<Triple<String, String, String>?>(null) }
     if (target == null) {
-        LoginPicker { target = it }
+        LoginPicker(autoAcquireDouyinCookie = config.autoAcquireDouyinCookie) { target = it }
     } else {
-        LoginWeb(target!!) { onDone() }
+        LoginWeb(
+            target = target!!,
+            autoAcquireDouyinCookie = config.autoAcquireDouyinCookie,
+            onDone = onDone,
+        )
     }
 }
 
@@ -82,7 +90,10 @@ private const val DESKTOP_CHROME_USER_AGENT =
         "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 
 @Composable
-private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
+private fun LoginPicker(
+    autoAcquireDouyinCookie: Boolean,
+    onChoose: (Triple<String, String, String>) -> Unit,
+) {
     var customUrl by remember { mutableStateOf("") }
     Column(
         Modifier
@@ -102,7 +113,12 @@ private fun LoginPicker(onChoose: (Triple<String, String, String>) -> Unit) {
         )
 
         CookieStore.SITES.forEach { (name, domain) ->
-            LoginSiteCard(name, SITE_DESCRIPTIONS[name] ?: domain) {
+            val description = when {
+                name == "抖音" && !autoAcquireDouyinCookie ->
+                    "手动模式 · 进入创作服务平台后点「保存并返回」"
+                else -> SITE_DESCRIPTIONS[name] ?: domain
+            }
+            LoginSiteCard(name, description) {
                 // B 站直接进登录页,避开"首页 → 点登录 → 跳转"这段最容易白屏的链路
                 val startUrl = when (name) {
                     "Bilibili" -> "https://passport.bilibili.com/login"
@@ -285,7 +301,11 @@ private fun startDouyinCookieNavigation(view: WebView, onFailure: () -> Unit) {
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit) {
+private fun LoginWeb(
+    target: Triple<String, String, String>,
+    autoAcquireDouyinCookie: Boolean,
+    onDone: () -> Unit,
+) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var currentUrl by remember { mutableStateOf(target.second) }
@@ -331,7 +351,7 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
 
     // 自动流程包含网页动态加载和跳转；超时后保留页面并给出手动兜底步骤。
     LaunchedEffect(target, douyinAutoStarted) {
-        if (target.first == "抖音" && douyinAutoStarted) {
+        if (autoAcquireDouyinCookie && target.first == "抖音" && douyinAutoStarted) {
             kotlinx.coroutines.delay(15_000)
             if (!saved) douyinAutoFailed = true
         }
@@ -413,7 +433,9 @@ private fun LoginWeb(target: Triple<String, String, String>, onDone: () -> Unit)
                             onUrlChanged = { url -> currentUrl = url },
                             onError = { loadError = it },
                             onPageLoaded = { loadedView, url ->
-                                if (target.first != "抖音") return@configureLoginWebView
+                                if (target.first != "抖音" || !autoAcquireDouyinCookie) {
+                                    return@configureLoginWebView
+                                }
                                 val host = runCatching { android.net.Uri.parse(url).host.orEmpty() }.getOrDefault("")
                                 if (host == "creator.douyin.com" || host.endsWith(".creator.douyin.com")) {
                                     if (!douyinSaveScheduled) {

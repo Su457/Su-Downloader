@@ -114,6 +114,10 @@ class QueueManager(
                 activeJobs[task.taskId]?.cancel()
                 runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(task.taskId)) }
             }
+            DownloadBackend.DOUYIN_WEB -> {
+                activeJobs[task.taskId]?.cancel()
+                runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(task.taskId)) }
+            }
             DownloadBackend.YTDLP ->
                 runCatching { YoutubeDL.getInstance().destroyProcessById(processIdOf(task.taskId)) }
         }
@@ -518,7 +522,8 @@ class QueueManager(
                                     videoCount = twitter.videoCount,
                                 )
                             }
-                            DownloadBackend.YTDLP -> error("普通下载不应进入多资源分支")
+                            DownloadBackend.YTDLP,
+                            DownloadBackend.DOUYIN_WEB -> error("普通下载不应进入多资源分支")
                         }
                     } finally {
                         withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
@@ -556,7 +561,21 @@ class QueueManager(
                     )
                 }
                 try {
-                    val request = YdlEngine.buildDownloadRequest(t, config, cookieSnapshot, tempDir)
+                    val infoJsonFile = if (t.downloadBackend == DownloadBackend.DOUYIN_WEB) {
+                        val resolved = DouyinWebResolver.resolve(t.url, config)
+                        File(tempDir, "douyin-web-info.json").also { infoFile ->
+                            withContext(Dispatchers.IO) {
+                                resolved.writeInfoJson(infoFile, t.url, t.quality.toIntOrNull())
+                            }
+                        }
+                    } else null
+                    val request = YdlEngine.buildDownloadRequest(
+                        t,
+                        config,
+                        cookieSnapshot,
+                        tempDir,
+                        infoJsonFile,
+                    )
                     lastLineAt[taskId] = System.currentTimeMillis()
 
                     // 看门狗:开始阶段无进展 / 下载中长时间无输出 → 超时终止,释放并发槽位

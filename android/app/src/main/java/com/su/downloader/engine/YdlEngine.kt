@@ -169,11 +169,25 @@ object YdlEngine {
                 Log.d(TAG, "twitter media parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return twitterMedia
             }
-            DouyinGallery.tryParse(url, config, cookieSnapshot)?.let { gallery ->
+            var galleryError: DouyinGallery.GalleryException? = null
+            val galleryResult = try {
+                DouyinGallery.tryParse(url, config, cookieSnapshot)
+            } catch (error: DouyinGallery.GalleryException) {
+                galleryError = error
+                null
+            }
+            galleryResult?.let { gallery ->
                 cacheParse(cacheKey, gallery)
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
             }
+            DouyinWebResolver.tryParse(url, config)?.let { video ->
+                galleryError?.let { if (!video.mediaKind.isGallery) throw it }
+                cacheParse(cacheKey, video)
+                Log.d(TAG, "douyin WebView parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+                return video
+            }
+            galleryError?.let { throw it }
             XiaohongshuMedia.tryParse(url, config, cookieSnapshot)?.let { media ->
                 cacheParse(cacheKey, media)
                 Log.d(TAG, "xiaohongshu collection parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -595,8 +609,15 @@ object YdlEngine {
         config: AppConfig,
         cookieFile: File?,
         tempDir: File,
+        infoJsonFile: File? = null,
     ): YoutubeDLRequest {
-        val request = YoutubeDLRequest(task.url)
+        val request = if (infoJsonFile == null) {
+            YoutubeDLRequest(task.url)
+        } else {
+            YoutubeDLRequest(emptyList<String>()).apply {
+                addOption("--load-info-json", infoJsonFile.absolutePath)
+            }
+        }
 
         val isTwitterCollection = task.downloadBackend == DownloadBackend.TWITTER_MEDIA
         val isAudio = isAudioTask(task) && !isTwitterCollection
@@ -609,7 +630,12 @@ object YdlEngine {
             request.addOption("--audio-format", task.fileFormat)
             request.addOption("--audio-quality", "0")
         } else {
-            request.addOption("-f", qualityFormat(task.quality, task.fileFormat))
+            request.addOption(
+                "-f",
+                if (task.downloadBackend == DownloadBackend.DOUYIN_WEB) "bv*+ba/b" else {
+                    qualityFormat(task.quality, task.fileFormat)
+                },
+            )
             request.addOption("--merge-output-format", task.fileFormat)
             // merge-output-format 在无需合并的单流上会被忽略；remux 保证字幕转换所依据的最终容器。
             request.addOption("--remux-video", task.fileFormat)

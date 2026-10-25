@@ -3,12 +3,12 @@ import os
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QPalette
+from PySide6.QtCore import QPoint, QPointF, Qt
+from PySide6.QtGui import QPalette, QWheelEvent
 from PySide6.QtTest import QTest
 from PySide6.QtWidgets import QApplication, QFrame, QPushButton, QVBoxLayout, QWidget
 
-from ui.components import GlassComboBox, GlassComboPopupView
+from ui.components import GlassComboBox, GlassComboPopupView, GlassSpinBox
 
 
 @pytest.fixture(scope="module")
@@ -139,3 +139,33 @@ def test_clicking_outside_closes_popup(app: QApplication, combo_host) -> None:
     app.processEvents()
     assert not popup.isVisible()
     assert app.activePopupWidget() is None
+
+
+def test_wheel_does_not_change_combo_or_spin_value(app: QApplication) -> None:
+    def wheel_event() -> QWheelEvent:
+        return QWheelEvent(
+            QPointF(8, 8),
+            QPointF(8, 8),
+            QPoint(),
+            QPoint(0, 120),
+            Qt.MouseButton.NoButton,
+            Qt.KeyboardModifier.NoModifier,
+            Qt.ScrollPhase.ScrollUpdate,
+            False,
+        )
+
+    combo = GlassComboBox()
+    combo.addItems(["视频", "音频"])
+    combo.setCurrentIndex(1)
+    combo_event = wheel_event()
+    combo.wheelEvent(combo_event)
+    assert combo.currentIndex() == 1
+    assert not combo_event.isAccepted()
+
+    spin = GlassSpinBox()
+    spin.setRange(0, 10)
+    spin.setValue(5)
+    spin_event = wheel_event()
+    spin.wheelEvent(spin_event)
+    assert spin.value() == 5
+    assert not spin_event.isAccepted()

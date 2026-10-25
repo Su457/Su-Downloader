@@ -29,12 +29,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Delete
@@ -50,14 +53,15 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -65,7 +69,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -74,11 +81,16 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +100,9 @@ import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import coil.compose.AsyncImage
 import com.su.downloader.SuApp
 import com.su.downloader.data.HistoryDb
@@ -101,6 +116,9 @@ import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.TaskStatus
 import com.su.downloader.service.DownloadService
 import com.su.downloader.ui.components.GlassCard
+import com.su.downloader.ui.glass.LiquidGlassDefaults
+import com.su.downloader.ui.glass.LiquidGlassSurface
+import com.su.downloader.ui.glass.LocalGlassSceneBackdrop
 import com.su.downloader.ui.components.StatusChip
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -112,6 +130,8 @@ import kotlin.math.roundToInt
 fun HistoryScreen(
     listState: LazyListState = rememberLazyListState(),
     dismissRevealed: Boolean = false,
+    isActive: Boolean = true,
+    dismissSearchRequest: Int = 0,
 ) {
     var search by rememberSaveable { mutableStateOf("") }
     var filter by rememberSaveable { mutableStateOf("all") }
@@ -119,13 +139,40 @@ fun HistoryScreen(
     // 待确认删除的历史记录(null = 无)
     var deleteTarget by remember { mutableStateOf<HistoryRecord?>(null) }
     var revealedRecordId by remember { mutableStateOf<Long?>(null) }
-    var searchFocusRequest by remember { mutableIntStateOf(0) }
+    val searchFocus = remember { HistorySearchFocusState() }
     val revision by SuApp.historyDb.revisionFlow.collectAsState()
     var records by remember { mutableStateOf<List<HistoryRecord>>(emptyList()) }
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val searchFocusRequester = remember { FocusRequester() }
     val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    val canSearch by rememberUpdatedState(isActive && isResumed)
+    var searchBounds by remember { mutableStateOf<Rect?>(null) }
+    var listOrigin by remember { mutableStateOf(Offset.Zero) }
+    val dismissSearch by rememberUpdatedState({
+        searchFocus.dismiss()
+        if (searchFocus.focused) {
+            focusManager.clearFocus(force = true)
+            keyboardController?.hide()
+            searchFocus.focused = false
+        }
+    })
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+            if (!isResumed) dismissSearch()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            dismissSearch()
+        }
+    }
     val pullToSearchThreshold = with(LocalDensity.current) { 64.dp.toPx() }
     val pullToSearchConnection = remember(listState, pullToSearchThreshold) {
         object : NestedScrollConnection {
@@ -144,7 +191,7 @@ fun HistoryScreen(
             }
 
             override suspend fun onPreFling(available: Velocity): Velocity {
-                if (armed) searchFocusRequest += 1
+                if (armed) searchFocus.request(canSearch)
                 pullDistance = 0f
                 armed = false
                 return Velocity.Zero
@@ -184,11 +231,19 @@ fun HistoryScreen(
         records = SuApp.historyDb.query(search, "all")
     }
 
-    LaunchedEffect(searchFocusRequest) {
-        if (searchFocusRequest > 0) {
+    LaunchedEffect(isActive, isResumed, dismissSearchRequest) {
+        // A navbar tap also dismisses search when the user reselects the current tab.
+        dismissSearch()
+    }
+
+    LaunchedEffect(searchFocus.requestId, isActive, isResumed, dismissSearchRequest) {
+        val requestId = searchFocus.requestId
+        if (searchFocus.pending && canSearch) {
             listState.animateScrollToItem(1)
-            searchFocusRequester.requestFocus()
-            keyboardController?.show()
+            if (searchFocus.consume(requestId, canSearch)) {
+                searchFocusRequester.requestFocus()
+                keyboardController?.show()
+            }
         }
     }
 
@@ -243,7 +298,17 @@ fun HistoryScreen(
         state = listState,
         modifier = Modifier
             .fillMaxSize()
+            .onGloballyPositioned { listOrigin = it.positionInRoot() }
             .nestedScroll(pullToSearchConnection)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    if ((searchFocus.focused || searchFocus.pending) &&
+                        searchBounds?.contains(down.position + listOrigin) != true
+                    ) dismissSearch()
+                    // Observe only; child taps and horizontal swipes must still receive the gesture.
+                }
+            }
             .pointerInput(revealedRecordId) {
                 val revealedAtStart = revealedRecordId ?: return@pointerInput
                 awaitEachGesture {
@@ -267,45 +332,58 @@ fun HistoryScreen(
         }
 
         item(key = "search") {
-            OutlinedTextField(
-                value = search,
-                onValueChange = { search = it },
-                placeholder = { Text("搜索标题、链接或保存位置…", fontSize = 13.sp) },
-                leadingIcon = {
-                    Icon(
-                        Icons.Outlined.Search,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp),
-                    )
-                },
-                trailingIcon = if (search.isNotEmpty()) {
-                    {
-                        Box(
-                            Modifier
-                                .size(30.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .clickable { search = "" },
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Icon(
-                                Icons.Outlined.Close,
-                                contentDescription = "清除搜索",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.size(17.dp),
-                            )
-                        }
-                    }
-                } else null,
-                singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 18.dp)
-                    .focusRequester(searchFocusRequester),
+            LiquidGlassSurface(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp),
                 shape = RoundedCornerShape(16.dp),
-                colors = com.su.downloader.ui.components.glassTextFieldColors(),
-            )
+                cornerRadius = 16.dp,
+                style = LiquidGlassDefaults.controlStyle(),
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("搜索标题、链接或保存位置…", fontSize = 13.sp) },
+                    leadingIcon = {
+                        Icon(
+                            Icons.Outlined.Search,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    },
+                    trailingIcon = if (search.isNotEmpty()) {
+                        {
+                            Box(
+                                Modifier
+                                    .size(30.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .clickable { search = "" },
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.Close,
+                                    contentDescription = "清除搜索",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { dismissSearch() }),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onGloballyPositioned { searchBounds = it.boundsInRoot() }
+                        .focusProperties { canFocus = canSearch }
+                        .onFocusChanged { searchFocus.focused = it.isFocused }
+                        .focusRequester(searchFocusRequester),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = com.su.downloader.ui.components.glassTextFieldColors().copy(
+                        focusedContainerColor = Color.Transparent,
+                        unfocusedContainerColor = Color.Transparent,
+                    ),
+                )
+            }
         }
 
         item(key = "filters") {
@@ -584,16 +662,15 @@ private fun HistoryConfirmDialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Surface(
+        LiquidGlassSurface(
+            backdrop = LocalGlassSceneBackdrop.current,
             modifier = Modifier
                 .padding(horizontal = 20.dp)
                 .widthIn(max = 480.dp)
                 .fillMaxWidth(),
             shape = RoundedCornerShape(26.dp),
-            color = MaterialTheme.colorScheme.surfaceContainerHigh,
-            tonalElevation = 2.dp,
-            shadowElevation = 22.dp,
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.52f)),
+            cornerRadius = 26.dp,
+            style = LiquidGlassDefaults.sheetStyle(),
         ) {
             Column(Modifier.padding(22.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -737,6 +814,7 @@ private fun HistoryFilters(
         Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
+            .selectableGroup()
             .padding(horizontal = 18.dp, vertical = 14.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
@@ -755,45 +833,17 @@ private fun HistoryFilters(
 private fun HistoryFilterChip(label: String, count: Int, selected: Boolean, onClick: () -> Unit) {
     val shape = RoundedCornerShape(14.dp)
     val primary = MaterialTheme.colorScheme.primary
-    val tertiary = MaterialTheme.colorScheme.tertiary
     val foreground = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant
-    val containerBrush = if (selected) {
-        Brush.linearGradient(
-            listOf(
-                primary.copy(alpha = 0.3f),
-                tertiary.copy(alpha = 0.14f),
-            ),
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.065f),
-                primary.copy(alpha = 0.035f),
-            ),
-        )
-    }
-    val borderBrush = if (selected) {
-        Brush.linearGradient(
-            listOf(primary.copy(alpha = 0.72f), tertiary.copy(alpha = 0.42f)),
-        )
-    } else {
-        Brush.linearGradient(
-            listOf(
-                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.16f),
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.58f),
-            ),
-        )
-    }
+    val containerColor = if (selected) primary.copy(alpha = 0.18f)
+        else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f)
+    val borderColor = if (selected) primary.copy(alpha = 0.45f)
+        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
     Row(
         Modifier
             .clip(shape)
-            .background(containerBrush)
-            .border(
-                width = 1.dp,
-                brush = borderBrush,
-                shape = shape,
-            )
-            .clickable { onClick() }
+            .background(containerColor)
+            .border(1.dp, borderColor, shape)
+            .selectable(selected = selected, role = Role.Tab, onClick = onClick)
             .padding(start = 13.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -802,18 +852,8 @@ private fun HistoryFilterChip(label: String, count: Int, selected: Boolean, onCl
         Box(
             Modifier
                 .clip(RoundedCornerShape(9.dp))
-                .background(
-                    Brush.linearGradient(
-                        if (selected) {
-                            listOf(primary.copy(alpha = 0.34f), tertiary.copy(alpha = 0.18f))
-                        } else {
-                            listOf(
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.09f),
-                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.045f),
-                            )
-                        },
-                    ),
-                )
+                .background(if (selected) primary.copy(alpha = 0.16f)
+                    else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.06f))
                 .padding(horizontal = 7.dp, vertical = 2.dp),
         ) {
             Text(
@@ -954,9 +994,8 @@ private fun HistoryRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp)),
     ) {
-        Box(
-            Modifier
-                .matchParentSize(),
+        if (actionProgress > 0f) Box(
+            Modifier.matchParentSize(),
             contentAlignment = Alignment.CenterEnd,
         ) {
             val actionShape = RoundedCornerShape(16.dp)
@@ -1019,6 +1058,7 @@ private fun HistoryRow(
                 .clickable(enabled = record.status == TaskStatus.COMPLETED) {
                     if (revealed || targetOffset < 0f) onDismissReveal() else onOpen()
                 },
+            shadowElevation = 0.dp,
         ) {
             Column(
                 Modifier.padding(12.dp),

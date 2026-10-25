@@ -44,12 +44,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -66,6 +67,8 @@ import com.su.downloader.ui.HistoryScreen
 import com.su.downloader.ui.LoginScreen
 import com.su.downloader.ui.QueueScreen
 import com.su.downloader.ui.SettingsScreen
+import com.su.downloader.ui.glass.LiquidGlassScene
+import com.su.downloader.ui.glass.LiquidBottomBar
 import com.su.downloader.ui.theme.LocalIsDark
 import com.su.downloader.ui.theme.SuTheme
 import com.su.downloader.ui.theme.backgroundBrush
@@ -100,6 +103,7 @@ class MainActivity : ComponentActivity() {
         }
         SuApp.instance.appScope.launch { SuApp.queueManager.persistNow() }
     }
+
 }
 
 @Composable
@@ -110,6 +114,7 @@ fun AppRoot() {
     val queueListState = rememberLazyListState()
     val historyListState = rememberLazyListState()
     val settingsScrollState = rememberScrollState()
+    var historySearchDismissRequest by remember { mutableIntStateOf(0) }
     val scope = rememberCoroutineScope()
     val stack by navController.currentBackStackEntryAsState()
     val route = stack?.destination?.route ?: "queue"
@@ -117,94 +122,107 @@ fun AppRoot() {
     val showBottomBar = route == "queue"
     val dark = LocalIsDark.current
 
-    Box(Modifier.fillMaxSize().background(backgroundBrush(dark))) {
-        Scaffold(
-            containerColor = Color.Transparent,
-        ) { padding ->
-            Box(Modifier.padding(padding)) {
-                NavHost(
-                    navController,
-                    startDestination = "queue",
-                    // 页面切换:淡入淡出 + 轻微横移
-                    enterTransition = {
-                        val direction = topLevelSlideDirection(
-                            from = initialState.destination.route,
-                            to = targetState.destination.route,
-                            fallback = 1,
-                        )
-                        fadeIn(tween(160)) + slideInHorizontally(tween(160)) { direction * it / 16 }
-                    },
-                    exitTransition = {
-                        val direction = topLevelSlideDirection(
-                            from = initialState.destination.route,
-                            to = targetState.destination.route,
-                            fallback = 1,
-                        )
-                        fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -direction * it / 16 }
-                    },
-                    popEnterTransition = {
-                        val direction = topLevelSlideDirection(
-                            from = initialState.destination.route,
-                            to = targetState.destination.route,
-                            fallback = -1,
-                        )
-                        fadeIn(tween(160)) + slideInHorizontally(tween(160)) { direction * it / 16 }
-                    },
-                    popExitTransition = {
-                        val direction = topLevelSlideDirection(
-                            from = initialState.destination.route,
-                            to = targetState.destination.route,
-                            fallback = -1,
-                        )
-                        fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -direction * it / 16 }
-                    },
-                ) {
-                    composable("queue") {
-                        RouteScreen(self = "queue", current = route) {
-                            HorizontalPager(
-                                state = pagerState,
-                                modifier = Modifier.fillMaxSize(),
-                                beyondViewportPageCount = 2,
-                                key = { page -> pagerRoutes[page] },
-                            ) { page ->
-                                when (pagerRoutes[page]) {
-                                    "queue" -> QueueScreen(listState = queueListState)
-                                    "history" -> HistoryScreen(
-                                        listState = historyListState,
-                                        dismissRevealed = pagerState.isScrollInProgress,
-                                    )
-                                    "settings" -> SettingsScreen(
-                                        scrollState = settingsScrollState,
-                                        onOpenLogin = {
-                                            navController.navigate("login") { launchSingleTop = true }
-                                        },
-                                    )
+    LiquidGlassScene(
+        background = backgroundBrush(dark),
+        modifier = Modifier.fillMaxSize(),
+        content = {
+            Scaffold(
+                containerColor = Color.Transparent,
+            ) { padding ->
+                Box(Modifier.padding(padding)) {
+                    NavHost(
+                        navController,
+                        startDestination = "queue",
+                        // 页面切换:淡入淡出 + 轻微横移
+                        enterTransition = {
+                            val direction = topLevelSlideDirection(
+                                from = initialState.destination.route,
+                                to = targetState.destination.route,
+                                fallback = 1,
+                            )
+                            fadeIn(tween(160)) + slideInHorizontally(tween(160)) { direction * it / 16 }
+                        },
+                        exitTransition = {
+                            val direction = topLevelSlideDirection(
+                                from = initialState.destination.route,
+                                to = targetState.destination.route,
+                                fallback = 1,
+                            )
+                            fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -direction * it / 16 }
+                        },
+                        popEnterTransition = {
+                            val direction = topLevelSlideDirection(
+                                from = initialState.destination.route,
+                                to = targetState.destination.route,
+                                fallback = -1,
+                            )
+                            fadeIn(tween(160)) + slideInHorizontally(tween(160)) { direction * it / 16 }
+                        },
+                        popExitTransition = {
+                            val direction = topLevelSlideDirection(
+                                from = initialState.destination.route,
+                                to = targetState.destination.route,
+                                fallback = -1,
+                            )
+                            fadeOut(tween(140)) + slideOutHorizontally(tween(160)) { -direction * it / 16 }
+                        },
+                    ) {
+                        composable("queue") {
+                            RouteScreen(self = "queue", current = route) {
+                                HorizontalPager(
+                                    state = pagerState,
+                                    modifier = Modifier.fillMaxSize(),
+                                    beyondViewportPageCount = 2,
+                                    key = { page -> pagerRoutes[page] },
+                                ) { page ->
+                                    when (pagerRoutes[page]) {
+                                        "queue" -> QueueScreen(listState = queueListState)
+                                        "history" -> HistoryScreen(
+                                            listState = historyListState,
+                                            dismissRevealed = pagerState.isScrollInProgress,
+                                            isActive = route == "queue" && pagerState.currentPage == page &&
+                                                !pagerState.isScrollInProgress,
+                                            dismissSearchRequest = historySearchDismissRequest,
+                                        )
+                                        "settings" -> SettingsScreen(
+                                            scrollState = settingsScrollState,
+                                            onOpenLogin = {
+                                                navController.navigate("login") { launchSingleTop = true }
+                                            },
+                                        )
+                                    }
                                 }
                             }
                         }
-                    }
-                    composable("login") {
-                        RouteScreen("login", route) {
-                            LoginScreen(onDone = { navController.popBackStack() })
+                        composable("login") {
+                            RouteScreen("login", route) {
+                                LoginScreen(onDone = { navController.popBackStack() })
+                            }
                         }
                     }
                 }
             }
-        }
-        if (showBottomBar) {
-            Box(Modifier.align(Alignment.BottomCenter)) {
-                SuBottomBar(
-                    current = selectedRoute,
-                    onSelect = { targetRoute ->
-                        val page = pagerRoutes.indexOf(targetRoute)
-                        if (page >= 0) {
-                            scope.launch { pagerState.animateScrollToPage(page) }
-                        }
-                    },
-                )
+        },
+        overlay = {
+            Box(Modifier.fillMaxSize()) {
+                if (showBottomBar) {
+                    Box(Modifier.align(Alignment.BottomCenter)) {
+                        SuBottomBar(
+                            current = selectedRoute,
+                            pagePosition = { pagerState.currentPage + pagerState.currentPageOffsetFraction },
+                            onSelect = { targetRoute ->
+                                historySearchDismissRequest += 1
+                                val page = pagerRoutes.indexOf(targetRoute)
+                                if (page >= 0) {
+                                    scope.launch { pagerState.animateScrollToPage(page) }
+                                }
+                            },
+                        )
+                    }
+                }
             }
-        }
-    }
+        },
+    )
 }
 
 /**
@@ -244,7 +262,11 @@ private fun topLevelSlideDirection(from: String?, to: String?, fallback: Int): I
 private data class NavItem(val route: String, val label: String, val icon: androidx.compose.ui.graphics.vector.ImageVector)
 
 @Composable
-private fun SuBottomBar(current: String, onSelect: (String) -> Unit) {
+private fun SuBottomBar(current: String, pagePosition: () -> Float, onSelect: (String) -> Unit) {
+    if (Build.VERSION.SDK_INT >= 33) {
+        LiquidBottomBar(current, pagePosition, onSelect)
+        return
+    }
     val dark = LocalIsDark.current
     val items = remember {
         listOf(
@@ -293,7 +315,6 @@ private fun SuBottomBar(current: String, onSelect: (String) -> Unit) {
         Box(
             Modifier
                 .fillMaxWidth()
-                .shadow(14.dp, barShape, clip = false)
                 .clip(barShape)
                 .background(glassBrush)
                 .border(0.8.dp, glassBorder, barShape),

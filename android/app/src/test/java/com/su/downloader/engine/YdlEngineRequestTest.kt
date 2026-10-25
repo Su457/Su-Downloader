@@ -82,6 +82,26 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `resolved web media loads local info json instead of reparsing original url`() {
+        val task = task().copy(
+            url = "https://v.douyin.com/example/",
+            downloadBackend = DownloadBackend.DOUYIN_WEB,
+        )
+        val info = File("build/test-temp/douyin-info.json")
+        val request = YdlEngine.buildDownloadRequest(
+            task,
+            AppConfig(),
+            null,
+            File("build/test-temp"),
+            info,
+        )
+        assertEquals(info.absolutePath, request.getOption("--load-info-json"))
+        assertEquals("bv*+ba/b", request.getOption("-f"))
+        assertFalse(request.buildCommand().contains(task.url))
+        assertFalse(task.downloadBackend.isCollection)
+    }
+
+    @Test
     fun `parse request keeps simulation and single item after advanced options`() {
         val request = YdlEngine.buildParseRequest(
             "https://example.com/video",

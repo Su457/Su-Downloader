@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import sys
+from pathlib import Path
 
 from PySide6.QtNetwork import QNetworkProxyFactory
+from PySide6.QtGui import QIcon
 from PySide6.QtWidgets import QApplication
 
 from core.app_log import setup_logging
@@ -30,6 +32,9 @@ def main() -> int:
     QNetworkProxyFactory.setUseSystemConfiguration(True)
     app.setApplicationName("Su Downloader")
     app.setOrganizationName("Su Downloader")
+    app.setWindowIcon(
+        QIcon(str(Path(__file__).resolve().parent / "assets" / "su_downloader_icon.ico"))
+    )
     app.setStyle("Fusion")
 
     window = MainWindow()

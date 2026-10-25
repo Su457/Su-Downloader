@@ -42,9 +42,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Slider
-import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -74,6 +71,9 @@ import com.su.downloader.engine.ProxyPolicy
 import com.su.downloader.engine.YdlEngine
 import com.su.downloader.ui.components.GlassCard
 import com.su.downloader.ui.components.SectionLabel
+import com.su.downloader.ui.glass.LiquidGlassSlider
+import com.su.downloader.ui.glass.LiquidGlassSwitch
+import com.su.downloader.ui.glass.LiquidGlassDropdown
 import com.su.downloader.ui.theme.ThemePresets
 import kotlinx.coroutines.launch
 
@@ -245,6 +245,12 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingSwitch(
+                        icon = Icons.Outlined.Cookie,
+                        name = "抖音自动获取 Cookie",
+                        sub = "进入抖音页面后自动跳转并保存；关闭后手动操作",
+                        checked = config.autoAcquireDouyinCookie,
+                    ) { v -> save { it[ConfigKeys.autoAcquireDouyinCookie] = v } }
         var cookieRevision by remember { mutableStateOf(0) }
         val savedSites = remember(cookieRevision) { CookieStore.savedSites(context) }
         var confirmClearCookies by remember { mutableStateOf(false) }
@@ -490,10 +496,9 @@ private fun SettingSwitch(
     onChecked: (Boolean) -> Unit,
 ) {
     SettingRow(icon, name, sub) {
-        Switch(
+        LiquidGlassSwitch(
             checked = checked,
             onCheckedChange = onChecked,
-            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
         )
     }
 }
@@ -507,11 +512,10 @@ private fun RowSwitch(name: String, sub: String?, checked: Boolean, enabled: Boo
                 Text(sub, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(top = 3.dp))
             }
         }
-        Switch(
+        LiquidGlassSwitch(
             checked = checked,
             onCheckedChange = { if (enabled) onChecked(it) },
             enabled = enabled,
-            colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary),
         )
     }
 }
@@ -525,47 +529,12 @@ private fun SettingSelect(
     options: List<Pair<String, String>>,
     onSelect: (String) -> Unit,
 ) {
-    var open by remember { mutableStateOf(false) }
-    val currentLabel = options.firstOrNull { it.first == selected }?.second ?: selected
     SettingRow(icon, name, sub) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            modifier = Modifier.clickable { open = true },
-        ) {
-            Text(currentLabel, fontSize = 12.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Icon(Icons.AutoMirrored.Outlined.ArrowForwardIos, null, tint = MaterialTheme.colorScheme.outline, modifier = Modifier.size(11.dp))
-        }
-    }
-    if (open) {
-        AlertDialog(
-            onDismissRequest = { open = false },
-            title = { Text(name) },
-            text = {
-                Column {
-                    options.forEach { (value, label) ->
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    onSelect(value)
-                                    open = false
-                                }
-                                .padding(vertical = 11.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                Modifier.size(17.dp).clip(CircleShape)
-                                    .background(if (value == selected) MaterialTheme.colorScheme.primary else Color.Transparent)
-                                    .border(1.5.dp, MaterialTheme.colorScheme.outline, CircleShape),
-                            )
-                            Text(label, Modifier.padding(start = 12.dp), fontSize = 13.5.sp, color = MaterialTheme.colorScheme.onSurface)
-                        }
-                    }
-                }
-            },
-            confirmButton = {},
-            dismissButton = { TextButton(onClick = { open = false }) { Text("取消") } },
+        LiquidGlassDropdown(
+            name = name,
+            selected = selected,
+            options = options,
+            onSelect = onSelect,
         )
     }
 }
@@ -610,14 +579,23 @@ private fun SettingSlider(
 ) {
     SettingRow(icon, name, null) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Slider(
+            LiquidGlassSlider(
                 value = value,
                 onValueChange = onChange,
                 valueRange = valueRange,
                 steps = steps,
-                modifier = Modifier.width(130.dp),
+                modifier = Modifier.width(120.dp),
             )
-            Text(valueLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onSurface)
+            Box(
+                modifier = Modifier
+                    .size(width = 28.dp, height = 28.dp)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.12f))
+                    .border(0.7.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.20f), RoundedCornerShape(9.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(valueLabel, fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary)
+            }
         }
     }
 }

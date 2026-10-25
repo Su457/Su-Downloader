@@ -88,4 +88,6 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 
     testImplementation("junit:junit:4.13.2")
+    // Android's mock JSONObject cannot parse real browser/detail fixtures in local JVM tests.
+    testImplementation("org.json:json:20240303")
 }

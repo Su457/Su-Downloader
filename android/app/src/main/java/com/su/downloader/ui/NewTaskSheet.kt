@@ -2,6 +2,12 @@ package com.su.downloader.ui
 
 import android.content.ClipboardManager
 import android.content.Context
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -13,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -30,8 +37,6 @@ import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -59,6 +64,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -81,6 +87,9 @@ import com.su.downloader.engine.YdlEngine
 import com.su.downloader.service.DownloadService
 import com.su.downloader.ui.components.GlassCard
 import com.su.downloader.ui.components.glassTextFieldColors
+import com.su.downloader.ui.glass.LiquidGlassDefaults
+import com.su.downloader.ui.glass.LiquidGlassSurface
+import com.su.downloader.ui.glass.LocalGlassSceneBackdrop
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -394,400 +403,417 @@ fun NewTaskSheet(onDismiss: () -> Unit) {
         // 全高长表单只交给 LazyColumn 滚动，避免与外层弹窗拖动争抢手势。
         // 未解析时仍保留原来的弹窗拖动与半展开体验。
         sheetGesturesEnabled = !hasParsedResult,
-        dragHandle = if (hasParsedResult) null else {
+        dragHandle = if (android.os.Build.VERSION.SDK_INT >= 33 || hasParsedResult) null else {
             { BottomSheetDefaults.DragHandle() }
         },
         // 玻璃面板质感(对齐设计稿 02):深色半透明面板 + 62% 遮罩
-        containerColor = if (dark) Color(0xF7131A30) else Color(0xFDFFFFFF),
+        containerColor = if (android.os.Build.VERSION.SDK_INT >= 33) Color.Transparent
+            else if (dark) Color(0xF7131A30) else Color(0xFDFFFFFF),
         scrimColor = Color(0x9E050812),
     ) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier
-                .fillMaxSize()
-                .imePadding(),
-            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                start = 20.dp,
-                end = 20.dp,
-                bottom = 30.dp,
-            ),
-            verticalArrangement = Arrangement.spacedBy(13.dp),
+        LiquidGlassSurface(
+            modifier = Modifier.fillMaxWidth(),
+            backdrop = LocalGlassSceneBackdrop.current,
+            shape = RoundedCornerShape(28.dp),
+            cornerRadius = 28.dp,
+            style = LiquidGlassDefaults.sheetStyle(),
         ) {
-            item(key = "header") { TaskSheetHeader(onDismiss) }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .imePadding(),
+                contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                    start = 20.dp,
+                    end = 20.dp,
+                    bottom = 30.dp,
+                ),
+                verticalArrangement = Arrangement.spacedBy(13.dp),
+            ) {
+                item(key = "header") {
+                    if (!hasParsedResult && android.os.Build.VERSION.SDK_INT >= 33) {
+                        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                            BottomSheetDefaults.DragHandle()
+                        }
+                    }
+                    TaskSheetHeader(onDismiss)
+                }
 
-            // 剪贴板链接提示条(链接框为空且检测到可提取链接时)
-            if (clipSuggestion != null && session.url.isBlank()) {
-                item(key = "clip") {
-                    val host = runCatching {
-                        android.net.Uri.parse(clipSuggestion).host
-                    }.getOrNull() ?: ""
-                    GlassCard {
-                        Row(
-                            Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 9.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(
-                                Icons.Outlined.Link,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(15.dp),
-                            )
-                            Column(
+                // 剪贴板链接提示条(链接框为空且检测到可提取链接时)
+                if (clipSuggestion != null && session.url.isBlank()) {
+                    item(key = "clip") {
+                        val host = runCatching {
+                            android.net.Uri.parse(clipSuggestion).host
+                        }.getOrNull() ?: ""
+                        GlassCard {
+                            Row(
                                 Modifier
-                                    .weight(1f)
-                                    .padding(start = 9.dp),
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    "检测到剪贴板链接",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                Icon(
+                                    Icons.Outlined.Link,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(15.dp),
                                 )
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(start = 9.dp),
+                                ) {
+                                    Text(
+                                        "检测到剪贴板链接",
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        host,
+                                        fontSize = 10.5.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
                                 Text(
-                                    host,
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    "填入",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .clickable {
+                                            session.replaceUrl(clipSuggestion.orEmpty())
+                                            clipSuggestion = null
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 5.dp),
                                 )
                             }
-                            Text(
-                                "填入",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .clickable {
-                                        session.replaceUrl(clipSuggestion.orEmpty())
-                                        clipSuggestion = null
-                                    }
-                                    .padding(horizontal = 8.dp, vertical = 5.dp),
-                            )
                         }
                     }
                 }
-            }
 
-            item(key = "link") { TaskLinkInput(context, focusRequester) }
+                item(key = "link") { TaskLinkInput(context, focusRequester) }
 
-            if (session.parsed == null) {
-                item(key = "parse-actions") { TaskParseActions(onParse = ::doParse) }
-            }
-
-            session.parseError?.let { error ->
-                item(key = "parse-error") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(MaterialTheme.colorScheme.error.copy(alpha = 0.09f))
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                    ) {
-                        Text(error, color = Color(0xFFFF919C), fontSize = 12.sp, lineHeight = 17.sp)
-                    }
-                }
-            }
-
-            session.parsed?.let { info ->
-                item(key = "preview") { ParsedVideoCard(info, context) }
-
-                // 文件名(对齐桌面版:可自定义,支持 %(title)s 等命名模板)
-                item(key = "filename") {
-                    TaskFilenameInput(
-                        value = customName,
-                        onValueChange = { customName = it },
-                        onFillTitle = { customName = Formatter.safeFilename(info.title) },
-                        folder = info.mediaKind.isGallery,
-                    )
+                if (session.parsed == null) {
+                    item(key = "parse-actions") { TaskParseActions(onParse = ::doParse) }
                 }
 
-                if (info.mediaKind.isGallery) {
-                    val allLabel = when (info.mediaKind) {
-                        MediaKind.GALLERY -> "全部原图"
-                        MediaKind.MULTI_VIDEO -> "全部视频"
-                        MediaKind.GIF -> "全部动图"
-                        MediaKind.LIVE_PHOTO -> "原图 + 动态视频"
-                        MediaKind.MIXED_GALLERY -> "全部原始内容"
-                        MediaKind.MIXED_MEDIA -> "全部图片和视频"
-                        MediaKind.ANIMATED_GIF -> "原始动图"
-                        MediaKind.VIDEO -> "全部内容"
-                    }
-                    val galleryOptions = buildList {
-                        if (info.motionCount > 0) {
-                            add(
-                                GallerySelection.SMART.name to
-                                    if (info.mediaKind == MediaKind.LIVE_PHOTO) {
-                                        "实况照片（推荐）"
-                                    } else {
-                                        "智能下载（推荐）"
-                                    },
-                            )
-                        }
-                        add(GallerySelection.ALL.name to allLabel)
-                        if (info.imageCount > 0 && info.videoCount > 0) {
-                            add(GallerySelection.STATIC_ONLY.name to "仅图片")
-                            add(GallerySelection.MOTION_ONLY.name to "仅视频")
-                        } else if (info.motionCount > 0) {
-                            add(GallerySelection.STATIC_ONLY.name to "仅原图")
-                            add(GallerySelection.MOTION_ONLY.name to "仅动态视频")
+                session.parseError?.let { error ->
+                    item(key = "parse-error") {
+                        Box(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(MaterialTheme.colorScheme.error.copy(alpha = 0.09f))
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                        ) {
+                            Text(error, color = Color(0xFFFF919C), fontSize = 12.sp, lineHeight = 17.sp)
                         }
                     }
-                    item(key = "gallery-content") {
-                        ChipGroup("下载内容", galleryOptions, gallerySelection.name) {
-                            gallerySelection = GallerySelection.from(it)
-                        }
-                    }
-                } else if (info.mediaKind == MediaKind.ANIMATED_GIF) {
-                    item(key = "animated-gif-content") {
-                        ChipGroup(
-                            "下载内容",
-                            listOf(
-                                "gif" to if (info.sourceExtension.equals("gif", true)) {
-                                    "保存原始 GIF"
-                                } else {
-                                    "保存为标准 GIF"
-                                },
-                            ),
-                            "gif",
-                        ) {}
-                    }
-                    item(key = "animated-gif-source") {
-                        Text(
-                            "原文件：${info.sourceExtension.ifBlank { "MP4" }.uppercase()} · " +
-                                Formatter.humanBytes(info.estimatedSize),
-                            fontSize = 11.5.sp,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                }
+
+                session.parsed?.let { info ->
+                    item(key = "preview") { ParsedVideoCard(info, context) }
+
+                    // 文件名(对齐桌面版:可自定义,支持 %(title)s 等命名模板)
+                    item(key = "filename") {
+                        TaskFilenameInput(
+                            value = customName,
+                            onValueChange = { customName = it },
+                            onFillTitle = { customName = Formatter.safeFilename(info.title) },
+                            folder = info.mediaKind.isGallery,
                         )
                     }
-                    if (!info.sourceExtension.equals("gif", true)) {
-                        item(key = "animated-gif-compression") {
-                            GlassCard {
-                                Row(
-                                    Modifier
-                                        .fillMaxWidth()
-                                        .padding(horizontal = 14.dp, vertical = 11.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Column(Modifier.weight(1f)) {
+
+                    if (info.mediaKind.isGallery) {
+                        val allLabel = when (info.mediaKind) {
+                            MediaKind.GALLERY -> "全部原图"
+                            MediaKind.MULTI_VIDEO -> "全部视频"
+                            MediaKind.GIF -> "全部动图"
+                            MediaKind.LIVE_PHOTO -> "原图 + 动态视频"
+                            MediaKind.MIXED_GALLERY -> "全部原始内容"
+                            MediaKind.MIXED_MEDIA -> "全部图片和视频"
+                            MediaKind.ANIMATED_GIF -> "原始动图"
+                            MediaKind.VIDEO -> "全部内容"
+                        }
+                        val galleryOptions = buildList {
+                            if (info.motionCount > 0) {
+                                add(
+                                    GallerySelection.SMART.name to
+                                        if (info.mediaKind == MediaKind.LIVE_PHOTO) {
+                                            "实况照片（推荐）"
+                                        } else {
+                                            "智能下载（推荐）"
+                                        },
+                                )
+                            }
+                            add(GallerySelection.ALL.name to allLabel)
+                            if (info.imageCount > 0 && info.videoCount > 0) {
+                                add(GallerySelection.STATIC_ONLY.name to "仅图片")
+                                add(GallerySelection.MOTION_ONLY.name to "仅视频")
+                            } else if (info.motionCount > 0) {
+                                add(GallerySelection.STATIC_ONLY.name to "仅原图")
+                                add(GallerySelection.MOTION_ONLY.name to "仅动态视频")
+                            }
+                        }
+                        item(key = "gallery-content") {
+                            ChipGroup("下载内容", galleryOptions, gallerySelection.name) {
+                                gallerySelection = GallerySelection.from(it)
+                            }
+                        }
+                    } else if (info.mediaKind == MediaKind.ANIMATED_GIF) {
+                        item(key = "animated-gif-content") {
+                            ChipGroup(
+                                "下载内容",
+                                listOf(
+                                    "gif" to if (info.sourceExtension.equals("gif", true)) {
+                                        "保存原始 GIF"
+                                    } else {
+                                        "保存为标准 GIF"
+                                    },
+                                ),
+                                "gif",
+                            ) {}
+                        }
+                        item(key = "animated-gif-source") {
+                            Text(
+                                "原文件：${info.sourceExtension.ifBlank { "MP4" }.uppercase()} · " +
+                                    Formatter.humanBytes(info.estimatedSize),
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
+                        if (!info.sourceExtension.equals("gif", true)) {
+                            item(key = "animated-gif-compression") {
+                                GlassCard {
+                                    Row(
+                                        Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 14.dp, vertical = 11.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                    ) {
+                                        Column(Modifier.weight(1f)) {
+                                            Text(
+                                                "压缩 GIF",
+                                                fontSize = 12.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            Text(
+                                                "按目标大小自动降低帧率、颜色数或分辨率",
+                                                fontSize = 10.5.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.padding(top = 3.dp),
+                                            )
+                                        }
+                                        Switch(
+                                            checked = gifCompressionEnabled,
+                                            onCheckedChange = { gifCompressionEnabled = it },
+                                        )
+                                    }
+                                }
+                            }
+                            if (gifCompressionEnabled) {
+                                item(key = "animated-gif-target") {
+                                    ChipGroup(
+                                        "目标大小",
+                                        listOf(
+                                            "5" to "5 MB",
+                                            "10" to "10 MB",
+                                            "20" to "20 MB",
+                                            "custom" to "自定义",
+                                        ),
+                                        gifTargetChoice,
+                                    ) { gifTargetChoice = it }
+                                }
+                                if (gifTargetChoice == "custom") {
+                                    item(key = "animated-gif-custom-target") {
+                                        OutlinedTextField(
+                                            value = gifCustomTargetMb,
+                                            onValueChange = { value ->
+                                                gifCustomTargetMb = value.filter { it.isDigit() || it == '.' }
+                                            },
+                                            label = { Text("自定义目标大小（MB）") },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            modifier = Modifier.fillMaxWidth(),
+                                            shape = RoundedCornerShape(14.dp),
+                                            colors = glassTextFieldColors(),
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "animated-gif-estimate") {
+                                val targetBytes = GifCompression.targetBytes(
+                                    if (gifTargetChoice == "custom") {
+                                        gifCustomTargetMb.toDoubleOrNull() ?: 10.0
+                                    } else {
+                                        gifTargetChoice.toDoubleOrNull() ?: 10.0
+                                    },
+                                )
+                                val estimate = GifCompression.estimateOutputRange(
+                                    sourceBytes = info.estimatedSize,
+                                    compressionEnabled = gifCompressionEnabled,
+                                    targetBytes = targetBytes,
+                                )
+                                GlassCard {
+                                    Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
                                         Text(
-                                            "压缩 GIF",
+                                            if (estimate.first > 0L) {
+                                                val prefix = if (gifCompressionEnabled) "预计压缩后" else "预计标准 GIF"
+                                                "$prefix ${Formatter.humanBytes(estimate.first)}～${Formatter.humanBytes(estimate.last)}"
+                                            } else {
+                                                "暂时无法预估 GIF 大小"
+                                            },
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             color = MaterialTheme.colorScheme.onSurface,
                                         )
+                                        if (gifCompressionEnabled) {
+                                            Text(
+                                                GifCompression.profileForTarget(targetBytes).summary,
+                                                fontSize = 10.5.sp,
+                                                color = MaterialTheme.colorScheme.primary,
+                                                modifier = Modifier.padding(top = 4.dp),
+                                            )
+                                        }
                                         Text(
-                                            "按目标大小自动降低帧率、颜色数或分辨率",
-                                            fontSize = 10.5.sp,
+                                            "GIF 无法按码率精确控制，最终大小以转换完成后显示为准",
+                                            fontSize = 10.sp,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(top = 3.dp),
+                                            modifier = Modifier.padding(top = 4.dp),
                                         )
                                     }
-                                    Switch(
-                                        checked = gifCompressionEnabled,
-                                        onCheckedChange = { gifCompressionEnabled = it },
-                                    )
                                 }
                             }
                         }
-                        if (gifCompressionEnabled) {
-                            item(key = "animated-gif-target") {
-                                ChipGroup(
-                                    "目标大小",
-                                    listOf(
-                                        "5" to "5 MB",
-                                        "10" to "10 MB",
-                                        "20" to "20 MB",
-                                        "custom" to "自定义",
-                                    ),
-                                    gifTargetChoice,
-                                ) { gifTargetChoice = it }
-                            }
-                            if (gifTargetChoice == "custom") {
-                                item(key = "animated-gif-custom-target") {
-                                    OutlinedTextField(
-                                        value = gifCustomTargetMb,
-                                        onValueChange = { value ->
-                                            gifCustomTargetMb = value.filter { it.isDigit() || it == '.' }
-                                        },
-                                        label = { Text("自定义目标大小（MB）") },
-                                        singleLine = true,
-                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(14.dp),
-                                        colors = glassTextFieldColors(),
-                                    )
-                                }
+                    } else {
+                        item(key = "content-type") {
+                            ChipGroup("下载内容", videoContentOptions, contentType.name) {
+                                contentTypeSel = DownloadType.from(it)
                             }
                         }
-                        item(key = "animated-gif-estimate") {
-                            val targetBytes = GifCompression.targetBytes(
-                                if (gifTargetChoice == "custom") {
-                                    gifCustomTargetMb.toDoubleOrNull() ?: 10.0
-                                } else {
-                                    gifTargetChoice.toDoubleOrNull() ?: 10.0
-                                },
-                            )
-                            val estimate = GifCompression.estimateOutputRange(
-                                sourceBytes = info.estimatedSize,
-                                compressionEnabled = gifCompressionEnabled,
-                                targetBytes = targetBytes,
-                            )
-                            GlassCard {
-                                Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+                        item(key = "quality") {
+                            ChipGroup("画质", qualityOptions, quality) { quality = it }
+                        }
+                        item(key = "format") {
+                            ChipGroup("格式", formatOptions, format) { format = it }
+                        }
+                    }
+
+                    // 保存位置(对齐桌面版"单任务目录":点击可改)
+                    item(key = "save-location") {
+                        GlassCard {
+                            Row(
+                                Modifier
+                                    .fillMaxWidth()
+                                    .clickable { editDir = true }
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Icon(
+                                    Icons.Outlined.FolderOpen,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(17.dp),
+                                )
+                                Column(
+                                    Modifier
+                                        .weight(1f)
+                                        .padding(start = 10.dp),
+                                ) {
                                     Text(
-                                        if (estimate.first > 0L) {
-                                            val prefix = if (gifCompressionEnabled) "预计压缩后" else "预计标准 GIF"
-                                            "$prefix ${Formatter.humanBytes(estimate.first)}～${Formatter.humanBytes(estimate.last)}"
-                                        } else {
-                                            "暂时无法预估 GIF 大小"
-                                        },
+                                        "保存位置",
                                         fontSize = 12.5.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
-                                    if (gifCompressionEnabled) {
-                                        Text(
-                                            GifCompression.profileForTarget(targetBytes).summary,
-                                            fontSize = 10.5.sp,
-                                            color = MaterialTheme.colorScheme.primary,
-                                            modifier = Modifier.padding(top = 4.dp),
-                                        )
-                                    }
                                     Text(
-                                        "GIF 无法按码率精确控制，最终大小以转换完成后显示为准",
-                                        fontSize = 10.sp,
+                                        run {
+                                            val root = if (config.autoClassify) {
+                                                "$baseDir/${SiteDirectories.forSite(info.site)}"
+                                            } else baseDir
+                                            if (info.mediaKind.isGallery) {
+                                                val folderName = customName.trim().ifBlank {
+                                                    Formatter.safeFilename(info.title)
+                                                }
+                                                "$root/$folderName"
+                                            } else root
+                                        },
+                                        fontSize = 10.5.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 4.dp),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(top = 3.dp),
                                     )
                                 }
+                                Text("修改", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
                             }
                         }
                     }
-                } else {
-                    item(key = "content-type") {
-                        ChipGroup("下载内容", videoContentOptions, contentType.name) {
-                            contentTypeSel = DownloadType.from(it)
-                        }
-                    }
-                    item(key = "quality") {
-                        ChipGroup("画质", qualityOptions, quality) { quality = it }
-                    }
-                    item(key = "format") {
-                        ChipGroup("格式", formatOptions, format) { format = it }
-                    }
-                }
 
-                // 保存位置(对齐桌面版"单任务目录":点击可改)
-                item(key = "save-location") {
-                    GlassCard {
-                        Row(
+                    item(key = "start") {
+                        Box(
                             Modifier
                                 .fillMaxWidth()
-                                .clickable { editDir = true }
-                                .padding(horizontal = 14.dp, vertical = 13.dp),
-                            verticalAlignment = Alignment.CenterVertically,
+                                .height(52.dp)
+                                .clip(RoundedCornerShape(15.dp))
+                                .background(Brush.horizontalGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
+                                .clickable { startDownload(info) },
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                Icons.Outlined.FolderOpen,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(17.dp),
-                            )
-                            Column(
-                                Modifier
-                                    .weight(1f)
-                                    .padding(start = 10.dp),
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
-                                Text(
-                                    "保存位置",
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                Icon(
+                                    Icons.Outlined.FileDownload,
+                                    contentDescription = null,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(19.dp),
                                 )
                                 Text(
-                                    run {
-                                        val root = if (config.autoClassify) {
-                                            "$baseDir/${SiteDirectories.forSite(info.site)}"
-                                        } else baseDir
-                                        if (info.mediaKind.isGallery) {
-                                            val folderName = customName.trim().ifBlank {
-                                                Formatter.safeFilename(info.title)
-                                            }
-                                            "$root/$folderName"
-                                        } else root
-                                    },
-                                    fontSize = 10.5.sp,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.padding(top = 3.dp),
+                                    if (info.mediaKind == MediaKind.ANIMATED_GIF) {
+                                        "下载 GIF 动图"
+                              } else if (info.mediaKind.isGallery) {
+                                  when (gallerySelection) {
+                                      GallerySelection.ALL -> when {
+                                          info.imageCount > 0 && info.videoCount > 0 ->
+                                              "下载全部 ${info.imageCount + info.videoCount} 项内容"
+                                          info.videoCount > 0 -> "下载全部 ${info.videoCount} 个视频"
+                                          else -> "下载全部 ${info.imageCount} 张图片"
+                                      }
+                                      GallerySelection.SMART -> if (info.mediaKind == MediaKind.LIVE_PHOTO) {
+                                          "下载 ${info.motionCount} 张实况照片"
+                                      } else {
+                                          "智能下载 ${info.imageCount} 项内容"
+                                      }
+                                      GallerySelection.STATIC_ONLY -> if (info.videoCount > 0) {
+                                          "下载 ${info.imageCount} 张图片"
+                                      } else {
+                                          "下载 ${info.imageCount} 张原图"
+                                      }
+                                      GallerySelection.MOTION_ONLY -> if (info.videoCount > 0) {
+                                          "下载 ${info.videoCount} 个视频"
+                                      } else {
+                                          "下载 ${info.motionCount} 个动态视频"
+                                      }
+                                  }
+                              } else "开始下载",
+                                    color = Color.White,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.Bold,
                                 )
                             }
-                            Text("修改", fontSize = 11.5.sp, color = MaterialTheme.colorScheme.primary)
-                        }
-                    }
-                }
-
-                item(key = "start") {
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .clip(RoundedCornerShape(15.dp))
-                            .background(Brush.horizontalGradient(listOf(Color(0xFF6878F3), Color(0xFF9B5DE5))))
-                            .clickable { startDownload(info) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Icon(
-                                Icons.Outlined.FileDownload,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(19.dp),
-                            )
-                            Text(
-                                if (info.mediaKind == MediaKind.ANIMATED_GIF) {
-                                    "下载 GIF 动图"
-                          } else if (info.mediaKind.isGallery) {
-                              when (gallerySelection) {
-                                  GallerySelection.ALL -> when {
-                                      info.imageCount > 0 && info.videoCount > 0 ->
-                                          "下载全部 ${info.imageCount + info.videoCount} 项内容"
-                                      info.videoCount > 0 -> "下载全部 ${info.videoCount} 个视频"
-                                      else -> "下载全部 ${info.imageCount} 张图片"
-                                  }
-                                  GallerySelection.SMART -> if (info.mediaKind == MediaKind.LIVE_PHOTO) {
-                                      "下载 ${info.motionCount} 张实况照片"
-                                  } else {
-                                      "智能下载 ${info.imageCount} 项内容"
-                                  }
-                                  GallerySelection.STATIC_ONLY -> if (info.videoCount > 0) {
-                                      "下载 ${info.imageCount} 张图片"
-                                  } else {
-                                      "下载 ${info.imageCount} 张原图"
-                                  }
-                                  GallerySelection.MOTION_ONLY -> if (info.videoCount > 0) {
-                                      "下载 ${info.videoCount} 个视频"
-                                  } else {
-                                      "下载 ${info.motionCount} 个动态视频"
-                                  }
-                              }
-                          } else "开始下载",
-                                color = Color.White,
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                            )
                         }
                     }
                 }
             }
         }
+
     }
 
     if (editDir) {
@@ -1139,25 +1165,45 @@ fun ChipGroup(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(bottom = 8.dp),
         )
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(
+            modifier = Modifier.selectableGroup(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
             options.forEach { (value, label) ->
-                FilterChip(
-                    selected = value == selected,
-                    onClick = { onSelect(value) },
-                    label = { Text(label, fontSize = 12.5.sp) },
-                    shape = RoundedCornerShape(11.dp),
-                    colors = FilterChipDefaults.filterChipColors(
-                        containerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.05f),
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.3f),
-                        selectedLabelColor = MaterialTheme.colorScheme.onSurface,
-                    ),
-                    border = FilterChipDefaults.filterChipBorder(
-                        enabled = true,
-                        selected = value == selected,
-                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                        selectedBorderColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.65f),
-                    ),
+                val interaction = remember(value) { MutableInteractionSource() }
+                val pressed by interaction.collectIsPressedAsState()
+                val pressure = animateFloatAsState(
+                    if (pressed) 1f else 0f,
+                    spring(dampingRatio = 0.72f, stiffness = 500f),
+                    label = "choiceChipPressure",
                 )
+                LiquidGlassSurface(
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .selectable(
+                            selected = value == selected,
+                            interactionSource = interaction,
+                            indication = null,
+                            role = Role.RadioButton,
+                            onClick = { onSelect(value) },
+                        ),
+                    shape = RoundedCornerShape(11.dp),
+                    cornerRadius = 11.dp,
+                    style = if (value == selected) LiquidGlassDefaults.selectionStyle()
+                        else LiquidGlassDefaults.controlStyle(),
+                    pressProgressProvider = { pressure.value },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        fontSize = 12.5.sp,
+                        fontWeight = if (value == selected) FontWeight.SemiBold else FontWeight.Normal,
+                        color = if (value == selected) MaterialTheme.colorScheme.onSurface
+                            else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                    )
+                }
             }
         }
     }

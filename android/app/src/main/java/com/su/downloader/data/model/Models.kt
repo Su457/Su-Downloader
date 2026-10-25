@@ -70,13 +70,14 @@ enum class MediaKind(val label: String) {
 /** 内容展示类型与实际下载实现分离，避免非抖音动图误入抖音图集下载器。 */
 enum class DownloadBackend {
     YTDLP,
+    DOUYIN_WEB,
     DOUYIN_GALLERY,
     TWITTER_MEDIA,
     XIAOHONGSHU_MEDIA;
 
     /** 多文件任务由协程管理目录和资源，普通单媒体仍直接交给 yt-dlp。 */
     val isCollection: Boolean
-        get() = this != YTDLP
+        get() = this in setOf(DOUYIN_GALLERY, TWITTER_MEDIA, XIAOHONGSHU_MEDIA)
 
     companion object {
         fun from(name: String?, site: String = "", mediaKind: MediaKind = MediaKind.VIDEO): DownloadBackend {

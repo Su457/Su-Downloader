@@ -180,6 +180,11 @@ class GlassComboBox(QComboBox):
         self._prepare_popup_container()
         self._remove_popup_shadow_margins()
 
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt API
+        # Prevent accidental option changes while the surrounding page scrolls.
+        # Ignoring the event lets the parent QScrollArea consume it instead.
+        event.ignore()
+
     def hidePopup(self) -> None:  # noqa: N802 - Qt API
         try:
             layout = self.view().window().layout()
@@ -244,6 +249,10 @@ class GlassComboBox(QComboBox):
 
 class GlassSpinBox(QSpinBox):
     """Spin box with theme-aware chevrons instead of native Windows arrows."""
+
+    def wheelEvent(self, event) -> None:  # noqa: N802 - Qt API
+        # Values should change only through the stepper buttons or keyboard.
+        event.ignore()
 
     def paintEvent(self, event: QPaintEvent) -> None:  # noqa: N802 - Qt API
         super().paintEvent(event)

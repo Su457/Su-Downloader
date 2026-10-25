@@ -3,6 +3,9 @@ package com.su.downloader.ui.components
 import android.content.ComponentName
 import android.content.Intent
 import android.provider.DocumentsContract
+import android.os.Build
+import com.su.downloader.ui.glass.LiquidGlassSurface
+import com.su.downloader.ui.glass.LiquidGlassDefaults
 
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -31,6 +34,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.sp
 import com.su.downloader.ui.theme.LocalIsDark
 import com.su.downloader.ui.theme.StatusColors
@@ -55,15 +59,24 @@ fun imageRequestOf(context: android.content.Context, url: String): coil.request.
 }
 
 /**
- * 轻量液态玻璃卡片。
+ * Android 13+ 使用真实折射玻璃，旧系统保留原有静态卡片。
  *
- * 只使用静态渐变与细描边营造层次，避免模糊、离屏渲染和持续动画带来的性能开销。
+ * 页面内卡片采样独立背景层，不包含卡片内容，避免循环录制。
  */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
+    shadowElevation: Dp? = null,
     content: @Composable () -> Unit,
 ) {
+    if (Build.VERSION.SDK_INT >= 33) {
+        val style = LiquidGlassDefaults.cardStyle()
+        LiquidGlassSurface(
+            modifier = modifier,
+            style = shadowElevation?.let { style.copy(shadowElevation = it) } ?: style,
+        ) { content() }
+        return
+    }
     val dark = LocalIsDark.current
     val shape = RoundedCornerShape(18.dp)
     val colors = MaterialTheme.colorScheme

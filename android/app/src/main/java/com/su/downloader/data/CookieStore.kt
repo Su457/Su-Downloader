@@ -4,9 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.util.AtomicFile
 import android.webkit.CookieManager
+import androidx.webkit.CookieManagerCompat
+import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * WebView 内置登录的 Cookie 存取。
@@ -149,6 +154,94 @@ object CookieStore {
                 if (name.isBlank() || value.isBlank()) null else name to value
             }
         }
+
+    private data class ExportCookie(
+        val name: String,
+        val value: String,
+        val domain: String,
+        val path: String,
+        val includeSubdomains: Boolean,
+        val secure: Boolean,
+        val httpOnly: Boolean,
+        val expiresAt: Long,
+    ) {
+        fun netscapeLine(): String {
+            val normalizedDomain = domain.removePrefix(".").lowercase()
+            val domainField = (if (httpOnly) HTTP_ONLY_PREFIX else "") +
+                (if (includeSubdomains) ".$normalizedDomain" else normalizedDomain)
+            return listOf(
+                domainField,
+                if (includeSubdomains) "TRUE" else "FALSE",
+                path.ifBlank { "/" },
+                if (secure) "TRUE" else "FALSE",
+                expiresAt.coerceAtLeast(0L).toString(),
+                name,
+                value,
+            ).joinToString("\t")
+        }
+    }
+
+    internal fun parseSetCookieForExport(
+        raw: String,
+        requestHost: String,
+        nowSeconds: Long = System.currentTimeMillis() / 1000,
+    ): String? {
+        val parts = raw.split(';').map(String::trim)
+        val nameValue = parts.firstOrNull().orEmpty()
+        val separator = nameValue.indexOf('=')
+        if (separator <= 0) return null
+        val name = nameValue.substring(0, separator).trim()
+        val value = nameValue.substring(separator + 1).trim()
+        if (name.isBlank() || value.isBlank()) return null
+
+        val attributes = linkedMapOf<String, String>()
+        val flags = hashSetOf<String>()
+        parts.drop(1).forEach { attribute ->
+            val index = attribute.indexOf('=')
+            if (index > 0) {
+                attributes[attribute.substring(0, index).trim().lowercase()] =
+                    attribute.substring(index + 1).trim()
+            } else if (attribute.isNotBlank()) {
+                flags += attribute.lowercase()
+            }
+        }
+        val domainAttribute = attributes["domain"]?.trim().orEmpty()
+        val includeSubdomains = domainAttribute.isNotBlank()
+        val domain = domainAttribute.removePrefix(".").ifBlank { requestHost }.lowercase()
+        if (!domainMatchesHost(domain, requestHost)) return null
+        val maxAge = attributes["max-age"]?.toLongOrNull()
+        val expiresAt = when {
+            maxAge != null -> (nowSeconds + maxAge).coerceAtLeast(0L)
+            attributes["expires"] != null -> parseCookieExpiry(attributes.getValue("expires"))
+            else -> 0L
+        }
+        return ExportCookie(
+            name = name,
+            value = value,
+            domain = domain,
+            path = attributes["path"].orEmpty().ifBlank { "/" },
+            includeSubdomains = includeSubdomains,
+            secure = "secure" in flags,
+            httpOnly = "httponly" in flags,
+            expiresAt = expiresAt,
+        ).netscapeLine()
+    }
+
+    private fun parseCookieExpiry(raw: String): Long {
+        val patterns = listOf(
+            "EEE, dd MMM yyyy HH:mm:ss zzz",
+            "EEE, dd-MMM-yyyy HH:mm:ss zzz",
+            "EEE MMM dd HH:mm:ss yyyy",
+        )
+        return patterns.firstNotNullOfOrNull { pattern ->
+            runCatching {
+                SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = true
+                    timeZone = TimeZone.getTimeZone("GMT")
+                }.parse(raw)?.time?.div(1000L)
+            }.getOrNull()
+        } ?: 0L
+    }
 
     /** Netscape 允许 expiry 为空表示会话 Cookie；非空非数字才是损坏记录。 */
     private fun isUnexpired(expiryText: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean {
@@ -351,12 +444,43 @@ object CookieStore {
         val domains = relatedDomains(host)
 
         // 先查规范根域；www 查询仅补充遗漏项，写入时仍归到正确根域。
-        val cookies = LinkedHashMap<String, Triple<String, String, String>>() // domain|name -> name,value,domain
+        val cookies = LinkedHashMap<String, ExportCookie>()
+        val canReadAttributes = WebViewFeature.isFeatureSupported(WebViewFeature.GET_COOKIE_INFO)
         domains.forEach { domain ->
             listOf(domain, "www.$domain").forEach { queryHost ->
                 listOf("https", "http").forEach { scheme ->
-                    manager.getCookie("$scheme://$queryHost")?.let(::cookieNameValuePairs)?.forEach { (name, value) ->
-                        cookies.putIfAbsent("$domain|$name", Triple(name, value, domain))
+                    val queryUrl = "$scheme://$queryHost/"
+                    if (canReadAttributes) {
+                        CookieManagerCompat.getCookieInfo(manager, queryUrl).forEach { raw ->
+                            val line = parseSetCookieForExport(raw, queryHost) ?: return@forEach
+                            val fields = line.split('\t')
+                            val cookieDomain = fields[0].removePrefix(HTTP_ONLY_PREFIX).removePrefix(".")
+                            val cookie = ExportCookie(
+                                name = fields[5],
+                                value = fields[6],
+                                domain = cookieDomain,
+                                path = fields[2],
+                                includeSubdomains = fields[1] == "TRUE",
+                                secure = fields[3] == "TRUE",
+                                httpOnly = fields[0].startsWith(HTTP_ONLY_PREFIX),
+                                expiresAt = fields[4].toLongOrNull() ?: 0L,
+                            )
+                            cookies["$cookieDomain|${cookie.path}|${cookie.name}"] = cookie
+                        }
+                    } else {
+                        manager.getCookie(queryUrl)?.let(::cookieNameValuePairs)?.forEach { (name, value) ->
+                            val cookie = ExportCookie(
+                                name = name,
+                                value = value,
+                                domain = domain,
+                                path = "/",
+                                includeSubdomains = true,
+                                secure = scheme == "https",
+                                httpOnly = false,
+                                expiresAt = 0L,
+                            )
+                            cookies.putIfAbsent("$domain|/|$name", cookie)
+                        }
                     }
                 }
             }
@@ -373,8 +497,8 @@ object CookieStore {
         }
         val hasKey = requiredGroups.isNotEmpty() && requiredGroups.all { alternatives ->
             alternatives.any { required ->
-                cookies.values.any { (name, _, domain) ->
-                    name == required && domainMatchesHost(domain, authRequestHost)
+                cookies.values.any { cookie ->
+                    cookie.name == required && domainMatchesHost(cookie.domain, authRequestHost)
                 }
             }
         }
@@ -412,10 +536,7 @@ object CookieStore {
                 lineDomain(line)?.let { d -> domains.none { domain -> sameSite(d, domain) } } != false
             }.filter(::isCookieLine)
 
-            val expiry = System.currentTimeMillis() / 1000 + 3600L * 24 * 730
-            val newLines = cookies.values.map { (name, value, domain) ->
-                ".$domain\tTRUE\t/\tTRUE\t$expiry\t$name\t$value"
-            }
+            val newLines = cookies.values.map(ExportCookie::netscapeLine)
             writeAtomically(
                 file,
                 (listOf("# Netscape HTTP Cookie File") + kept + newLines).joinToString("\n", postfix = "\n"),

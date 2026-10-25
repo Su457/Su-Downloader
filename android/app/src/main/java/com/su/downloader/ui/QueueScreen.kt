@@ -68,6 +68,8 @@ import com.su.downloader.ui.components.GlassCard
 import com.su.downloader.ui.components.GradientProgressBar
 import com.su.downloader.ui.components.SectionLabel
 import com.su.downloader.ui.components.StatusChip
+import com.su.downloader.ui.glass.LiquidGlassButton
+import com.su.downloader.ui.glass.LiquidGlassDefaults
 import java.io.File
 
 private val PLAYABLE_MEDIA_EXTENSIONS = setOf("mp4", "mkv", "webm", "gif")
@@ -192,7 +194,27 @@ fun QueueScreen(listState: LazyListState = rememberLazyListState()) {
         }
 
         // FAB:蓝紫渐变加号(对齐设计稿)
-        Box(
+        if (Build.VERSION.SDK_INT >= 33) LiquidGlassButton(
+            onClick = {
+                frozenTasks = liveTasks.value
+                showSheet = true
+            },
+            cornerRadius = 20.dp,
+            style = LiquidGlassDefaults.controlStyle(prominent = true),
+            modifier = Modifier
+                .align(Alignment.BottomEnd)
+                .padding(end = 20.dp, bottom = 105.dp)
+                .size(60.dp),
+        ) {
+            Icon(
+                Icons.Outlined.Add,
+                contentDescription = "新建任务",
+                tint = MaterialTheme.colorScheme.onSurface,
+                modifier = Modifier.size(28.dp),
+            )
+        }
+        /* Previous FAB retained only for pre-Android 13 installations. */
+        if (Build.VERSION.SDK_INT < 33) Box(
             Modifier
                 .align(Alignment.BottomEnd)
                 .padding(end = 20.dp, bottom = 105.dp)
@@ -257,6 +279,12 @@ private fun QueueHeader(activeCount: Int) {
 
 @Composable
 fun GlassIconButton(icon: @Composable () -> Unit, onClick: () -> Unit) {
+    if (Build.VERSION.SDK_INT >= 33) {
+        LiquidGlassButton(onClick = onClick, modifier = Modifier.size(40.dp), cornerRadius = 13.dp) {
+            icon()
+        }
+        return
+    }
     Box(
         Modifier
             .size(40.dp)

@@ -1,6 +1,7 @@
 package com.su.downloader.data
 
 import java.nio.file.Files
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertThrows
@@ -8,6 +9,26 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CookieStoreTest {
+
+    @Test
+    fun `set cookie export preserves browser attributes`() {
+        val line = CookieStore.parseSetCookieForExport(
+            "ttwid=value; Domain=.douyin.com; Path=/; Max-Age=3600; Secure; HttpOnly",
+            "www.douyin.com",
+            nowSeconds = 1_000L,
+        )
+        assertEquals("#HttpOnly_.douyin.com\tTRUE\t/\tTRUE\t4600\tttwid\tvalue", line)
+    }
+
+    @Test
+    fun `host only session cookie remains host only and unexpired`() {
+        val line = CookieStore.parseSetCookieForExport(
+            "sessionid=value; Path=/account",
+            "www.douyin.com",
+            nowSeconds = 1_000L,
+        )
+        assertEquals("www.douyin.com\tFALSE\t/account\tFALSE\t0\tsessionid\tvalue", line)
+    }
 
     @Test
     fun `x auth cookie must domain-match api host`() {
