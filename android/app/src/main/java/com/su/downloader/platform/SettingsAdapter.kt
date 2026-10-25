@@ -1,0 +1,144 @@
+package com.su.downloader.platform
+
+import com.su.downloader.data.ConfigStore
+
+internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?) {
+    store.update { prefs ->
+        when (key) {
+            "defaultDirectory" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected.isNotBlank()) { "保存目录不能为空" }
+                prefs[ConfigStore.Keys.defaultDirectory] = selected
+            }
+            "usePublicStorage" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.usePublicStorage] = selected
+            }
+            "defaultQuality" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("best","2160","1440","1080","720","480")) { "无效选项" }
+                prefs[ConfigStore.Keys.defaultQuality] = selected
+            }
+            "defaultFormat" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("mp4","mkv","webm","mp3","flac")) { "无效选项" }
+                prefs[ConfigStore.Keys.defaultFormat] = selected
+            }
+            "defaultContentType" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("VIDEO","VIDEO_SUBS","AUDIO","MP3")) { "无效选项" }
+                prefs[ConfigStore.Keys.defaultContentType] = selected
+            }
+            "autoUpdateYtdlp" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.autoUpdateYtdlp] = selected
+            }
+            "maxConcurrent" -> {
+                val selected = (value as? Number)?.toInt() ?: error("设置值必须为整数")
+                require(selected in 1..10) { "数值超出允许范围" }
+                prefs[ConfigStore.Keys.maxConcurrent] = selected
+            }
+            "retries" -> {
+                val selected = (value as? Number)?.toInt() ?: error("设置值必须为整数")
+                require(selected in 0..20) { "数值超出允许范围" }
+                prefs[ConfigStore.Keys.retries] = selected
+            }
+            "autoClassify" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.autoClassify] = selected
+            }
+            "conflictAction" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("rename","overwrite","skip")) { "无效选项" }
+                prefs[ConfigStore.Keys.conflictAction] = selected
+            }
+            "rateLimit" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                prefs[ConfigStore.Keys.rateLimit] = selected
+            }
+            "subtitleDownload" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.subtitleDownload] = selected
+            }
+            "subtitleEmbed" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.subtitleEmbed] = selected
+            }
+            "subtitleLanguage" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                prefs[ConfigStore.Keys.subtitleLanguage] = selected
+            }
+            "proxyEnabled" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.proxyEnabled] = selected
+            }
+            "proxyType" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("http","https","socks4","socks5")) { "无效选项" }
+                prefs[ConfigStore.Keys.proxyType] = selected
+            }
+            "proxyUrl" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                prefs[ConfigStore.Keys.proxyUrl] = selected
+            }
+            "autoAcquireDouyinCookie" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.autoAcquireDouyinCookie] = selected
+            }
+            "ytDlpArgs" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                prefs[ConfigStore.Keys.ytDlpArgs] = selected
+            }
+            "themeMode" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("system","light","dark")) { "无效选项" }
+                prefs[ConfigStore.Keys.themeMode] = selected
+            }
+            "themePreset" -> {
+                val selected = (value as? Number)?.toInt() ?: error("设置值必须为整数")
+                prefs[ConfigStore.Keys.themePreset] = selected
+            }
+            "dynamicColor" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.dynamicColor] = selected
+            }
+            "themeSeed" -> {
+                val selected = (value as? Number)?.toInt() ?: error("设置值必须为整数")
+                prefs[ConfigStore.Keys.themeSeed] = selected
+            }
+            "colorStyle" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("vivid","tinted","soft","monochrome")) { "无效选项" }
+                prefs[ConfigStore.Keys.colorStyle] = selected
+            }
+            "glassMode" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("none","standard","ultra")) { "无效选项" }
+                prefs[ConfigStore.Keys.glassMode] = selected
+            }
+            "pureBlack" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.pureBlack] = selected
+            }
+            "tabAnimation" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("fade","slide")) { "无效选项" }
+                prefs[ConfigStore.Keys.tabAnimation] = selected
+            }
+            "textScale" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("0.9","1.0","1.15","1.3")) { "无效选项" }
+                prefs[ConfigStore.Keys.textScale] = selected
+            }
+            "notifyOnComplete" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.notifyOnComplete] = selected
+            }
+            "persistentProgress" -> {
+                val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+                prefs[ConfigStore.Keys.persistentProgress] = selected
+            }
+            else -> error("未知设置项")
+        }
+    }
+}

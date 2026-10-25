@@ -34,6 +34,13 @@ data class AppConfig(
     val themeMode: String = "dark",
     val themePreset: Int = 0,
     val dynamicColor: Boolean = false,
+    // Flutter appearance additions; existing keys remain readable by the old UI.
+    val themeSeed: Int? = null,
+    val colorStyle: String = "vivid",
+    val glassMode: String = "standard",
+    val pureBlack: Boolean = false,
+    val tabAnimation: String = "fade",
+    val textScale: String = "1.0",
     // notify
     val notifyOnComplete: Boolean = true,
     val persistentProgress: Boolean = true,

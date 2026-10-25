@@ -41,6 +41,12 @@ class ConfigStore(private val context: Context) {
         val themeMode = stringPreferencesKey("appearance.theme_mode")
         val themePreset = intPreferencesKey("appearance.theme_preset")
         val dynamicColor = booleanPreferencesKey("appearance.dynamic_color")
+        val themeSeed = intPreferencesKey("appearance.theme_seed")
+        val colorStyle = stringPreferencesKey("appearance.color_style")
+        val glassMode = stringPreferencesKey("appearance.glass_mode")
+        val pureBlack = booleanPreferencesKey("appearance.pure_black")
+        val tabAnimation = stringPreferencesKey("appearance.tab_animation")
+        val textScale = stringPreferencesKey("appearance.text_scale")
         val notifyOnComplete = booleanPreferencesKey("notify.complete")
         val persistentProgress = booleanPreferencesKey("notify.persistent")
     }
@@ -69,6 +75,12 @@ class ConfigStore(private val context: Context) {
             themeMode = p[Keys.themeMode] ?: "dark",
             themePreset = p[Keys.themePreset] ?: 0,
             dynamicColor = p[Keys.dynamicColor] ?: false,
+            themeSeed = p[Keys.themeSeed],
+            colorStyle = p[Keys.colorStyle] ?: "vivid",
+            glassMode = p[Keys.glassMode] ?: "standard",
+            pureBlack = p[Keys.pureBlack] ?: false,
+            tabAnimation = p[Keys.tabAnimation] ?: "fade",
+            textScale = p[Keys.textScale] ?: "1.0",
             notifyOnComplete = p[Keys.notifyOnComplete] ?: true,
             persistentProgress = p[Keys.persistentProgress] ?: true,
         )

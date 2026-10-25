@@ -28,6 +28,8 @@
             </intent-filter>
         </activity>
 
+        <meta-data android:name="flutterEmbedding" android:value="2" />
+
         <service
             android:name=".service.DownloadService"
             android:exported="false"

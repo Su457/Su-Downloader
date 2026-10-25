@@ -10,8 +10,9 @@ pluginManagement {
 }
 
 dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
+        maven("https://storage.flutter-io.cn/download.flutter.io")
         google()
         mavenCentral()
         maven("https://maven.aliyun.com/repository/google")
@@ -21,3 +22,5 @@ dependencyResolutionManagement {
 
 rootProject.name = "SuDownloader"
 include(":app")
+
+apply(from = "../flutter_ui/.android/include_flutter.groovy")

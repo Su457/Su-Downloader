@@ -143,23 +143,34 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
             null, null, "id DESC", "500",
         ).use { cursor ->
             while (cursor.moveToNext()) {
-                list += HistoryRecord(
-                    id = cursor.getLong(0),
-                    taskId = cursor.getString(1),
-                    title = cursor.getString(2),
-                    url = cursor.getString(3),
-                    savePath = cursor.getString(4),
-                    fileSize = cursor.getLong(5),
-                    downloadTime = cursor.getString(6),
-                    status = cursor.getString(7),
-                    site = cursor.getString(8),
-                    thumbnail = cursor.getString(9),
-                    optionsJson = cursor.getString(10),
-                    error = cursor.getString(11),
-                )
+                list += readRecord(cursor)
             }
         }
         list
+    }
+
+    suspend fun recordById(id: Long): HistoryRecord? = withContext(Dispatchers.IO) {
+        readableDatabase.query("downloads", null, "id=?", arrayOf(id.toString()),
+            null, null, null, "1").use { cursor ->
+            if (cursor.moveToFirst()) readRecord(cursor) else null
+        }
+    }
+
+    private fun readRecord(cursor: android.database.Cursor): HistoryRecord {
+        return HistoryRecord(
+            id = cursor.getLong(0),
+            taskId = cursor.getString(1),
+            title = cursor.getString(2),
+            url = cursor.getString(3),
+            savePath = cursor.getString(4),
+            fileSize = cursor.getLong(5),
+            downloadTime = cursor.getString(6),
+            status = cursor.getString(7),
+            site = cursor.getString(8),
+            thumbnail = cursor.getString(9),
+            optionsJson = cursor.getString(10),
+            error = cursor.getString(11),
+        )
     }
 
     companion object {

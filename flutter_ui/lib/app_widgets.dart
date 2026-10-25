@@ -1,0 +1,239 @@
+export 'package:fl_clash/ui/icons/app_glyphs.dart';
+export 'package:fl_clash/ui/icons/glyph_icon.dart';
+export 'package:fl_clash/ui/icons/glyph.dart';
+import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:fl_clash/ui/icons/glyph_icon.dart';
+
+import 'dart:io';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:fl_clash/ui/ui.dart';
+
+import 'native_api.dart';
+
+export 'package:material_ui/material_ui.dart';
+export 'package:fl_clash/ui/ui.dart';
+
+export 'native_api.dart';
+
+Future<T?> perform<T>(BuildContext context, Future<T> Function() action) async {
+  try {
+    return await action();
+  } catch (e) {
+    if (context.mounted) {
+      final message = e.toString().replaceFirst(
+        RegExp(r'^PlatformException\([^,]+, '),
+        '',
+      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+    return null;
+  }
+}
+
+String bytes(num value) {
+  if (value < 1024) return '${value.toInt()} B';
+  if (value < 1048576) return '${(value / 1024).toStringAsFixed(1)} KB';
+  if (value < 1073741824) return '${(value / 1048576).toStringAsFixed(1)} MB';
+  return '${(value / 1073741824).toStringAsFixed(2)} GB';
+}
+
+String statusLabel(String status) =>
+    const {
+      'queued': '等待中',
+      'starting': '准备中',
+      'downloading': '下载中',
+      'paused': '已暂停',
+      'processing': '处理中',
+      'cancelling': '正在取消',
+      'cancelled': '已取消',
+      'completed': '已完成',
+      'failed': '失败',
+    }[status] ??
+    status;
+
+class AppList extends StatelessWidget {
+  const AppList({super.key, required this.children, this.controller});
+  final List<Widget> children;
+  final ScrollController? controller;
+  @override
+  Widget build(BuildContext context) => ListView.separated(
+    controller: controller,
+    padding: EdgeInsets.fromLTRB(
+      16,
+      context.contentTopPadding,
+      16,
+      24 + context.bottomInset,
+    ),
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    itemCount: children.length,
+    separatorBuilder: (_, _) => const SizedBox(height: 10),
+    itemBuilder: (_, i) => children[i],
+  );
+}
+
+class SurfaceCard extends StatelessWidget {
+  const SurfaceCard({super.key, required this.child, this.onTap});
+  final Widget child;
+  final VoidCallback? onTap;
+  @override
+  Widget build(BuildContext context) => CommonCard(
+    radius: AppCorner.xl,
+    padding: const EdgeInsets.all(16),
+    onPressed: onTap,
+    child: child,
+  );
+}
+
+class EmptyCard extends StatelessWidget {
+  const EmptyCard(this.title, this.description, {super.key, this.action});
+  final String title, description;
+  final Widget? action;
+  @override
+  Widget build(BuildContext context) => SurfaceCard(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(vertical: 30),
+      child: Column(
+        children: [
+          GlyphIcon(
+            AppGlyphs.cloudDownload,
+            size: 40,
+            color: context.colorScheme.primary,
+          ),
+          const SizedBox(height: 16),
+          Text(title, style: AppTextStyle.headline.of(context)),
+          const SizedBox(height: 8),
+          Text(
+            description,
+            textAlign: TextAlign.center,
+            style: AppTextStyle.footnote
+                .of(context)
+                .copyWith(color: context.colorScheme.onSurfaceVariant),
+          ),
+          if (action != null)
+            Padding(padding: const EdgeInsets.only(top: 16), child: action!),
+        ],
+      ),
+    ),
+  );
+}
+
+class NativeThumbnail extends StatelessWidget {
+  const NativeThumbnail({super.key, required this.api, required this.url});
+  final NativeApi api;
+  final String url;
+  @override
+  Widget build(BuildContext context) => ClipPath(
+    clipper: ShapeBorderClipper(shape: AppShape.md),
+    child: SizedBox(
+      width: 100,
+      height: 70,
+      child: ColoredBox(
+        color: context.colorScheme.surfaceContainerHigh,
+        child: FutureBuilder<String?>(
+          future: api.thumbnail(url),
+          builder: (context, snapshot) {
+            Widget fallback() => Center(
+              child: GlyphIcon(
+                AppGlyphs.photos,
+                color: context.colorScheme.onSurfaceVariant,
+              ),
+            );
+            if (!snapshot.hasData) return fallback();
+            return Image.file(
+              File(snapshot.data!),
+              fit: BoxFit.cover,
+              cacheWidth: 400,
+              errorBuilder: (_, _, _) => fallback(),
+            );
+          },
+        ),
+      ),
+    ),
+  );
+}
+
+Future<bool> confirm(
+  BuildContext context,
+  String title,
+  String message, {
+  String accept = '确认',
+  bool destructive = false,
+}) async =>
+    await showFloatingDialog<bool>(
+      context: context,
+      child: Builder(
+        builder: (dialogContext) => CommonDialog(
+          title: title,
+          destructive: destructive,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, false),
+              child: const Text('取消'),
+            ),
+            TextButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: Text(accept),
+            ),
+          ],
+          child: Text(message),
+        ),
+      ),
+    ) ??
+    false;
+
+Future<void> showDetails(BuildContext context, NativeApi api, Data task) =>
+    showSheet<void>(
+      context: context,
+      builder: (_) => CommonScaffold(
+        title: '任务详情',
+        body: AppList(
+          children: [
+            SurfaceCard(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    task.text('title'),
+                    style: AppTextStyle.headline.of(context),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(statusLabel(task.text('status'))),
+                  const SizedBox(height: 8),
+                  SelectableText(task.text('url')),
+                  const SizedBox(height: 12),
+                  SelectableText(
+                    task.text('resultPath', task.text('outputDir')),
+                  ),
+                  if (task.text('error').isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 12),
+                      child: SelectableText(task.text('error')),
+                    ),
+                ],
+              ),
+            ),
+            for (final action in (task['actions'] as List? ?? []))
+              SurfaceCard(
+                onTap: () => perform(
+                  context,
+                  () => api.taskAction(task.text('taskId'), '$action'),
+                ),
+                child: Text(
+                  const {
+                        'pause': '暂停',
+                        'resume': '继续',
+                        'cancel': '取消任务',
+                        'retry': '重新下载',
+                        'open': '播放 / 打开',
+                        'folder': '打开所在文件夹',
+                        'remove': '从队列移除',
+                      }['$action'] ??
+                      '$action',
+                ),
+              ),
+          ],
+        ),
+      ),
+    );

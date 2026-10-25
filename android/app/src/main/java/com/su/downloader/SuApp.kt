@@ -35,6 +35,8 @@ class SuApp : Application(), ImageLoaderFactory {
     lateinit var queueManager: QueueManager
         private set
 
+    val downloadActions by lazy { com.su.downloader.platform.DownloadActions(this) }
+
     override fun onCreate() {
         super.onCreate()
         instance = this

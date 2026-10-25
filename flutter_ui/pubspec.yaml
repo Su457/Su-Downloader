@@ -1,0 +1,29 @@
+name: flutter_ui
+description: Su Downloader Android interface.
+publish_to: none
+version: 1.6.0+9
+environment:
+  sdk: '>=3.13.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  flutter_localizations:
+    sdk: flutter
+  material_ui: 1.5.0
+  collection: 1.19.1
+  dynamic_color:
+    path: packages/dynamic_color
+  fl_clash:
+    path: packages/flclash_ui
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+  flutter_lints: 6.0.0
+flutter:
+  uses-material-design: true
+  assets:
+    - LICENSE
+  module:
+    androidX: true
+    androidPackage: com.su.downloader.flutter_ui
+    iosBundleIdentifier: com.su.downloader.flutterUi
