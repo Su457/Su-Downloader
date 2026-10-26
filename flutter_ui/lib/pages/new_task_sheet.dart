@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import '../app_widgets.dart';
+import '../media_options.dart';
 
 class NewTaskSheet extends StatefulWidget {
   const NewTaskSheet({super.key, required this.api});
@@ -14,15 +15,35 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   late final Data options = widget.api.draftOptions;
   bool submitting = false;
   bool wasAutomatic = false;
+  String? submittedText;
   @override
   void initState() {
     super.initState();
     link = TextEditingController(text: widget.api.parsing.value.text('url'));
     widget.api.parsing.addListener(onParseChanged);
+    onParseChanged();
   }
 
   void onParseChanged() {
     final state = widget.api.parsing.value;
+    if (submittedText != null &&
+        (state.flag('parsing') || state['parsed'] != null)) {
+      if (link.text == submittedText && state.text('url').isNotEmpty) {
+        final url = state.text('url');
+        link.value = TextEditingValue(
+          text: url,
+          selection: TextSelection.collapsed(offset: url.length),
+        );
+      }
+      submittedText = null;
+    }
+    final info = dataOf(state['parsed']);
+    if (isCollection(info)) {
+      final choices = galleryChoices(info);
+      if (!choices.any((v) => v.$1 == options['gallerySelection'])) {
+        options['gallerySelection'] = defaultGallerySelection(info);
+      }
+    }
     if (state.flag('autoDownload')) wasAutomatic = true;
     if (wasAutomatic &&
         !state.flag('parsing') &&
@@ -44,6 +65,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   Future<void> parse(bool auto) async {
     FocusManager.instance.primaryFocus?.unfocus();
     wasAutomatic = auto;
+    submittedText = link.text;
     await perform(
       context,
       () => widget.api.call<Object?>('parse', {
@@ -75,25 +97,37 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     String key,
     List<(String, String)> values,
     String fallback,
-  ) => Column(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      Text(title, style: AppTextStyle.footnote.of(context)),
-      const SizedBox(height: 8),
-      Wrap(
-        spacing: 8,
-        runSpacing: 6,
-        children: [
-          for (final value in values)
-            ChoiceChip(
-              label: Text(value.$2),
-              selected: option(key, fallback) == value.$1,
-              onSelected: (_) => setState(() => options[key] = value.$1),
-            ),
-        ],
-      ),
-    ],
-  );
+  ) {
+    var selected = option(key, fallback);
+    if (key == 'contentType' && selected == 'MP3') selected = 'AUDIO';
+    void change(String value) => setState(() {
+      options[key] = value;
+      if (key == 'contentType') {
+        final audio = value == 'AUDIO';
+        final current = option(
+          'format',
+          widget.api.settings.value.text('defaultFormat', 'mp4'),
+        );
+        if (audio && !['mp3', 'flac'].contains(current)) {
+          options['format'] = 'mp3';
+        }
+        if (!audio && !['mp4', 'mkv', 'webm'].contains(current)) {
+          options['format'] = 'mp4';
+        }
+      }
+    });
+    return ListItem<String>.options(
+      title: Text(title),
+      padding: EdgeInsets.zero,
+      options: values.map((v) => v.$1).toList(),
+      value: selected,
+      textBuilder: (value) => values
+          .firstWhere((v) => v.$1 == value, orElse: () => values.first)
+          .$2,
+      onChanged: change,
+    );
+  }
+
   Future<void> advanced(Data info) async {
     final draft = Map<String, dynamic>.of(options);
     final saved = await showSheet<bool>(
@@ -122,8 +156,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       final parsing = state.flag('parsing');
       final hasResult = info.isNotEmpty;
       final kind = info.text('mediaKind');
-      final collection =
-          kind.isNotEmpty && !['VIDEO', 'ANIMATED_GIF'].contains(kind);
+      final collection = isCollection(info);
       final audio = ['AUDIO', 'MP3'].contains(
         option('contentType', config.text('defaultContentType', 'VIDEO')),
       );
@@ -140,228 +173,249 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       );
       return CommonScaffold(
         title: hasResult ? '选择下载内容' : '新建下载',
-        body: Column(
-          children: [
-            Expanded(
-              child: AppList(
-                children: [
-                  SurfaceCard(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        TextField(
-                          controller: link,
-                          maxLines: 3,
-                          minLines: 1,
-                          decoration: InputDecoration(
-                            labelText: '视频或分享链接',
-                            hintText: '粘贴链接，或包含链接的分享文字',
-                            suffixIcon: IconButton(
-                              tooltip: '从剪贴板粘贴',
-                              icon: const GlyphIcon(AppGlyphs.paste),
-                              onPressed: () async {
-                                final text = await perform(
+        body: Builder(
+          builder: (bodyContext) => Padding(
+            padding: EdgeInsets.only(top: bodyContext.contentTopPadding),
+            child: Column(
+              children: [
+                Expanded(
+                  child: AppList(
+                    topPadding: 8,
+                    bottomPadding: 12,
+                    children: [
+                      SurfaceCard(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            TextField(
+                              controller: link,
+                              maxLines: 3,
+                              minLines: 1,
+                              decoration: InputDecoration(
+                                hintText: '粘贴分享链接',
+                                suffixIcon: IconButton(
+                                  tooltip: '从剪贴板粘贴',
+                                  icon: const GlyphIcon(AppGlyphs.paste),
+                                  onPressed: () async {
+                                    final text = await perform(
+                                      context,
+                                      () =>
+                                          widget.api.call<String>('clipboard'),
+                                    );
+                                    if (mounted && text != null) {
+                                      submittedText = null;
+                                      link.text = text;
+                                      await widget.api.call<Object?>(
+                                        'replaceUrl',
+                                        {'url': text},
+                                      );
+                                    }
+                                  },
+                                ),
+                              ),
+                              onChanged: (value) {
+                                submittedText = null;
+                                perform(
                                   context,
-                                  () => widget.api.call<String>('clipboard'),
+                                  () => widget.api.call<Object?>('replaceUrl', {
+                                    'url': value,
+                                  }),
                                 );
-                                if (mounted && text != null) {
-                                  link.text = text;
-                                  await widget.api.call<Object?>('replaceUrl', {
-                                    'url': text,
-                                  });
-                                }
                               },
                             ),
-                          ),
-                          onChanged: (value) => perform(
-                            context,
-                            () => widget.api.call<Object?>('replaceUrl', {
-                              'url': value,
-                            }),
-                          ),
-                        ),
-                        const SizedBox(height: 10),
-                        Row(
-                          children: [
-                            const Spacer(),
+
                             if (parsing)
-                              TextButton(
-                                onPressed: () => perform(
-                                  context,
-                                  () => widget.api.call<Object?>('cancelParse'),
+                              Padding(
+                                padding: const EdgeInsets.only(top: 8),
+                                child: Row(
+                                  spacing: 12,
+                                  children: [
+                                    const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    ),
+                                    const Expanded(child: Text('正在解析，收起后继续')),
+                                    IconButton(
+                                      tooltip: '停止解析',
+                                      icon: const GlyphIcon(AppGlyphs.block),
+                                      onPressed: () => perform(
+                                        context,
+                                        () => widget.api.call<Object?>(
+                                          'cancelParse',
+                                        ),
+                                      ),
+                                    ),
+                                  ],
                                 ),
-                                child: const Text('停止解析'),
                               ),
                           ],
                         ),
-                        if (parsing)
-                          const Padding(
-                            padding: EdgeInsets.only(top: 8),
-                            child: Row(
-                              spacing: 12,
-                              children: [
-                                SizedBox(
-                                  width: 18,
-                                  height: 18,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
+                      ),
+                      if (state.text('error').isNotEmpty)
+                        SurfaceCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                state.text('error'),
+                                style: TextStyle(
+                                  color: context.colorScheme.error,
                                 ),
-                                Expanded(child: Text('正在解析，收起面板后仍会继续')),
+                              ),
+                              const SizedBox(height: 8),
+                              const Text('可以检查网络、登录对应站点，或在设置中更新引擎后重试。'),
+                              TextButton(
+                                onPressed: parsing ? null : () => parse(false),
+                                child: const Text('重试解析'),
+                              ),
+                            ],
+                          ),
+                        ),
+                      if (hasResult) ...[
+                        SurfaceCard(
+                          child: Row(
+                            spacing: 12,
+                            children: [
+                              NativeThumbnail(
+                                api: widget.api,
+                                url: info.text('thumbnail'),
+                              ),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      info.text('title'),
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: AppTextStyle.headline.of(context),
+                                    ),
+                                    const SizedBox(height: 8),
+                                    Text(
+                                      '${info.text('site')} · ${info.text('uploader')}',
+                                    ),
+                                    Text(
+                                      '${mediaSummary(info)}${info.number('estimatedSize') > 0 ? ' · 预估 ${bytes(info.number('estimatedSize'))}' : ''}',
+                                      style: AppTextStyle.footnote.of(context),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        SurfaceCard(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 16,
+                            children: [
+                              if (collection)
+                                choice(
+                                  '下载内容',
+                                  'gallerySelection',
+                                  galleryChoices(info),
+                                  defaultGallerySelection(info),
+                                )
+                              else if (kind == 'ANIMATED_GIF')
+                                const Text('保存为标准 GIF 动图')
+                              else ...[
+                                choice('下载内容', 'contentType', const [
+                                  ('VIDEO', '视频'),
+                                  ('VIDEO_SUBS', '视频＋字幕'),
+                                  ('AUDIO', '音频'),
+                                ], config.text('defaultContentType', 'VIDEO')),
+                                if (!audio)
+                                  choice('清晰度', 'quality', const [
+                                    ('best', '自动最佳'),
+                                    ('2160', '4K'),
+                                    ('1440', '2K'),
+                                    ('1080', '1080p'),
+                                    ('720', '720p'),
+                                    ('480', '480p'),
+                                  ], config.text('defaultQuality', 'best')),
+                                choice('格式', 'format', formatChoices, format),
                               ],
+                            ],
+                          ),
+                        ),
+                        SurfaceCard(
+                          onTap: () => advanced(info),
+                          child: const Row(
+                            children: [
+                              Expanded(child: Text('更多选项')),
+                              GlyphIcon(AppGlyphs.chevronForward),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                  child: SafeArea(
+                    top: false,
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '保存到 $directory',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTextStyle.caption1.of(context),
+                        ),
+                        const SizedBox(height: 10),
+                        SizedBox(
+                          width: double.infinity,
+                          child: ElasticPress(
+                            child: FilledButton(
+                              onPressed: submitting || parsing
+                                  ? null
+                                  : hasResult
+                                  ? enqueue
+                                  : () => parse(false),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 13,
+                                ),
+                                child: Text(
+                                  submitting
+                                      ? '正在加入队列…'
+                                      : parsing
+                                      ? '正在解析…'
+                                      : hasResult
+                                      ? collection
+                                            ? downloadLabel(
+                                                info,
+                                                option(
+                                                  'gallerySelection',
+                                                  defaultGallerySelection(info),
+                                                ),
+                                              )
+                                            : kind == 'ANIMATED_GIF'
+                                            ? '下载 GIF 动图'
+                                            : '开始下载'
+                                      : '解析并选择',
+                                ),
+                              ),
                             ),
+                          ),
+                        ),
+                        if (!hasResult && !parsing)
+                          TextButton(
+                            onPressed: () => parse(true),
+                            child: const Text('按默认设置直接下载'),
                           ),
                       ],
                     ),
                   ),
-                  if (state.text('error').isNotEmpty)
-                    SurfaceCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            state.text('error'),
-                            style: TextStyle(color: context.colorScheme.error),
-                          ),
-                          const SizedBox(height: 8),
-                          const Text('可以检查网络、登录对应站点，或在设置中更新引擎后重试。'),
-                          TextButton(
-                            onPressed: parsing ? null : () => parse(false),
-                            child: const Text('重试解析'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  if (hasResult) ...[
-                    SurfaceCard(
-                      child: Row(
-                        spacing: 12,
-                        children: [
-                          NativeThumbnail(
-                            api: widget.api,
-                            url: info.text('thumbnail'),
-                          ),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  info.text('title'),
-                                  maxLines: 2,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: AppTextStyle.headline.of(context),
-                                ),
-                                const SizedBox(height: 8),
-                                Text(
-                                  '${info.text('site')} · ${info.text('uploader')}',
-                                ),
-                                Text(
-                                  '预估 ${bytes(info.number('estimatedSize'))}',
-                                  style: AppTextStyle.footnote.of(context),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    SurfaceCard(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        spacing: 16,
-                        children: [
-                          if (collection)
-                            choice('下载内容', 'gallerySelection', [
-                              const ('ALL', '全部内容'),
-                              if (info.number('motionCount') > 0)
-                                const ('SMART', '实况照片'),
-                              const ('STATIC_ONLY', '仅原图'),
-                              const ('MOTION_ONLY', '仅动态视频'),
-                            ], info.number('motionCount') > 0 ? 'SMART' : 'ALL')
-                          else if (kind == 'ANIMATED_GIF')
-                            const Text('保存为标准 GIF 动图')
-                          else ...[
-                            choice('下载内容', 'contentType', const [
-                              ('VIDEO', '仅视频'),
-                              ('VIDEO_SUBS', '视频＋字幕'),
-                              ('AUDIO', '仅音频'),
-                              ('MP3', 'MP3'),
-                            ], config.text('defaultContentType', 'VIDEO')),
-                            if (!audio)
-                              choice('清晰度', 'quality', const [
-                                ('best', '自动最佳'),
-                                ('2160', '4K'),
-                                ('1440', '2K'),
-                                ('1080', '1080p'),
-                                ('720', '720p'),
-                                ('480', '480p'),
-                              ], config.text('defaultQuality', 'best')),
-                            choice('格式', 'format', formatChoices, format),
-                          ],
-                        ],
-                      ),
-                    ),
-                    SurfaceCard(
-                      onTap: () => advanced(info),
-                      child: const Row(
-                        children: [
-                          Expanded(child: Text('更多选项')),
-                          GlyphIcon(AppGlyphs.chevronForward),
-                        ],
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-              child: SafeArea(
-                top: false,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '保存到 $directory',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: AppTextStyle.caption1.of(context),
-                    ),
-                    const SizedBox(height: 10),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElasticPress(
-                        child: FilledButton(
-                          onPressed: submitting || parsing
-                              ? null
-                              : hasResult
-                              ? enqueue
-                              : () => parse(false),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 13),
-                            child: Text(
-                              submitting
-                                  ? '正在加入队列…'
-                                  : parsing
-                                  ? '正在解析…'
-                                  : hasResult
-                                  ? '开始下载'
-                                  : '解析并选择',
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (!hasResult && !parsing)
-                      TextButton(
-                        onPressed: () => parse(true),
-                        child: const Text('按默认设置直接下载'),
-                      ),
-                  ],
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       );
     },

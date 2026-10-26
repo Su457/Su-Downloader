@@ -54,7 +54,14 @@ String statusLabel(String status) =>
     status;
 
 class AppList extends StatelessWidget {
-  const AppList({super.key, required this.children, this.controller});
+  const AppList({
+    super.key,
+    required this.children,
+    this.controller,
+    this.topPadding,
+    this.bottomPadding,
+  });
+  final double? topPadding, bottomPadding;
   final List<Widget> children;
   final ScrollController? controller;
   @override
@@ -62,9 +69,9 @@ class AppList extends StatelessWidget {
     controller: controller,
     padding: EdgeInsets.fromLTRB(
       16,
-      context.contentTopPadding,
+      topPadding ?? context.contentTopPadding,
       16,
-      24 + context.bottomInset,
+      bottomPadding ?? 24 + context.bottomInset,
     ),
     keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
     itemCount: children.length,
