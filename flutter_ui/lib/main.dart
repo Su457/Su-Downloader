@@ -1,5 +1,8 @@
+import 'dart:convert';
+import 'dart:developer' as developer;
+
 import 'package:flutter/foundation.dart'
-    show LicenseRegistry, LicenseEntryWithLineBreaks;
+    show LicenseRegistry, LicenseEntryWithLineBreaks, kDebugMode;
 import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
@@ -22,7 +25,25 @@ void main() {
       'FlClash UI / Su Downloader Android',
     ], await rootBundle.loadString('LICENSE'));
   });
-  runApp(SuDownloaderApp(api: NativeApi()));
+  final api = NativeApi();
+  if (kDebugMode) {
+    // Local debug VM only. AOT removes this branch in release builds.
+    developer.registerExtension('ext.su.bridge', (method, params) async {
+      try {
+        final args = dataOf(jsonDecode(params['args'] ?? '{}'));
+        final result = await api.call<Object?>(params['command']!, args);
+        return developer.ServiceExtensionResponse.result(
+          jsonEncode({'result': result}),
+        );
+      } catch (e) {
+        return developer.ServiceExtensionResponse.error(
+          developer.ServiceExtensionResponse.extensionError,
+          e.toString(),
+        );
+      }
+    });
+  }
+  runApp(SuDownloaderApp(api: api));
 }
 
 const themeSeeds = <int>[
@@ -194,58 +215,75 @@ class _HomeState extends State<_Home> {
   }
 
   @override
-  Widget build(BuildContext context) => Material(
-    color: SurfaceLevel.page.colorOf(context.colorScheme),
-    child: Stack(
-      children: [
-        Positioned.fill(
-          child: BottomInsetScope(
-            inset: NavigationDock.insetOf(context),
-            child: Stack(
-              children: [
-                for (var i = 0; i < pages.length; i++)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      ignoring: i != index,
-                      child: ExcludeSemantics(
-                        excluding: i != index,
-                        child: AnimatedOpacity(
-                          opacity: i == index ? 1 : 0,
-                          duration: context.motionDuration(fadeTabDuration),
-                          curve: fadeTabCurve,
-                          child: TickerMode(
-                            enabled: i == index,
-                            child: PageActivityScope(
-                              isActive: i == index,
-                              child: pages[i],
+  Widget build(BuildContext context) {
+    final slide =
+        widget.api.settings.value.text('tabAnimation', 'fade') == 'slide';
+    final duration = context.motionDuration(
+      slide ? const Duration(milliseconds: 300) : fadeTabDuration,
+    );
+    return Material(
+      color: SurfaceLevel.page.colorOf(context.colorScheme),
+      child: Stack(
+        children: [
+          Positioned.fill(
+            child: BottomInsetScope(
+              inset: NavigationDock.insetOf(context),
+              child: Stack(
+                children: [
+                  for (var i = 0; i < pages.length; i++)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        ignoring: i != index,
+                        child: ExcludeSemantics(
+                          excluding: i != index,
+                          child: AnimatedOpacity(
+                            opacity: i == index ? 1 : 0,
+                            duration: duration,
+                            curve: fadeTabCurve,
+                            child: AnimatedSlide(
+                              offset: slide && i != index
+                                  ? Offset(i < index ? -.25 : .25, 0)
+                                  : Offset.zero,
+                              duration: duration,
+                              curve: Curves.easeOut,
+                              child: TickerMode(
+                                enabled: i == index,
+                                child: PageActivityScope(
+                                  isActive: i == index,
+                                  child: pages[i],
+                                ),
+                              ),
                             ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                ],
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 8,
+            child: NavigationDock(
+              selectedIndex: index,
+              onSelected: select,
+              destinations: const [
+                NavigationDockDestination(
+                  glyph: AppGlyphs.cloudDownload,
+                  label: '下载',
+                ),
+                NavigationDockDestination(glyph: AppGlyphs.clock, label: '历史'),
+                NavigationDockDestination(
+                  glyph: AppGlyphs.settings,
+                  label: '设置',
+                ),
               ],
             ),
           ),
-        ),
-        Positioned(
-          left: 0,
-          right: 0,
-          bottom: 8,
-          child: NavigationDock(
-            selectedIndex: index,
-            onSelected: select,
-            destinations: const [
-              NavigationDockDestination(
-                glyph: AppGlyphs.cloudDownload,
-                label: '下载',
-              ),
-              NavigationDockDestination(glyph: AppGlyphs.clock, label: '历史'),
-              NavigationDockDestination(glyph: AppGlyphs.settings, label: '设置'),
-            ],
-          ),
-        ),
-      ],
-    ),
-  );
+        ],
+      ),
+    );
+  }
 }

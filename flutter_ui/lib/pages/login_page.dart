@@ -11,6 +11,13 @@ class LoginPickerPage extends StatefulWidget {
 
 class _LoginPickerPageState extends State<LoginPickerPage> {
   List<Data> sites = [];
+  final custom = TextEditingController();
+  @override
+  void dispose() {
+    custom.dispose();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -30,6 +37,41 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
     title: '登录账号',
     body: AppList(
       children: [
+        SurfaceCard(
+          child: Row(
+            spacing: 12,
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: custom,
+                  keyboardType: TextInputType.url,
+                  decoration: const InputDecoration(
+                    labelText: '自定义站点',
+                    hintText: 'https://example.com',
+                  ),
+                ),
+              ),
+              TextButton(
+                onPressed: () {
+                  final raw = custom.text.trim();
+                  final uri = Uri.tryParse(
+                    raw.contains('://') ? raw : 'https://$raw',
+                  );
+                  if (uri == null ||
+                      !['http', 'https'].contains(uri.scheme) ||
+                      uri.host.isEmpty) {
+                    return;
+                  }
+                  BaseNavigator.push(
+                    context,
+                    LoginPage(site: {'name': uri.host, 'url': uri.toString()}),
+                  );
+                },
+                child: const Text('打开'),
+              ),
+            ],
+          ),
+        ),
         const SurfaceCard(
           child: Text('选择站点，在网页中完成登录。登录凭证自动保存在本机，也可点击右上角手动保存。'),
         ),
@@ -125,7 +167,10 @@ class _LoginPageState extends State<LoginPage> {
           Expanded(
             child: AndroidView(
               viewType: 'com.su.downloader/login',
-              creationParams: {'site': widget.site.text('name')},
+              creationParams: {
+                'site': widget.site.text('name'),
+                'url': widget.site.text('url'),
+              },
               creationParamsCodec: const StandardMessageCodec(),
               onPlatformViewCreated: created,
             ),

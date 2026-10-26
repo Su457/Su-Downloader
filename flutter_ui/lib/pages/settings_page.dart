@@ -1,3 +1,4 @@
+import 'appearance_page.dart';
 import '../app_widgets.dart';
 import 'login_page.dart';
 
@@ -285,77 +286,57 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
   final target = GlobalKey();
   bool revealed = false;
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Data>(
-    valueListenable: widget.api.settings,
-    builder: (context, config, _) {
-      if (!revealed && widget.focusKey != null) {
-        revealed = true;
-        WidgetsBinding.instance.addPostFrameCallback((_) {
-          final c = target.currentContext;
-          if (c != null) {
-            Scrollable.ensureVisible(
-              c,
-              duration: context.motionDuration(
-                const Duration(milliseconds: 300),
-              ),
-              alignment: .25,
-            );
-          }
-        });
-      }
-      return CommonScaffold(
-        title: widget.group,
-        body: AppList(
-          children: [
-            if (widget.group == '外观与交互')
-              SurfaceCard(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text('主题预览', style: AppTextStyle.headline.of(context)),
-                    const SizedBox(height: 12),
-                    Row(
-                      spacing: 12,
-                      children: [
-                        const Expanded(child: Text('颜色、材质与动效即时生效')),
-                        ElasticPress(
-                          child: FilledButton(
-                            onPressed: () {},
-                            child: const Text('主要操作'),
-                          ),
-                        ),
-                      ],
+  Widget build(BuildContext context) => widget.group == '外观与交互'
+      ? AppearancePage(api: widget.api, focusKey: widget.focusKey)
+      : ValueListenableBuilder<Data>(
+          valueListenable: widget.api.settings,
+          builder: (context, config, _) {
+            if (!revealed && widget.focusKey != null) {
+              revealed = true;
+              WidgetsBinding.instance.addPostFrameCallback((_) {
+                final c = target.currentContext;
+                if (c != null) {
+                  Scrollable.ensureVisible(
+                    c,
+                    duration: context.motionDuration(
+                      const Duration(milliseconds: 300),
                     ),
-                  ],
-                ),
+                    alignment: .25,
+                  );
+                }
+              });
+            }
+            return CommonScaffold(
+              title: widget.group,
+              body: AppList(
+                children: [
+                  for (final spec in settingGroups[widget.group]!)
+                    if ((!['proxyUrl', 'proxyType'].contains(spec.key) ||
+                            config.flag('proxyEnabled')) ||
+                        spec.key == widget.focusKey)
+                      _SettingRow(
+                        key: spec.key == widget.focusKey ? target : null,
+                        api: widget.api,
+                        spec: spec,
+                        config: config,
+                      ),
+                  if (widget.group == '存储与文件')
+                    SurfaceCard(
+                      child: Text(
+                        config.flag('storagePermission')
+                            ? '公共下载目录访问已授权。实际保存位置会显示在新建下载面板中。'
+                            : '未授予公共目录访问时，文件会保存到应用目录。开启公共目录后可前往系统设置授权。',
+                      ),
+                    ),
+                  if (widget.group == '网络与登录')
+                    const SurfaceCard(
+                      child: Text('国内站点和相关 CDN 按现有规则直连；Cookie 只保存在本机。'),
+                    ),
+                ],
               ),
-            for (final spec in settingGroups[widget.group]!)
-              if ((!['proxyUrl', 'proxyType'].contains(spec.key) ||
-                      config.flag('proxyEnabled')) ||
-                  spec.key == widget.focusKey)
-                _SettingRow(
-                  key: spec.key == widget.focusKey ? target : null,
-                  api: widget.api,
-                  spec: spec,
-                  config: config,
-                ),
-            if (widget.group == '存储与文件')
-              SurfaceCard(
-                child: Text(
-                  config.flag('storagePermission')
-                      ? '公共下载目录访问已授权。实际保存位置会显示在新建下载面板中。'
-                      : '未授予公共目录访问时，文件会保存到应用目录。开启公共目录后可前往系统设置授权。',
-                ),
-              ),
-            if (widget.group == '网络与登录')
-              const SurfaceCard(
-                child: Text('国内站点和相关 CDN 按现有规则直连；Cookie 只保存在本机。'),
-              ),
-          ],
-        ),
-      );
-    },
-  );
+            );
+          },
+        );
 }
 
 class _SettingRow extends StatelessWidget {

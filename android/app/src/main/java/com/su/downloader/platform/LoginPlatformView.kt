@@ -13,19 +13,20 @@ import kotlinx.coroutines.*
 class LoginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
         val site = (args as? Map<*, *>)?.get("site") as? String ?: "YouTube"
-        return LoginPlatformView(context, messenger, viewId, site)
+        return LoginPlatformView(context, messenger, viewId, site, (args as? Map<*, *>)?.get("url") as? String)
     }
 }
 
 @SuppressLint("SetJavaScriptEnabled")
 private class LoginPlatformView(
-    context: Context, messenger: BinaryMessenger, id: Int, private val site: String,
+    context: Context, messenger: BinaryMessenger, id: Int, private val site: String, customUrl: String?,
 ) : PlatformView, MethodChannel.MethodCallHandler {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val channel = MethodChannel(messenger, "com.su.downloader/login/$id")
     private val web = WebView(context)
-    private val domain = CookieStore.SITES[site] ?: error("不支持的站点")
-    private val startUrl = when (site) {
+    private val domain = CookieStore.SITES[site] ?: android.net.Uri.parse(customUrl.orEmpty()).host
+        ?.takeIf { android.net.Uri.parse(customUrl).scheme in setOf("http", "https") } ?: error("站点地址无效")
+    private val startUrl = if (!CookieStore.SITES.containsKey(site)) customUrl!! else when (site) {
         "Bilibili" -> "https://passport.bilibili.com/login"
         "小红书" -> "https://www.xiaohongshu.com/explore"
         else -> "https://$domain"
@@ -39,7 +40,7 @@ private class LoginPlatformView(
     private var creatorSaveStarted = false
     private var disposed = false
     private val authKey get() = when (site) { "YouTube" -> "SAPISID"; "Bilibili" -> "SESSDATA"; "X" -> "auth_token"; else -> "" }
-    private val cookieUrl get() = if (site == "X") "https://x.com" else "https://$domain"
+    private val cookieUrl get() = if (site == "X") "https://x.com" else if (CookieStore.SITES.containsKey(site)) "https://$domain" else startUrl
 
     init {
         channel.setMethodCallHandler(this)
@@ -54,6 +55,7 @@ private class LoginPlatformView(
             }
         }
         CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
+        web.webChromeClient = WebChromeClient()
         web.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
                 request.url.scheme !in setOf("http", "https")
@@ -61,6 +63,10 @@ private class LoginPlatformView(
                 url = newUrl; error = null; publish()
             }
             override fun onPageFinished(view: WebView, newUrl: String) {
+                if (newUrl == "about:blank") {
+                    if (view.canGoBack()) view.goBack() else view.loadUrl(startUrl)
+                    return
+                }
                 url = newUrl; publish()
                 val host = android.net.Uri.parse(newUrl).host.orEmpty()
                 if (site == "抖音" && SuApp.queueManager.config.autoAcquireDouyinCookie) {
@@ -114,7 +120,7 @@ private class LoginPlatformView(
         saving = true; error = null; publish()
         try {
             CookieManager.getInstance().flush()
-            val result = CookieStore.saveFromWebView(web.context, cookieUrl, authKey)
+            val result = CookieStore.saveFromWebView(web.context, cookieUrl, authKey.ifBlank { null })
             val usable = when (site) {
                 "X" -> CookieStore.hasUsableXAuth(web.context)
                 "YouTube" -> CookieStore.hasUsableYouTubeAuth(web.context)

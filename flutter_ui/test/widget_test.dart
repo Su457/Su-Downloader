@@ -179,4 +179,34 @@ void main() {
       isTrue,
     );
   });
+  testWidgets('appearance uses upstream previews and palette', (tester) async {
+    final api = FakeApi();
+    await openApp(tester, api);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('外观与交互'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('主题颜色').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('添加颜色').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.text('网格'), findsOneWidget);
+    expect(find.text('光谱'), findsOneWidget);
+    expect(find.text('滑块'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('paste button stays inside the right side of the link field', (
+    tester,
+  ) async {
+    await openApp(tester, FakeApi());
+    await tester.tap(find.text('新建下载').hitTestable().first);
+    await tester.pumpAndSettle();
+    final paste = find.byTooltip('从剪贴板粘贴').hitTestable().first;
+    final rect = tester.getRect(find.byType(TextField).hitTestable().first);
+    final center = tester.getCenter(paste);
+    expect(rect.contains(center), isTrue);
+    expect(center.dx, greaterThan(rect.center.dx));
+    expect(find.text('从剪贴板粘贴'), findsNothing);
+  });
 }

@@ -95,15 +95,22 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     ],
   );
   Future<void> advanced(Data info) async {
-    await showSheet<void>(
+    final draft = Map<String, dynamic>.of(options);
+    final saved = await showSheet<bool>(
       context: context,
       builder: (_) => _TaskAdvanced(
-        options: options,
+        options: draft,
         config: widget.api.settings.value,
         info: info,
       ),
     );
-    if (mounted) setState(() {});
+    if (mounted && saved == true) {
+      setState(() {
+        options
+          ..clear()
+          ..addAll(draft);
+      });
+    }
   }
 
   @override
@@ -146,9 +153,25 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                           controller: link,
                           maxLines: 3,
                           minLines: 1,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: '视频或分享链接',
                             hintText: '粘贴链接，或包含链接的分享文字',
+                            suffixIcon: IconButton(
+                              tooltip: '从剪贴板粘贴',
+                              icon: const GlyphIcon(AppGlyphs.paste),
+                              onPressed: () async {
+                                final text = await perform(
+                                  context,
+                                  () => widget.api.call<String>('clipboard'),
+                                );
+                                if (mounted && text != null) {
+                                  link.text = text;
+                                  await widget.api.call<Object?>('replaceUrl', {
+                                    'url': text,
+                                  });
+                                }
+                              },
+                            ),
                           ),
                           onChanged: (value) => perform(
                             context,
@@ -160,20 +183,6 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                         const SizedBox(height: 10),
                         Row(
                           children: [
-                            TextButton(
-                              onPressed: () async {
-                                final text = await widget.api.call<String>(
-                                  'clipboard',
-                                );
-                                if (mounted && text != null) {
-                                  link.text = text;
-                                  await widget.api.call<Object?>('replaceUrl', {
-                                    'url': text,
-                                  });
-                                }
-                              },
-                              child: const Text('从剪贴板粘贴'),
-                            ),
                             const Spacer(),
                             if (parsing)
                               TextButton(
@@ -405,7 +414,7 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
       'subtitleLanguages': languages.text,
       'gifTargetMb': gifMb.text,
     });
-    Navigator.of(context).pop();
+    Navigator.of(context).pop(true);
   }
 
   @override

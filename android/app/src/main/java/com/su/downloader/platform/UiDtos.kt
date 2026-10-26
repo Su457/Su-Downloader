@@ -74,6 +74,7 @@ internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "themePreset" to themePreset,
     "dynamicColor" to dynamicColor,
     "themeSeed" to themeSeed?.toLong()?.and(0xFFFFFFFFL),
+    "themeColors" to themeColors,
     "colorStyle" to colorStyle,
     "glassMode" to glassMode,
     "pureBlack" to pureBlack,

@@ -23,5 +23,13 @@ Destructive file commands accept record IDs only.
 
 Checks: `flutter analyze`, `flutter test`, and Android
 `build.bat testDebugUnitTest assembleDebug`.
-The debug-only preview currently launches with
-`adb shell am start -n com.su.downloader/.FlutterPreviewActivity`.
+The launcher now uses Flutter. For a signed APK that coexists with the old app,
+run `android/build.bat assemblePreview`. Its application ID is
+`com.su.downloader.preview` and its launcher label is `Su Downloader 预览版`.
+History, cookies, preferences and download storage are isolated from the installed
+original app. `assembleRelease` retains the original application ID for a later
+approved upgrade.
+
+The debug VM exposes `ext.su.bridge` behind the compile-time `kDebugMode`
+constant; AOT release/preview builds remove it. `tool/android_bridge_smoke.py`
+uses it to exercise the real native channels on an isolated emulator only.

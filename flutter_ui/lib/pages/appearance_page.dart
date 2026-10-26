@@ -1,0 +1,474 @@
+import 'dart:convert';
+
+import '../app_widgets.dart';
+import '../flclash_theme/theme_preview.dart';
+import '../flclash_theme/color_swatch.dart';
+import '../flclash_theme/palette.dart';
+
+const defaultThemeColors = [
+  0xFF007AFF,
+  0xFFCB30E0,
+  0xFFFF2D55,
+  0xFFFF383C,
+  0xFFFF8D28,
+  0xFFFFCC00,
+  0xFF34C759,
+  0xFF8E8E93,
+];
+const legacySeeds = [
+  0xFF8D9BFF,
+  0xFF3BC6CE,
+  0xFF3CBE82,
+  0xFFEC82B4,
+  0xFFF0924E,
+  0xFFEF6B6B,
+  0xFFDDB13F,
+  0xFF8AA3CC,
+];
+String? sectionFor(String? key) => switch (key) {
+  'themeMode' || 'pureBlack' => '模式与底色',
+  'themeSeed' || 'dynamicColor' || 'colorStyle' => '主题颜色',
+  'glassMode' || 'tabAnimation' => '材质与切换',
+  'textScale' => '文字大小',
+  _ => null,
+};
+
+class AppearancePage extends StatelessWidget {
+  const AppearancePage({
+    super.key,
+    required this.api,
+    this.section,
+    this.focusKey,
+  });
+  final NativeApi api;
+  final String? section, focusKey;
+  Future<void> update(BuildContext context, String key, Object value) =>
+      perform(context, () => api.setSetting(key, value));
+  ColorScheme scheme(
+    Data config,
+    Brightness brightness, {
+    bool? black,
+    Color? seed,
+  }) => seededColorScheme(
+    seedColor:
+        seed ??
+        Color(
+          config.number(
+            'themeSeed',
+            legacySeeds[config.number('themePreset').clamp(0, 7)],
+          ),
+        ),
+    brightness: brightness,
+    style: ColorStyle.values.firstWhere(
+      (s) => s.name == config.text('colorStyle'),
+      orElse: () => ColorStyle.vivid,
+    ),
+  ).toPureBlack(black ?? config.flag('pureBlack'));
+  Widget thumb(Data config, ColorScheme color, {bool? glass}) =>
+      MiniScreenThumb(
+        screen: MiniScreen(
+          colorScheme: color,
+          floatingBar: true,
+          liquidGlass: glass ?? config.text('glassMode', 'standard') != 'none',
+        ),
+      );
+  List<int> colors(Data config) {
+    try {
+      final parsed = jsonDecode(config.text('themeColors', '[]')) as List;
+      if (parsed.isNotEmpty) {
+        return parsed.cast<num>().map((v) => v.toInt()).toList();
+      }
+    } catch (_) {}
+    return List.of(defaultThemeColors);
+  }
+
+  Future<void> custom(BuildContext context, Data config, {int? editing}) async {
+    final value = await showSheet<int>(
+      context: context,
+      props: const SheetProps(detents: [.9]),
+      builder: (_) => CustomThemeColor(
+        initial: Color(editing ?? config.number('themeSeed', 0xFF007AFF)),
+        preview: (color) => Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          spacing: 20,
+          children: [
+            for (final b in Brightness.values)
+              SizedBox(
+                width: 72,
+                height: 96,
+                child: ClipRSuperellipse(
+                  borderRadius: AppRadius.md,
+                  child: MiniScreen(
+                    colorScheme: scheme(config, b, seed: color),
+                    floatingBar: true,
+                    liquidGlass: config.text('glassMode', 'standard') != 'none',
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+    if (value == null || !context.mounted) return;
+    final list = colors(config);
+    if (editing != null) list.remove(editing);
+    if (!list.contains(value)) list.add(value);
+    await update(context, 'themeColors', jsonEncode(list));
+    if (context.mounted) await update(context, 'themeSeed', value);
+    if (context.mounted) await update(context, 'dynamicColor', false);
+  }
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Data>(
+    valueListenable: api.settings,
+    builder: (context, config, _) {
+      final part = section ?? sectionFor(focusKey);
+      final light = scheme(config, Brightness.light);
+      final dark = scheme(config, Brightness.dark);
+      final current = context.colorScheme;
+      final content = <Widget>[];
+      if (part == null) {
+        content.add(ThemeLivePreview(config: config, scheme: current));
+        for (final row in const [
+          ('模式与底色', '跟随系统、浅色、深色与纯黑'),
+          ('主题颜色', '预设颜色、自定义色盘与配色风格'),
+          ('材质与切换', '玻璃效果与页面动效'),
+          ('文字大小', '即时预览与缩放'),
+        ]) {
+          content.add(
+            SurfaceCard(
+              onTap: () => BaseNavigator.push(
+                context,
+                AppearancePage(api: api, section: row.$1),
+              ),
+              child: ListTile(
+                contentPadding: EdgeInsets.zero,
+                title: Text(row.$1),
+                subtitle: Text(row.$2),
+                trailing: const GlyphIcon(AppGlyphs.chevronForward),
+              ),
+            ),
+          );
+        }
+      } else if (part == '模式与底色') {
+        content.add(
+          PreviewChoiceGroup<String>(
+            info: const Info(label: '主题模式', glyph: AppGlyphs.sun),
+            value: config.text('themeMode', 'dark'),
+            choices: [
+              PreviewChoice(
+                value: 'system',
+                label: '跟随系统',
+                pictogram: MiniScreenThumb(
+                  screen: MiniSplitScreen(
+                    light: MiniScreen(colorScheme: light, floatingBar: true),
+                    dark: MiniScreen(colorScheme: dark, floatingBar: true),
+                  ),
+                ),
+              ),
+              PreviewChoice(
+                value: 'light',
+                label: '浅色',
+                pictogram: thumb(config, light),
+              ),
+              PreviewChoice(
+                value: 'dark',
+                label: '深色',
+                pictogram: thumb(config, dark),
+              ),
+            ],
+            onChanged: (v) => update(context, 'themeMode', v),
+          ),
+        );
+        content.add(
+          PreviewChoiceGroup<bool>(
+            info: const Info(label: '纯黑模式', glyph: AppGlyphs.pureBlack),
+            value: config.flag('pureBlack'),
+            choices: [
+              for (final black in [false, true])
+                PreviewChoice(
+                  value: black,
+                  label: black ? '纯黑' : '标准',
+                  pictogram: thumb(
+                    config,
+                    scheme(config, Brightness.dark, black: black),
+                  ),
+                ),
+            ],
+            onChanged: (v) => update(context, 'pureBlack', v),
+          ),
+        );
+      } else if (part == '主题颜色') {
+        final palette = colors(config);
+        content.add(
+          SurfaceCard(
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 12,
+              children: [
+                ThemeColorSwatch(
+                  color: null,
+                  systemColor: current.primary,
+                  isSelected: config.flag('dynamicColor'),
+                  label: '跟随系统取色',
+                  onPressed: () => update(context, 'dynamicColor', true),
+                ),
+                for (final color in palette)
+                  ThemeColorSwatch(
+                    color: Color(color),
+                    systemColor: current.primary,
+                    isSelected:
+                        !config.flag('dynamicColor') &&
+                        config.number('themeSeed', 0xFF8D9BFF) == color,
+                    label: Color(color).hex,
+                    onPressed: () async {
+                      await update(context, 'themeSeed', color);
+                      if (context.mounted) {
+                        await update(context, 'dynamicColor', false);
+                      }
+                    },
+                    menuItems: [
+                      CommonPopupMenuItem(
+                        glyph: AppGlyphs.edit,
+                        label: '编辑',
+                        onPressed: () =>
+                            custom(context, config, editing: color),
+                      ),
+                      CommonPopupMenuItem(
+                        glyph: AppGlyphs.delete,
+                        label: '删除',
+                        danger: true,
+                        onPressed: () async {
+                          if (await confirm(
+                                context,
+                                '删除颜色？',
+                                '从预设颜色中移除此颜色。',
+                                accept: '删除',
+                                destructive: true,
+                              ) &&
+                              context.mounted) {
+                            palette.remove(color);
+                            if (palette.isEmpty) palette.add(0xFF007AFF);
+                            await update(
+                              context,
+                              'themeColors',
+                              jsonEncode(palette),
+                            );
+                            if (context.mounted &&
+                                config.number('themeSeed') == color) {
+                              await update(context, 'themeSeed', palette.first);
+                            }
+                          }
+                        },
+                      ),
+                    ],
+                  ),
+                AddColorButton(onPressed: () => custom(context, config)),
+              ],
+            ),
+          ),
+        );
+        content.add(
+          PreviewChoiceGroup<String>(
+            info: const Info(label: '配色风格', glyph: AppGlyphs.palette),
+            value: config.text('colorStyle', 'vivid'),
+            choices: [
+              for (final entry in const [
+                ('vivid', '鲜明'),
+                ('tinted', '染色'),
+                ('soft', '柔和'),
+                ('monochrome', '单色'),
+              ])
+                PreviewChoice(
+                  value: entry.$1,
+                  label: entry.$2,
+                  pictogram: MiniScreenThumb(
+                    screen: MiniScreen(
+                      colorScheme: seededColorScheme(
+                        seedColor: Color(
+                          config.number('themeSeed', 0xFF8D9BFF),
+                        ),
+                        brightness: current.brightness,
+                        style: ColorStyle.values.byName(entry.$1),
+                      ),
+                      floatingBar: true,
+                      liquidGlass: config.text('glassMode') != 'none',
+                    ),
+                  ),
+                ),
+            ],
+            onChanged: (v) => update(context, 'colorStyle', v),
+          ),
+        );
+        content.add(
+          TextButton(
+            onPressed: () async {
+              if (await confirm(
+                    context,
+                    '恢复默认颜色？',
+                    '恢复 FlClash 默认主题色与鲜明配色风格。',
+                    accept: '恢复默认',
+                  ) &&
+                  context.mounted) {
+                await update(context, 'themeSeed', 0xFF007AFF);
+                if (context.mounted) {
+                  await update(context, 'colorStyle', 'vivid');
+                }
+                if (context.mounted) {
+                  await update(
+                    context,
+                    'themeColors',
+                    jsonEncode(defaultThemeColors),
+                  );
+                }
+                if (context.mounted) {
+                  await update(context, 'dynamicColor', false);
+                }
+              }
+            },
+            child: const Text('恢复默认颜色'),
+          ),
+        );
+      } else if (part == '材质与切换') {
+        content.add(
+          PreviewChoiceGroup<String>(
+            info: const Info(label: '玻璃效果', glyph: AppGlyphs.liquidGlass),
+            value: config.text('glassMode', 'standard'),
+            choices: [
+              for (final entry in const [
+                ('none', '关闭'),
+                ('standard', '标准'),
+                ('ultra', '完整'),
+              ])
+                PreviewChoice(
+                  value: entry.$1,
+                  label: entry.$2,
+                  pictogram: thumb(config, current, glass: entry.$1 != 'none'),
+                ),
+            ],
+            onChanged: (v) => update(context, 'glassMode', v),
+          ),
+        );
+        content.add(
+          PreviewChoiceGroup<String>(
+            info: const Info(label: '页面切换', glyph: AppGlyphs.motion),
+            value: config.text('tabAnimation', 'fade'),
+            choices: [
+              for (final entry in const [('slide', '滑动'), ('fade', '淡入淡出')])
+                PreviewChoice(
+                  value: entry.$1,
+                  label: entry.$2,
+                  pictogram: MiniScreenThumb(
+                    screen: MiniScreen(
+                      colorScheme: current,
+                      floatingBar: true,
+                      liquidGlass: config.text('glassMode') != 'none',
+                      selected: 1,
+                      previous: 0,
+                      progress: .55,
+                      tabAnimation: TabAnimation.values.byName(entry.$1),
+                    ),
+                  ),
+                ),
+            ],
+            onChanged: (v) => update(context, 'tabAnimation', v),
+          ),
+        );
+        content.add(ThemeLivePreview(config: config, scheme: current));
+      } else {
+        final scale = (double.tryParse(config.text('textScale', '1')) ?? 1)
+            .clamp(.85, 1.4);
+        content.add(
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                MediaQuery(
+                  data: MediaQuery.of(context)
+                      .copyWith(textScaler: TextScaler.linear(scale)),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text('Aa', style: AppTextStyle.title1.of(context)),
+                      const SizedBox(height: 8),
+                      const Text('下载、历史、设置。调整到舒适的文字大小。'),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 16),
+                Text('${(scale * 100).round()}%'),
+                SliderTheme(
+                  data: SliderDefaultsM3(context),
+                  child: Slider(
+                    min: .85,
+                    max: 1.4,
+                    divisions: 11,
+                    value: scale,
+                    onChanged: (v) =>
+                        update(context, 'textScale', v.toStringAsFixed(2)),
+                  ),
+                ),
+                const Text('同时尊重系统字号；系统关闭动画时会减弱界面动效。'),
+              ],
+            ),
+          ),
+        );
+      }
+      return CommonScaffold(
+        title: part ?? '外观与交互',
+        body: AppList(children: content),
+      );
+    },
+  );
+}
+
+class CustomThemeColor extends StatefulWidget {
+  const CustomThemeColor({
+    super.key,
+    required this.initial,
+    required this.preview,
+  });
+  final Color initial;
+  final Widget Function(Color) preview;
+  @override
+  State<CustomThemeColor> createState() => _CustomThemeColorState();
+}
+
+class _CustomThemeColorState extends State<CustomThemeColor> {
+  late final controller = ValueNotifier<Color>(widget.initial);
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => CommonScaffold(
+    title: '自定义颜色',
+    confirmationAction: IconButtonData(
+      glyph: AppGlyphs.check,
+      tooltip: '确定',
+      onPressed: () => Navigator.of(context).pop(controller.value.toARGB32()),
+    ),
+    body: AppList(
+      children: [
+        ValueListenableBuilder<Color>(
+          valueListenable: controller,
+          builder: (context, color, _) => SurfaceCard(
+            child: Column(
+              children: [
+                widget.preview(color),
+                const SizedBox(height: 16),
+                HexColorField(
+                  color: color,
+                  onChanged: (v) => controller.value = v,
+                ),
+              ],
+            ),
+          ),
+        ),
+        Palette(controller: controller),
+      ],
+    ),
+  );
+}

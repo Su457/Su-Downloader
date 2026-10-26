@@ -42,6 +42,7 @@ class ConfigStore(private val context: Context) {
         val themePreset = intPreferencesKey("appearance.theme_preset")
         val dynamicColor = booleanPreferencesKey("appearance.dynamic_color")
         val themeSeed = intPreferencesKey("appearance.theme_seed")
+        val themeColors = stringPreferencesKey("appearance.theme_colors")
         val colorStyle = stringPreferencesKey("appearance.color_style")
         val glassMode = stringPreferencesKey("appearance.glass_mode")
         val pureBlack = booleanPreferencesKey("appearance.pure_black")
@@ -76,6 +77,7 @@ class ConfigStore(private val context: Context) {
             themePreset = p[Keys.themePreset] ?: 0,
             dynamicColor = p[Keys.dynamicColor] ?: false,
             themeSeed = p[Keys.themeSeed],
+            themeColors = p[Keys.themeColors] ?: "[]",
             colorStyle = p[Keys.colorStyle] ?: "vivid",
             glassMode = p[Keys.glassMode] ?: "standard",
             pureBlack = p[Keys.pureBlack] ?: false,

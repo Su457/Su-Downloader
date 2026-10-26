@@ -36,6 +36,7 @@ data class AppConfig(
     val dynamicColor: Boolean = false,
     // Flutter appearance additions; existing keys remain readable by the old UI.
     val themeSeed: Int? = null,
+    val themeColors: String = "[]",
     val colorStyle: String = "vivid",
     val glassMode: String = "standard",
     val pureBlack: Boolean = false,

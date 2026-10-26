@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart' show PlatformException;
 export 'package:fl_clash/ui/icons/app_glyphs.dart';
 export 'package:fl_clash/ui/icons/glyph_icon.dart';
 export 'package:fl_clash/ui/icons/glyph.dart';
@@ -21,10 +22,9 @@ Future<T?> perform<T>(BuildContext context, Future<T> Function() action) async {
     return await action();
   } catch (e) {
     if (context.mounted) {
-      final message = e.toString().replaceFirst(
-        RegExp(r'^PlatformException\([^,]+, '),
-        '',
-      );
+      final message = e is PlatformException
+          ? e.message ?? '操作失败'
+          : e.toString();
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
     }

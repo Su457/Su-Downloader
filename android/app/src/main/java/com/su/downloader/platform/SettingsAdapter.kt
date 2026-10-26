@@ -106,6 +106,13 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
                 val selected = (value as? Number)?.toInt() ?: error("设置值必须为整数")
                 prefs[ConfigStore.Keys.themeSeed] = selected
             }
+            "themeColors" -> {
+                val selected = requireNotNull(value as? String)
+                val colors = org.json.JSONArray(selected)
+                require(colors.length() in 1..32) { "最多保存 32 个颜色" }
+                for (i in 0 until colors.length()) require(colors.getLong(i) in 0L..0xFFFFFFFFL)
+                prefs[ConfigStore.Keys.themeColors] = selected
+            }
             "colorStyle" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 require(selected in setOf("vivid","tinted","soft","monochrome")) { "无效选项" }
@@ -127,7 +134,7 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
             }
             "textScale" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
-                require(selected in setOf("0.9","1.0","1.15","1.3")) { "无效选项" }
+                require((selected.toDoubleOrNull() ?: 0.0) in 0.85..1.4) { "字号超出范围" }
                 prefs[ConfigStore.Keys.textScale] = selected
             }
             "notifyOnComplete" -> {

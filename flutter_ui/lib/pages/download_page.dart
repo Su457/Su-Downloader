@@ -88,6 +88,48 @@ class DownloadPage extends StatelessWidget {
                       ],
                     ),
                   ),
+                  ValueListenableBuilder<String?>(
+                    valueListenable: api.connectionError,
+                    builder: (context, error, _) => error == null
+                        ? const SizedBox.shrink()
+                        : SurfaceCard(
+                            onTap: api.start,
+                            child: const Text('暂时无法加载任务，点击重试'),
+                          ),
+                  ),
+                  ValueListenableBuilder<Data>(
+                    valueListenable: api.parsing,
+                    builder: (context, state, _) => state.text('url').isEmpty
+                        ? const SizedBox.shrink()
+                        : SurfaceCard(
+                            onTap: () => add(context),
+                            child: Row(
+                              spacing: 12,
+                              children: [
+                                if (state.flag('parsing'))
+                                  const SizedBox(
+                                    width: 18,
+                                    height: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  ),
+                                Expanded(
+                                  child: Text(
+                                    state.flag('parsing')
+                                        ? '正在解析，点击查看'
+                                        : state['parsed'] != null
+                                        ? '解析完成，继续选择下载内容'
+                                        : state.text('error').isNotEmpty
+                                        ? '解析失败，点击查看'
+                                        : '继续编辑下载链接',
+                                  ),
+                                ),
+                                const GlyphIcon(AppGlyphs.chevronForward),
+                              ],
+                            ),
+                          ),
+                  ),
                   if (tasks.isEmpty)
                     EmptyCard(
                       '开始你的第一个下载',
