@@ -16,6 +16,11 @@ Future<void> openNewTask(WidgetTester tester, FakeApi api) async {
   await openApp(tester, api);
   await tester.tap(find.text('新建下载').hitTestable().first);
   await tester.pumpAndSettle();
+  if (api.parsing.value['parsed'] != null) {
+    // Result height remains user-controlled; expand manually for option tests.
+    await tester.drag(find.text('选择下载内容'), const Offset(0, -320));
+    await tester.pumpAndSettle();
+  }
 }
 
 void main() {
@@ -95,5 +100,232 @@ void main() {
       )['gallerySelection'],
       'ALL',
     );
+  });
+  testWidgets('history body opens details and leaves playback to the cover', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.rows.first.addAll({
+      'url': 'https://example.test/video',
+      'savePath': '/downloads/video.mp4',
+      'quality': '1080',
+      'fileFormat': 'mp4',
+    });
+    await openApp(tester, api);
+    await tester.tap(find.text('历史').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('测试视频'));
+    await tester.pumpAndSettle();
+    expect(find.text('历史详情'), findsOneWidget);
+    expect(find.text('格式：MP4'), findsOneWidget);
+    expect(find.text('https://example.test/video'), findsOneWidget);
+    expect(api.calls.where((c) => c.$1 == 'historyAction'), isEmpty);
+  });
+
+  testWidgets(
+    'history context menu opens below and keeps its card during dismissal',
+    (tester) async {
+      final api = FakeApi();
+      await openApp(tester, api);
+      await tester.tap(find.text('历史').last);
+      await tester.pumpAndSettle();
+      final card = find
+          .ancestor(
+            of: find.text('测试视频'),
+            matching: find.byType(ContextMenuRegion),
+          )
+          .first;
+      final rect = tester.getRect(card);
+      await tester.longPress(find.text('测试视频'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getRect(find.byType(CommonPopupMenu)).top,
+        greaterThanOrEqualTo(rect.bottom),
+      );
+      await tester.tapAt(const Offset(10, 600));
+      for (var i = 0; i < 15; i++) {
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(find.text('测试视频'), findsOneWidget);
+        final opacity = find.ancestor(
+          of: find.text('测试视频'),
+          matching: find.byType(Opacity),
+        );
+        for (final widget in tester.widgetList<Opacity>(opacity)) {
+          expect(widget.opacity, greaterThan(0));
+        }
+      }
+      await tester.pumpAndSettle();
+      expect(find.byType(CommonPopupMenu), findsNothing);
+      expect(api.calls.where((c) => c.$1 == 'historyAction'), isEmpty);
+    },
+  );
+
+  testWidgets('download context menu also prefers below its card', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.tasks.value = [
+      {
+        'taskId': 'done',
+        'title': '下载菜单测试',
+        'status': 'completed',
+        'site': 'Bilibili',
+        'actions': ['retry', 'open', 'folder'],
+      },
+    ];
+    await openApp(tester, api);
+    final card = find
+        .ancestor(
+          of: find.text('下载菜单测试'),
+          matching: find.byType(ContextMenuRegion),
+        )
+        .first;
+    final rect = tester.getRect(card);
+    await tester.longPress(find.text('下载菜单测试'));
+    await tester.pumpAndSettle();
+    expect(
+      tester.getRect(find.byType(CommonPopupMenu)).top,
+      greaterThanOrEqualTo(rect.bottom),
+    );
+    expect(api.calls.where((c) => c.$1 == 'taskAction'), isEmpty);
+  });
+
+  testWidgets('updated history records withdraw their old menu', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    await openApp(tester, api);
+    await tester.tap(find.text('历史').last);
+    await tester.pumpAndSettle();
+    await tester.longPress(find.text('测试视频'));
+    await tester.pumpAndSettle();
+    api.rows.first['status'] = 'failed';
+    api.historyRevision.value++;
+    await tester.pumpAndSettle();
+    expect(find.byType(CommonPopupMenu), findsNothing);
+    expect(api.calls.where((c) => c.$1 == 'historyAction'), isEmpty);
+  });
+
+  testWidgets('download content quality and format all use popup selection', (
+    tester,
+  ) async {
+    final api = EnqueueApi();
+    api.parsing.value = {
+      'generation': 5,
+      'url': 'https://example.test/video',
+      'parsed': {
+        'title': '视频选项',
+        'mediaKind': 'VIDEO',
+        'downloadBackend': 'YTDLP',
+      },
+    };
+    await openNewTask(tester, api);
+    await tester.tap(find.text('清晰度'));
+    await tester.pumpAndSettle();
+    expect(find.byType(CommonPopupMenu), findsOneWidget);
+    await tester.tap(find.text('1080p'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('下载内容'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('音频').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(find.text('清晰度'), findsNothing);
+    await tester.tap(find.text('格式'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('FLAC'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('开始下载'));
+    await tester.pumpAndSettle();
+    final options = dataOf(
+      api.calls.singleWhere((c) => c.$1 == 'enqueue').$2['options'],
+    );
+    expect(options['contentType'], 'AUDIO');
+    expect(options['format'], 'flac');
+  });
+
+  testWidgets(
+    'settings choice uses a popup and writes the chosen native value',
+    (tester) async {
+      final api = FakeApi();
+      await openApp(tester, api);
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下载偏好'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('默认清晰度'));
+      await tester.pumpAndSettle();
+      expect(find.byType(CommonPopupMenu), findsOneWidget);
+      await tester.tap(find.text('1080p'));
+      await tester.pumpAndSettle();
+      expect(
+        api.calls.where(
+          (c) =>
+              c.$1 == 'updateSettings' &&
+              c.$2['key'] == 'defaultQuality' &&
+              c.$2['value'] == '1080',
+        ),
+        hasLength(1),
+      );
+    },
+  );
+
+  testWidgets('short setting editor fits content just above the keyboard', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.settings.value = {
+      ...api.settings.value,
+      'proxyEnabled': true,
+      'proxyUrl': '127.0.0.1:2080',
+    };
+    await openApp(tester, api);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('网络与登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('代理地址'));
+    await tester.pumpAndSettle();
+    tester.view.viewInsets = const FakeViewPadding(bottom: 300);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField).hitTestable().first;
+    final rect = tester.getRect(field);
+    expect(rect.bottom, lessThanOrEqualTo(544));
+    expect(544 - rect.bottom, lessThan(140));
+    expect(tester.takeException(), isNull);
+  });
+  testWidgets('appearance search reaches the inline glass section', (
+    tester,
+  ) async {
+    await openApp(tester, FakeApi());
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).hitTestable().first, '玻璃效果');
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('玻璃效果').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.text('玻璃效果').hitTestable(), findsOneWidget);
+    expect(find.text('材质与切换'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('small phone and larger text retain access to all settings', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.settings.value = {...api.settings.value, 'textScale': '1.3'};
+    await openApp(tester, api);
+    tester.view.physicalSize = const Size(320, 720);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('引擎与高级'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('引擎与高级').hitTestable().first);
+    await tester.pumpAndSettle();
+    expect(find.text('启动时自动更新 yt-dlp'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -5,6 +5,7 @@ import com.su.downloader.SuApp
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.model.*
 import java.io.File
+import org.json.JSONObject
 
 internal fun taskActions(task: DownloadTask): List<String> = buildList {
     if (task.status == TaskStatus.PAUSED) add("resume")
@@ -41,6 +42,8 @@ internal fun HistoryRecord.toUi(): Map<String, Any?> = mapOf(
     "isAudio" to (HistoryDb.downloadTypeOf(optionsJson) in setOf(DownloadType.AUDIO, DownloadType.MP3)),
     "fileExists" to (savePath.isNotBlank() && File(savePath).exists()),
     "associatedFiles" to associatedFiles(this).map { it.absolutePath },
+    "quality" to runCatching { JSONObject(optionsJson).optString("quality") }.getOrDefault(""),
+    "fileFormat" to runCatching { JSONObject(optionsJson).optString("file_format") }.getOrDefault(""),
 )
 internal fun associatedFiles(record: HistoryRecord): List<File> {
     if (record.savePath.isBlank()) return emptyList()

@@ -81,15 +81,113 @@ class AppList extends StatelessWidget {
 }
 
 class SurfaceCard extends StatelessWidget {
-  const SurfaceCard({super.key, required this.child, this.onTap});
+  const SurfaceCard({
+    super.key,
+    required this.child,
+    this.onTap,
+    this.glass = false,
+  });
+  final bool glass;
   final Widget child;
   final VoidCallback? onTap;
   @override
-  Widget build(BuildContext context) => CommonCard(
-    radius: AppCorner.xl,
-    padding: const EdgeInsets.all(16),
-    onPressed: onTap,
-    child: child,
+  Widget build(BuildContext context) {
+    if (glass && LiquidGlassScope.of(context)) {
+      return LiquidGlass(
+        style: LiquidGlassStyle.regular(context.colorScheme),
+        borderRadius: AppRadius.xl,
+        child: Material(
+          color: Colors.transparent,
+          shape: AppShape.xl,
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            customBorder: AppShape.xl,
+            onTap: onTap,
+            child: Padding(padding: const EdgeInsets.all(16), child: child),
+          ),
+        ),
+      );
+    }
+    return CommonCard(
+      radius: AppCorner.xl,
+      padding: const EdgeInsets.all(16),
+      onPressed: onTap,
+      child: child,
+    );
+  }
+}
+
+/// Retains upstream selection motion while allowing a narrow phone to scroll.
+class ScrollingSegments<T> extends StatefulWidget {
+  const ScrollingSegments({
+    super.key,
+    required this.segments,
+    required this.value,
+    required this.onChanged,
+  });
+  final List<(T, String)> segments;
+  final T value;
+  final ValueChanged<T> onChanged;
+  @override
+  State<ScrollingSegments<T>> createState() => _ScrollingSegmentsState<T>();
+}
+
+class _ScrollingSegmentsState<T> extends State<ScrollingSegments<T>> {
+  final controller = ScrollController();
+  @override
+  void dispose() {
+    controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final style = AppTextStyle.subheadline.of(context);
+      var segmentWidth = 72.0;
+      for (final segment in widget.segments) {
+        final painter = TextPainter(
+          text: TextSpan(text: segment.$2, style: style),
+          textDirection: Directionality.of(context),
+          textScaler: MediaQuery.textScalerOf(context),
+        )..layout();
+        segmentWidth = (painter.width + 32).clamp(
+          segmentWidth,
+          double.infinity,
+        );
+        painter.dispose();
+      }
+      final width = (segmentWidth * widget.segments.length + 8).clamp(
+        constraints.maxWidth,
+        double.infinity,
+      );
+      return SingleChildScrollView(
+        controller: controller,
+        scrollDirection: Axis.horizontal,
+        child: SizedBox(
+          width: width,
+          child: SegmentedControl<T>(
+            segments: widget.segments,
+            value: widget.value,
+            onChanged: (value) {
+              widget.onChanged(value);
+              final index = widget.segments.indexWhere((s) => s.$1 == value);
+              final offset =
+                  ((index + .5) * (width - 8) / widget.segments.length -
+                          constraints.maxWidth / 2)
+                      .clamp(0.0, controller.position.maxScrollExtent);
+              controller.animateTo(
+                offset,
+                duration: context.motionDuration(
+                  const Duration(milliseconds: 250),
+                ),
+                curve: Curves.easeOutCubic,
+              );
+            },
+          ),
+        ),
+      );
+    },
   );
 }
 

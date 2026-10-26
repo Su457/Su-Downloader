@@ -1258,13 +1258,14 @@ class _PopupLayoutDelegate extends SingleChildLayoutDelegate {
   double _yBelowPoint(double height, double minY, double maxY) {
     final avoid = this.avoid;
     if (avoid != null) {
-      final above = avoid.top - _avoidGap - height;
-      if (above >= minY) {
-        return above;
-      }
+      // Su Downloader: place card actions below the row whenever they fit.
       final below = avoid.bottom + _avoidGap;
       if (below <= maxY) {
         return below;
+      }
+      final above = avoid.top - _avoidGap - height;
+      if (above >= minY) {
+        return above;
       }
     }
     if (anchor.bottom > maxY && anchor.top - height >= minY) {

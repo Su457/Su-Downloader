@@ -84,13 +84,13 @@ void main() {
     expect(tester.takeException(), isNull);
   });
   testWidgets(
-    'history short press opens; long press shows menu without playback',
+    'history cover plays; long press uses the shared menu without playback',
     (tester) async {
       final api = FakeApi();
       await openApp(tester, api);
       await tester.tap(find.text('历史').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.text('测试视频'));
+      await tester.tap(find.bySemanticsLabel('播放或打开 测试视频'));
       await tester.pumpAndSettle();
       expect(
         api.calls.where(
@@ -175,8 +175,12 @@ void main() {
     expect(find.byType(TextField).hitTestable(), findsNothing);
     expect(find.text('测试视频'), findsOneWidget);
     expect(
-      tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '视频')).selected,
-      isTrue,
+      tester
+          .widget<ScrollingSegments<String>>(
+            find.byType(ScrollingSegments<String>),
+          )
+          .value,
+      'video',
     );
   });
   testWidgets('appearance uses upstream previews and palette', (tester) async {

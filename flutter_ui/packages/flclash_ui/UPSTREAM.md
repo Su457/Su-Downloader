@@ -9,3 +9,5 @@ Imported on 2026-10-25 for Su Downloader's Android Flutter UI.
 Only lib/ui, its two pure common helpers and shaders are included.
 Local adaptation: shader asset identifiers include the package prefix.
 Further changes must be documented here; proxy-client business code is excluded.
+
+2026-10-26 adaptation: popup.dart prefers card context menus below their row when space permits; the existing safe-area fallback remains.

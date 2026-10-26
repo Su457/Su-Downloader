@@ -1,9 +1,5 @@
-import 'package:collection/collection.dart';
-
 import 'dart:async';
-import 'dart:math' as math;
-
-import 'package:flutter/services.dart';
+import 'dart:convert';
 
 import '../app_widgets.dart';
 
@@ -22,9 +18,6 @@ class _HistoryPageState extends State<HistoryPage> {
   Timer? timer;
   int request = 0;
   final scroll = ScrollController();
-  final cardKeys = <int, GlobalKey>{};
-  int? focusedId;
-  FocusedHistoryRoute? focusedRoute;
   @override
   void initState() {
     super.initState();
@@ -53,20 +46,6 @@ class _HistoryPageState extends State<HistoryPage> {
     try {
       final result = await widget.api.history(query);
       if (!mounted || current != request) return;
-      if (focusedId != null) {
-        final before = records
-            .where((r) => r.number('id') == focusedId)
-            .firstOrNull;
-        final after = result
-            .where((r) => r.number('id') == focusedId)
-            .firstOrNull;
-        if (after == null ||
-            before == null ||
-            !const DeepCollectionEquality().equals(before, after)) {
-          final route = focusedRoute;
-          if (route?.isCurrent == true) route!.navigator!.pop();
-        }
-      }
       setState(() {
         records = result;
         error = null;
@@ -140,35 +119,65 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 
-  Future<void> focusCard(Data row) async {
-    FocusManager.instance.primaryFocus?.unfocus();
-    HapticFeedback.mediumImpact();
-    final box = cardKeys[row.number('id')]?.currentContext?.findRenderObject();
-    if (box is! RenderBox || !box.hasSize) return;
-    final origin = box.localToGlobal(Offset.zero) & box.size;
-    final route = FocusedHistoryRoute(
-      origin: origin,
-      reduceMotion: MediaQuery.disableAnimationsOf(context),
-      preview: _HistoryCard(api: widget.api, row: row),
-      actions: [
-        if (row.text('status') == 'failed') ('retry', '重试', AppGlyphs.refresh),
-        ('folder', '打开所在文件夹', AppGlyphs.openExternal),
-        ('delete', '删除', AppGlyphs.delete),
-      ],
-    );
-    setState(() {
-      focusedId = row.number('id');
-      focusedRoute = route;
-    });
-    final selected = await Navigator.of(context).push<String>(route);
-    await route.completed;
-    if (!mounted) return;
-    setState(() {
-      focusedId = null;
-      focusedRoute = null;
-    });
-    if (selected != null) await action(row, selected);
-  }
+  Future<void> details(Data row) => showSheet<void>(
+    context: context,
+    builder: (_) => CommonScaffold(
+      title: '历史详情',
+      body: AppList(
+        children: [
+          SurfaceCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 12,
+              children: [
+                Text(
+                  row.text('title'),
+                  style: AppTextStyle.headline.of(context),
+                ),
+                Text(
+                  '${row.text('site')} · ${statusLabel(row.text('status'))}',
+                ),
+                SelectableText(row.text('url')),
+                SelectableText(
+                  row.text('savePath').isEmpty
+                      ? '保存路径未记录'
+                      : row.text('savePath'),
+                ),
+                Text('下载时间：${row.text('downloadTime')}'),
+                Text('文件大小：${bytes(row.number('fileSize'))}'),
+                if (row.text('quality').isNotEmpty)
+                  Text(
+                    '清晰度：${row.text('quality') == 'best' ? '自动最佳' : row.text('quality')}',
+                  ),
+                if (row.text('fileFormat').isNotEmpty)
+                  Text('格式：${row.text('fileFormat').toUpperCase()}'),
+                if (row.text('error').isNotEmpty)
+                  SelectableText(row.text('error')),
+              ],
+            ),
+          ),
+          generateSection(
+            items: [
+              if (row.flag('fileExists'))
+                ListItem(
+                  title: const Text('播放 / 打开'),
+                  onTap: () => action(row, 'open'),
+                ),
+              ListItem(
+                title: const Text('打开所在文件夹'),
+                onTap: () => action(row, 'folder'),
+              ),
+              if (row.text('status') == 'failed')
+                ListItem(
+                  title: const Text('重试'),
+                  onTap: () => action(row, 'retry'),
+                ),
+            ],
+          ),
+        ],
+      ),
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
@@ -213,26 +222,17 @@ class _HistoryPageState extends State<HistoryPage> {
                 14,
               ),
               sliver: SliverToBoxAdapter(
-                child: SingleChildScrollView(
-                  scrollDirection: Axis.horizontal,
-                  child: Row(
-                    spacing: 8,
-                    children: [
-                      for (final item in const [
-                        ('all', '全部'),
-                        ('video', '视频'),
-                        ('gallery', '图集'),
-                        ('audio', '音频'),
-                        ('completed', '已完成'),
-                        ('failed', '失败'),
-                      ])
-                        ChoiceChip(
-                          label: Text(item.$2),
-                          selected: filter == item.$1,
-                          onSelected: (_) => setState(() => filter = item.$1),
-                        ),
-                    ],
-                  ),
+                child: ScrollingSegments<String>(
+                  segments: const [
+                    ('all', '全部'),
+                    ('video', '视频'),
+                    ('gallery', '图集'),
+                    ('audio', '音频'),
+                    ('completed', '已完成'),
+                    ('failed', '失败'),
+                  ],
+                  value: filter,
+                  onChanged: (value) => setState(() => filter = value),
                 ),
               ),
             ),
@@ -259,22 +259,37 @@ class _HistoryPageState extends State<HistoryPage> {
                 itemCount: visible.length,
                 itemBuilder: (context, i) {
                   final row = visible[i];
-                  final id = row.number('id');
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
-                    child: Opacity(
-                      opacity: focusedId == id ? 0 : 1,
-                      child: GestureDetector(
-                        key: cardKeys.putIfAbsent(id, GlobalKey.new),
-                        onLongPress: () => focusCard(row),
-                        child: _HistoryCard(
-                          api: widget.api,
-                          row: row,
-                          onTap: () {
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            action(row, 'open');
-                          },
+                    child: ContextMenuRegion(
+                      key: ValueKey(jsonEncode(row)),
+                      menuItems: [
+                        if (row.text('status') == 'failed')
+                          CommonPopupMenuItem(
+                            glyph: AppGlyphs.refresh,
+                            label: '重试',
+                            onPressed: () => action(row, 'retry'),
+                          ),
+                        CommonPopupMenuItem(
+                          glyph: AppGlyphs.openExternal,
+                          label: '打开所在文件夹',
+                          onPressed: () => action(row, 'folder'),
                         ),
+                        CommonPopupMenuItem(
+                          glyph: AppGlyphs.delete,
+                          label: '删除',
+                          danger: true,
+                          onPressed: () => action(row, 'delete'),
+                        ),
+                      ],
+                      child: _HistoryCard(
+                        api: widget.api,
+                        row: row,
+                        onTap: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          details(row);
+                        },
+                        onOpen: () => action(row, 'open'),
                       ),
                     ),
                   );
@@ -289,18 +304,31 @@ class _HistoryPageState extends State<HistoryPage> {
 }
 
 class _HistoryCard extends StatelessWidget {
-  const _HistoryCard({required this.api, required this.row, this.onTap});
+  const _HistoryCard({
+    required this.api,
+    required this.row,
+    this.onTap,
+    this.onOpen,
+  });
   final NativeApi api;
   final Data row;
-  final VoidCallback? onTap;
+  final VoidCallback? onTap, onOpen;
   @override
   Widget build(BuildContext context) => SurfaceCard(
+    glass: true,
     onTap: onTap,
     child: Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 12,
       children: [
-        NativeThumbnail(api: api, url: row.text('thumbnail')),
+        Semantics(
+          label: '播放或打开 ${row.text('title')}',
+          button: true,
+          child: GestureDetector(
+            onTap: onOpen,
+            child: NativeThumbnail(api: api, url: row.text('thumbnail')),
+          ),
+        ),
         Expanded(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -335,113 +363,4 @@ class _HistoryCard extends StatelessWidget {
       ],
     ),
   );
-}
-
-class FocusedHistoryRoute extends PopupRoute<String> {
-  FocusedHistoryRoute({
-    required this.origin,
-    this.reduceMotion = false,
-    required this.preview,
-    required this.actions,
-  });
-  final bool reduceMotion;
-  final Rect origin;
-  final Widget preview;
-  final List<(String, String, Glyph)> actions;
-  @override
-  Color get barrierColor => Colors.black.withValues(alpha: .38);
-  @override
-  bool get barrierDismissible => true;
-  @override
-  String get barrierLabel => '关闭操作菜单';
-  @override
-  Duration get transitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 450);
-  @override
-  Duration get reverseTransitionDuration =>
-      reduceMotion ? Duration.zero : const Duration(milliseconds: 300);
-  @override
-  Widget buildPage(
-    BuildContext context,
-    Animation<double> animation,
-    Animation<double> secondary,
-  ) {
-    final screen = MediaQuery.sizeOf(context);
-    final safe = MediaQuery.paddingOf(context);
-    final width = math.min(screen.width - 32, origin.width * 1.03);
-    final maxHeight = screen.height - safe.vertical - 32;
-    final cardHeight = math.min(origin.height * 1.03, maxHeight * .48);
-    final menuHeight = math.min(
-      actions.length * 54.0,
-      maxHeight - cardHeight - 12,
-    );
-    final total = cardHeight + 12 + menuHeight;
-    final top = origin.top.clamp(
-      safe.top + 16,
-      math.max(safe.top + 16, screen.height - safe.bottom - total - 16),
-    );
-    final target = Rect.fromLTWH(
-      (screen.width - width) / 2,
-      top.toDouble(),
-      width,
-      cardHeight,
-    );
-    return AnimatedBuilder(
-      animation: animation,
-      builder: (context, _) {
-        final t = Curves.easeOutCubic.transform(animation.value);
-        final rect = Rect.lerp(origin, target, t)!;
-        return Stack(
-          children: [
-            Positioned.fromRect(
-              rect: rect,
-              child: IgnorePointer(child: preview),
-            ),
-            Positioned(
-              left: target.left,
-              top: rect.bottom + 12,
-              width: width,
-              height: menuHeight,
-              child: Opacity(
-                opacity: t,
-                child: Transform.translate(
-                  offset: Offset(0, 12 * (1 - t)),
-                  child: Material(
-                    color: Colors.transparent,
-                    child: CommonCard(
-                      radius: AppCorner.xl,
-                      child: ListView(
-                        padding: EdgeInsets.zero,
-                        shrinkWrap: true,
-                        children: [
-                          for (final item in actions)
-                            ListTile(
-                              leading: GlyphIcon(
-                                item.$3,
-                                color: item.$1 == 'delete'
-                                    ? context.colorScheme.error
-                                    : null,
-                              ),
-                              title: Text(
-                                item.$2,
-                                style: TextStyle(
-                                  color: item.$1 == 'delete'
-                                      ? context.colorScheme.error
-                                      : null,
-                                ),
-                              ),
-                              onTap: () => Navigator.pop(context, item.$1),
-                            ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
 }

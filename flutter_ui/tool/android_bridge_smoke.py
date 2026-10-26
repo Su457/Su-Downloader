@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import shlex
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -104,18 +105,27 @@ try:
     path = record["savePath"]
     call("historyAction", id=record["id"], action="delete", withFiles=False)
     assert not any(r["id"] == record["id"] for r in call("history", query="sample"))
-    adb("shell", "run-as", "com.su.downloader", "test", "-f", shlex.quote(path))
+    # adb shell can inspect emulator external storage; run-as is denied by FUSE.
+    adb("shell", "test -f " + shlex.quote(path))
     print("PASS: deleting record preserves the downloaded file", flush=True)
     second_id, record = download()
     second_path = record["savePath"]
     call("historyAction", id=record["id"], action="delete", withFiles=True)
     assert not any(r["id"] == record["id"] for r in call("history", query="sample"))
-    probe = subprocess.run([args.adb, "-s", args.serial, "shell", "run-as",
-        "com.su.downloader", "test", "-e", shlex.quote(second_path)], capture_output=True)
-    assert probe.returncode != 0
+    adb("shell", "test -d " + shlex.quote(str(Path(second_path).parent).replace("\\", "/")))
+    probe = subprocess.run([args.adb, "-s", args.serial, "shell",
+        "test -e " + shlex.quote(second_path)], capture_output=True)
+    assert probe.returncode == 1 and not probe.stderr
     for task_id in (first_id, second_id):
         call("taskAction", taskId=task_id, action="remove")
     print("PASS: deleting record and file removes both; queue removal accepted", flush=True)
 finally:
+    failed = sys.exc_info()[0] is not None
     for key, value in original.items():
-        call("updateSettings", key=key, value=value)
+        try:
+            call("updateSettings", key=key, value=value)
+        except OSError as error:
+            if not failed:
+                raise
+            print(f"Cleanup unavailable after emulator disconnect: {error}", flush=True)
+            break
