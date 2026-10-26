@@ -186,7 +186,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('外观与交互'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('主题颜色').hitTestable().first);
+    await tester.ensureVisible(find.byTooltip('添加颜色'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('添加颜色').hitTestable().first);
     await tester.pumpAndSettle();

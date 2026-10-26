@@ -188,16 +188,11 @@ class _SettingsPageState extends State<SettingsPage> {
         key: const PageStorageKey('settings'),
         children: [
           if (query.isEmpty)
-            ...settingGroups.entries.map(
-              (group) => SurfaceCard(
-                onTap: () => BaseNavigator.push(
-                  context,
-                  SettingsGroupPage(api: widget.api, group: group.key),
-                ),
-                child: Row(
-                  spacing: 14,
-                  children: [
-                    GlyphIcon(
+            generateSection(
+              items: [
+                for (final group in settingGroups.entries)
+                  ListItem.open(
+                    leading: GlyphIcon(
                       group.key == '外观与交互'
                           ? AppGlyphs.palette
                           : group.key == '网络与登录'
@@ -206,61 +201,50 @@ class _SettingsPageState extends State<SettingsPage> {
                           ? AppGlyphs.wrench
                           : AppGlyphs.sliders,
                     ),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            group.key,
-                            style: AppTextStyle.headline.of(context),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            group.value.take(3).map((s) => s.title).join(' · '),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: AppTextStyle.caption1.of(context),
-                          ),
-                        ],
-                      ),
+                    title: Text(group.key),
+                    subtitle: Text(
+                      group.value
+                          .take(2)
+                          .map((s) => settingValue(s, config))
+                          .join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
-                    const GlyphIcon(AppGlyphs.chevronForward),
-                  ],
-                ),
-              ),
-            )
-          else ...[
-            for (final group in settingGroups.entries)
-              for (final spec in group.value)
-                if (spec.title.toLowerCase().contains(query.toLowerCase()) ||
-                    group.key.contains(query))
-                  SurfaceCard(
-                    onTap: () => BaseNavigator.push(
-                      context,
-                      SettingsGroupPage(
-                        api: widget.api,
-                        group: group.key,
-                        focusKey: spec.key,
-                      ),
-                    ),
-                    child: ListTile(
-                      contentPadding: EdgeInsets.zero,
-                      title: Text(spec.title),
-                      subtitle: Text(group.key),
-                      trailing: const GlyphIcon(AppGlyphs.chevronForward),
+                    widget: SettingsGroupPage(
+                      api: widget.api,
+                      group: group.key,
                     ),
                   ),
-          ],
-          SurfaceCard(
-            onTap: () => BaseNavigator.push(context, const AboutPage()),
-            child: const Row(
-              children: [
-                Expanded(child: Text('关于与开源')),
-                Text('1.6.0'),
-                SizedBox(width: 8),
-                GlyphIcon(AppGlyphs.chevronForward),
+              ],
+            )
+          else
+            generateSection(
+              items: [
+                for (final group in settingGroups.entries)
+                  for (final spec in group.value)
+                    if (spec.title.toLowerCase().contains(
+                          query.toLowerCase(),
+                        ) ||
+                        group.key.contains(query))
+                      ListItem.open(
+                        title: Text(spec.title),
+                        subtitle: Text(group.key),
+                        widget: SettingsGroupPage(
+                          api: widget.api,
+                          group: group.key,
+                          focusKey: spec.key,
+                        ),
+                      ),
               ],
             ),
+          generateSection(
+            items: [
+              ListItem.open(
+                title: const Text('关于与开源'),
+                trailing: const Text('1.6.0'),
+                widget: const AboutPage(),
+              ),
+            ],
           ),
         ],
       ),
@@ -310,16 +294,20 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
               title: widget.group,
               body: AppList(
                 children: [
-                  for (final spec in settingGroups[widget.group]!)
-                    if ((!['proxyUrl', 'proxyType'].contains(spec.key) ||
-                            config.flag('proxyEnabled')) ||
-                        spec.key == widget.focusKey)
-                      _SettingRow(
-                        key: spec.key == widget.focusKey ? target : null,
-                        api: widget.api,
-                        spec: spec,
-                        config: config,
-                      ),
+                  generateSection(
+                    items: [
+                      for (final spec in settingGroups[widget.group]!)
+                        if ((!['proxyUrl', 'proxyType'].contains(spec.key) ||
+                                config.flag('proxyEnabled')) ||
+                            spec.key == widget.focusKey)
+                          _SettingRow(
+                            key: spec.key == widget.focusKey ? target : null,
+                            api: widget.api,
+                            spec: spec,
+                            config: config,
+                          ),
+                    ],
+                  ),
                   if (widget.group == '存储与文件')
                     SurfaceCard(
                       child: Text(
@@ -378,77 +366,6 @@ class _SettingRow extends StatelessWidget {
           context.mounted) {
         await perform(context, () => api.call<Object?>('updateEngine'));
       }
-    } else if (spec.kind == 'choice') {
-      final choice = await showSheet<Object>(
-        context: context,
-        builder: (sheetContext) => CommonScaffold(
-          title: spec.title,
-          body: AppList(
-            children: [
-              for (final item in spec.choices)
-                SurfaceCard(
-                  onTap: () => Navigator.pop(sheetContext, item.$1),
-                  child: Row(
-                    children: [
-                      Expanded(child: Text(item.$2)),
-                      if (config[spec.key]?.toString() == item.$1.toString())
-                        const SelectionBadge(),
-                    ],
-                  ),
-                ),
-            ],
-          ),
-        ),
-      );
-      if (choice != null && context.mounted) {
-        await perform(context, () => api.setSetting(spec.key, choice));
-      }
-    } else if (spec.kind == 'color') {
-      final color = await showSheet<int>(
-        context: context,
-        builder: (sheetContext) => CommonScaffold(
-          title: '主题颜色',
-          body: AppList(
-            children: [
-              SurfaceCard(
-                child: Wrap(
-                  spacing: 16,
-                  runSpacing: 16,
-                  children: [
-                    for (final seed in seedColors)
-                      Semantics(
-                        label: '主题颜色 ${seed.toRadixString(16)}',
-                        button: true,
-                        child: GestureDetector(
-                          onTap: () => Navigator.pop(sheetContext, seed),
-                          child: Container(
-                            width: 48,
-                            height: 48,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              color: Color(seed),
-                            ),
-                            child: config.number('themeSeed') == seed
-                                ? const Center(
-                                    child: GlyphIcon(
-                                      AppGlyphs.check,
-                                      color: Colors.white,
-                                    ),
-                                  )
-                                : null,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      );
-      if (color != null && context.mounted) {
-        await perform(context, () => api.setSetting('themeSeed', color));
-      }
     } else {
       final value = await showFormSheet<String>(
         context: context,
@@ -458,6 +375,8 @@ class _SettingRow extends StatelessWidget {
           hint: spec.hint,
           number: spec.kind == 'number',
           multiline: spec.kind == 'multiline',
+          minNumber: spec.key == 'maxConcurrent' ? 1 : 0,
+          maxNumber: spec.key == 'maxConcurrent' ? 10 : 20,
         ),
       );
       if (value != null && context.mounted) {
@@ -473,48 +392,45 @@ class _SettingRow extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) => SurfaceCard(
-    onTap: spec.kind == 'bool'
-        ? () => perform(
-            context,
-            () => api.setSetting(spec.key, !config.flag(spec.key)),
-          )
-        : () => open(context),
-    child: Row(
-      spacing: 12,
-      children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(spec.title, style: AppTextStyle.body.of(context)),
-              if (spec.kind != 'bool')
-                Padding(
-                  padding: const EdgeInsets.only(top: 4),
-                  child: Text(
-                    settingValue(spec, config),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: AppTextStyle.footnote
-                        .of(context)
-                        .copyWith(color: context.colorScheme.onSurfaceVariant),
-                  ),
-                ),
-            ],
-          ),
-        ),
-        if (spec.kind == 'bool')
-          CommonSwitch(
-            value: config.flag(spec.key),
-            semanticLabel: spec.title,
-            onChanged: (v) =>
-                perform(context, () => api.setSetting(spec.key, v)),
-          )
-        else
-          const GlyphIcon(AppGlyphs.chevronForward),
-      ],
-    ),
-  );
+  Widget build(BuildContext context) {
+    if (spec.kind == 'bool') {
+      return ListItem.toggle(
+        title: Text(spec.title),
+        value: config.flag(spec.key),
+        onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
+      );
+    }
+    if (spec.kind == 'choice') {
+      final selected = spec.choices.firstWhere(
+        (c) => c.$1.toString() == config[spec.key]?.toString(),
+        orElse: () => spec.choices.first,
+      );
+      return ListItem<Object>.options(
+        title: Text(spec.title),
+        value: selected.$1,
+        options: spec.choices.map((c) => c.$1).toList(),
+        textBuilder: (v) => spec.choices.firstWhere((c) => c.$1 == v).$2,
+        onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
+      );
+    }
+    if (spec.kind == 'login') {
+      return ListItem.open(
+        title: Text(spec.title),
+        subtitle: Text(settingValue(spec, config)),
+        widget: LoginPickerPage(api: api),
+      );
+    }
+    return ListItem(
+      title: Text(spec.title),
+      subtitle: Text(
+        settingValue(spec, config),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: const GlyphIcon(AppGlyphs.chevronForward),
+      onTap: () => open(context),
+    );
+  }
 }
 
 class EditValueSheet extends StatefulWidget {
@@ -525,9 +441,12 @@ class EditValueSheet extends StatefulWidget {
     this.hint = '',
     this.number = false,
     this.multiline = false,
+    this.minNumber = 0,
+    this.maxNumber = 20,
   });
   final String title, value, hint;
   final bool number, multiline;
+  final int minNumber, maxNumber;
   @override
   State<EditValueSheet> createState() => _EditValueSheetState();
 }
@@ -542,9 +461,16 @@ class _EditValueSheetState extends State<EditValueSheet> {
   }
 
   void save() {
-    if (widget.number && int.tryParse(controller.text.trim()) == null) {
-      setState(() => error = '请输入有效整数');
-      return;
+    if (widget.number) {
+      final value = int.tryParse(controller.text.trim());
+      if (value == null ||
+          value < widget.minNumber ||
+          value > widget.maxNumber) {
+        setState(
+          () => error = '请输入 ${widget.minNumber}–${widget.maxNumber} 之间的整数',
+        );
+        return;
+      }
     }
     Navigator.of(context).pop(controller.text.trim());
   }
@@ -557,24 +483,34 @@ class _EditValueSheetState extends State<EditValueSheet> {
       tooltip: '保存',
       onPressed: save,
     ),
-    body: AppList(
-      children: [
-        SurfaceCard(
-          child: TextField(
-            controller: controller,
-            autofocus: true,
-            minLines: widget.multiline ? 6 : 1,
-            maxLines: widget.multiline ? 12 : 2,
-            keyboardType: widget.number
-                ? TextInputType.number
-                : TextInputType.text,
-            decoration: InputDecoration(
-              hintText: widget.hint,
-              errorText: error,
+    body: Builder(
+      builder: (bodyContext) => Padding(
+        padding: EdgeInsets.fromLTRB(16, bodyContext.contentTopPadding, 16, 20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SurfaceCard(
+              child: TextField(
+                controller: controller,
+                autofocus: true,
+                textInputAction: widget.multiline
+                    ? TextInputAction.newline
+                    : TextInputAction.done,
+                onSubmitted: widget.multiline ? null : (_) => save(),
+                minLines: widget.multiline ? 6 : 1,
+                maxLines: widget.multiline ? 12 : 2,
+                keyboardType: widget.number
+                    ? TextInputType.number
+                    : TextInputType.text,
+                decoration: InputDecoration(
+                  hintText: widget.hint,
+                  errorText: error,
+                ),
+              ),
             ),
-          ),
+          ],
         ),
-      ],
+      ),
     ),
   );
 }
