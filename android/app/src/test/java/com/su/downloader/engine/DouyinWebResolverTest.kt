@@ -5,6 +5,7 @@ import com.su.downloader.data.model.MediaKind
 import java.io.File
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -84,6 +85,62 @@ class DouyinWebResolverTest {
     fun `gallery cannot use video info json download path`() {
         gallery("""{"url_list":["https://example.com/1.jpg"]}""")
             .writeInfoJson(File("must-not-be-created.json"), shortUrl)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `empty media id cannot be filled from the page url`() {
+        DouyinWebResolver.parsePayload(JSONObject(video).put("id", "").toString(), videoUrl, shortUrl)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `short link without a known target rejects any player`() {
+        DouyinWebResolver.parsePayload(video, "https://www.douyin.com/", shortUrl)
+    }
+
+    @Test
+    fun `first work navigation stays locked across recommendation navigation`() {
+        val target = DouyinWebResolver.TargetIdentity(shortUrl)
+        target.observe("https://www.douyin.com/")
+        assertEquals("", target.id)
+        target.observe(videoUrl)
+        target.observe("https://www.douyin.com/video/7999999999999999999")
+        assertEquals(videoUrl, target.url)
+        assertEquals("7123456789012345678", target.id)
+    }
+
+    @Test
+    fun `explicit target cannot be replaced by a redirected work`() {
+        val target = DouyinWebResolver.TargetIdentity(videoUrl)
+        target.observe("https://www.douyin.com/video/7999999999999999999")
+        assertEquals(videoUrl, target.url)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `locked share target rejects a matching recommendation page and payload`() {
+        val other = "7999999999999999999"
+        DouyinWebResolver.parsePayload(video.replace("7123456789012345678", other),
+            "https://www.douyin.com/video/$other", shortUrl, videoUrl)
+    }
+
+    @Test
+    fun `locked target survives an id free page and pins the download url`() {
+        val resolved = DouyinWebResolver.parsePayload(video, "https://www.douyin.com/", shortUrl, videoUrl)
+        val parsed = resolved.asParsedVideo(shortUrl)
+        assertEquals(videoUrl, parsed.webpageUrl)
+        DouyinWebResolver.cacheResolvedMedia(shortUrl, resolved)
+        assertSame(resolved, DouyinWebResolver.cachedMedia(videoUrl))
+        assertNull(DouyinWebResolver.cachedMedia("https://www.douyin.com/"))
+    }
+
+    @Test(expected = DouyinGallery.GalleryException::class)
+    fun `locked note target stays a gallery after an id free navigation`() {
+        DouyinWebResolver.parsePayload(video, "https://www.douyin.com/", shortUrl, noteUrl)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `cache rejects resources belonging to another canonical target`() {
+        val resolved = DouyinWebResolver.parsePayload(video, videoUrl, shortUrl)
+        DouyinWebResolver.cacheResolvedMedia("https://www.douyin.com/video/7999999999999999999", resolved)
     }
 
     private fun gallery(images: String): DouyinWebResolver.ResolvedMedia {

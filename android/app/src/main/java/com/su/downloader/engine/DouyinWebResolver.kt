@@ -39,7 +39,6 @@ import org.json.JSONObject
 object DouyinWebResolver {
     private const val TAG = "DouyinWebResolver"
     private const val TIMEOUT_MS = 45_000L
-    private const val DOM_FALLBACK_DELAY_MS = 10_000L
     private const val CACHE_TTL_MS = 10L * 60L * 1000L
     private const val POLL_INTERVAL_MS = 450L
     private const val USER_AGENT =
@@ -70,6 +69,9 @@ object DouyinWebResolver {
         val audios: List<MediaFormat>,
         val galleryDetail: JSONObject? = null,
     ) {
+        val canonicalUrl: String
+            get() = "https://www.douyin.com/${if (galleryDetail != null) "note" else "video"}/$id"
+
         fun asParsedVideo(originalUrl: String): ParsedVideo {
             galleryDetail?.let { detail ->
                 return DouyinGallery.parsedVideo(detail, DouyinGallery.extractAssets(detail), originalUrl)
@@ -97,7 +99,7 @@ object DouyinWebResolver {
                 uploader = author.ifBlank { "未知作者" },
                 duration = durationSeconds,
                 thumbnail = thumbnail,
-                webpageUrl = originalUrl,
+                webpageUrl = canonicalUrl,
                 site = "Douyin",
                 formats = formats,
                 estimatedSize = (formats.firstOrNull()?.filesize ?: 0L) + audioSize,
@@ -202,39 +204,54 @@ object DouyinWebResolver {
 
     internal suspend fun resolve(url: String, @Suppress("UNUSED_PARAMETER") config: AppConfig): ResolvedMedia {
         require(supports(url)) { "不是有效的抖音链接" }
-        synchronized(cacheLock) {
-            val now = System.currentTimeMillis()
-            cache[url]?.takeIf { it.expiresAt > now }?.let { return it.media }
-            cache.entries.removeAll { it.value.expiresAt <= now }
-        }
+        cachedMedia(url)?.let { return it }
         val media = loadInWebView(url)
         cacheResolvedMedia(url, media)
         return media
     }
 
+    internal fun cachedMedia(url: String): ResolvedMedia? = synchronized(cacheLock) {
+        val now = System.currentTimeMillis()
+        cache.entries.removeAll { it.value.expiresAt <= now }
+        cache[url]?.media?.takeIf { media ->
+            extractVideoId(url).let { it.isBlank() || it == media.id }
+        }
+    }
+
     internal fun cacheResolvedMedia(url: String, media: ResolvedMedia) {
+        check(media.id.matches(Regex("\\d+"))) { "浏览器没有返回有效的作品 ID" }
+        check(listOf(url, media.webpageUrl).all { candidate ->
+            extractVideoId(candidate).let { it.isBlank() || it == media.id }
+        }) { "不能缓存与目标作品不一致的资源" }
         synchronized(cacheLock) {
             val cached = Cached(media, System.currentTimeMillis() + CACHE_TTL_MS)
             cache[url] = cached
-            cache[media.webpageUrl] = cached
-            if (media.galleryDetail != null && media.id.isNotBlank()) {
-                // NewTaskSheet downloads the canonical note URL, not the original share link.
-                cache["https://www.douyin.com/note/${media.id}"] = cached
-            }
+            cache[media.canonicalUrl] = cached
+            // Never alias a home/recommendation page to the last video it happened to display.
+            if (extractVideoId(media.webpageUrl) == media.id) cache[media.webpageUrl] = cached
             while (cache.size > 12) cache.remove(cache.entries.first().key)
         }
     }
 
-    internal fun parsePayload(payloadText: String, finalUrl: String, originalUrl: String): ResolvedMedia {
+    internal fun parsePayload(
+        payloadText: String,
+        finalUrl: String,
+        originalUrl: String,
+        expectedUrl: String = originalUrl,
+    ): ResolvedMedia {
         val root = JSONObject(payloadText)
         val explicitId = extractVideoId(originalUrl)
         val finalId = extractVideoId(finalUrl)
+        val expectedId = extractVideoId(expectedUrl).ifBlank { explicitId.ifBlank { finalId } }
         val detail = root.optJSONObject("detail")
         val detailId = detail?.optString("aweme_id").orEmpty()
             .ifBlank { detail?.optString("awemeId").orEmpty() }
         val payloadId = root.optString("id").ifBlank { detailId }
-        val id = payloadId.ifBlank { finalId.ifBlank { explicitId } }
-        if (listOf(explicitId, finalId).any { it.isNotBlank() && id.isNotBlank() && it != id } ||
+        // A page URL is not proof that a media resource belongs to that work.
+        val id = payloadId
+        check(expectedId.isNotBlank()) { "尚未确认分享链接的目标作品" }
+        check(id.matches(Regex("\\d+"))) { "浏览器没有返回视频所属的作品 ID" }
+        if (listOf(explicitId, finalId, expectedId).any { it.isNotBlank() && it != id } ||
             (detailId.isNotBlank() && detailId != id)
         ) {
             error("抖音页面返回了其他视频，已拒绝错误下载")
@@ -263,13 +280,13 @@ object DouyinWebResolver {
                 galleryDetail = galleryDetail,
             )
         }
-        if (isGalleryUrl(originalUrl) || isGalleryUrl(finalUrl)) {
+        if (listOf(originalUrl, finalUrl, expectedUrl).any(::isGalleryUrl)) {
             throw DouyinGallery.GalleryException("该链接是图集，不能使用播放器视频代替图片资源")
         }
         val videos = parseFormats(root.optJSONArray("videos"))
         require(videos.any { it.urls.isNotEmpty() }) { "抖音网页播放器没有返回视频清晰度" }
         return ResolvedMedia(
-            id = id.ifBlank { "douyin-${System.currentTimeMillis()}" },
+            id = id,
             title = root.optString("title").ifBlank { "抖音视频" },
             author = root.optString("author"),
             durationSeconds = (root.optDouble("durationMs", 0.0) / 1000.0).toLong(),
@@ -280,9 +297,7 @@ object DouyinWebResolver {
         )
     }
 
-    internal fun cachedGalleryDetail(url: String): JSONObject? = synchronized(cacheLock) {
-        cache[url]?.takeIf { it.expiresAt > System.currentTimeMillis() }?.media?.galleryDetail
-    }
+    internal fun cachedGalleryDetail(url: String): JSONObject? = cachedMedia(url)?.galleryDetail
 
     private fun parseFormats(array: JSONArray?): List<MediaFormat> {
         if (array == null) return emptyList()
@@ -314,6 +329,17 @@ object DouyinWebResolver {
     private fun extractVideoId(url: String): String =
         DouyinGallery.awemeIdFromUrl(url).orEmpty()
 
+    /** The first work URL in the original navigation chain fixes the requested identity. */
+    internal class TargetIdentity(originalUrl: String) {
+        var url: String = originalUrl
+            private set
+        val id: String get() = extractVideoId(url)
+
+        fun observe(pageUrl: String) {
+            if (id.isBlank() && extractVideoId(pageUrl).isNotBlank()) url = pageUrl
+        }
+    }
+
     private fun isGalleryUrl(url: String): Boolean =
         Regex("/(?:share/)?(?:note|slides)/\\d+", RegexOption.IGNORE_CASE).containsMatchIn(url)
 
@@ -328,7 +354,7 @@ object DouyinWebResolver {
         withTimeout(TIMEOUT_MS) {
             suspendCancellableCoroutine { continuation ->
                 val handler = Handler(Looper.getMainLooper())
-                val startedAt = System.currentTimeMillis()
+                val target = TargetIdentity(url)
                 var finalUrl = url
                 var finished = false
                 var evaluating = false
@@ -362,15 +388,20 @@ object DouyinWebResolver {
                 val poll = object : Runnable {
                     override fun run() {
                         if (finished || !continuation.isActive || evaluating) return
-                        evaluating = true
-                        val allowDomFallback = System.currentTimeMillis() - startedAt >= DOM_FALLBACK_DELAY_MS
+                        val expectedUrl = target.url
+                        val expectedId = target.id
+                        if (expectedId.isBlank()) {
+                            handler.postDelayed(this, POLL_INTERVAL_MS)
+                            return
+                        }
                         val view = webView ?: return
-                        view.evaluateJavascript(playerDataScript(allowDomFallback)) { encoded ->
+                        evaluating = true
+                        view.evaluateJavascript(playerDataScript(expectedId)) { encoded ->
                             evaluating = false
                             if (finished || !continuation.isActive) return@evaluateJavascript
                             val payload = decodeJavascriptString(encoded)
                             if (!payload.isNullOrBlank()) {
-                                runCatching { parsePayload(payload, finalUrl, url) }
+                                runCatching { parsePayload(payload, finalUrl, url, expectedUrl) }
                                     .onSuccess(::succeed)
                                     .onFailure { error ->
                                         if (error is DouyinGallery.GalleryException) fail(error)
@@ -394,14 +425,21 @@ object DouyinWebResolver {
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                         webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
+                            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                                if (request.isForMainFrame) target.observe(request.url.toString())
+                                return false
+                            }
+
                             override fun onPageStarted(view: WebView, pageUrl: String, favicon: Bitmap?) {
                                 finalUrl = pageUrl
+                                target.observe(pageUrl)
                                 handler.removeCallbacks(poll)
                                 handler.post(poll)
                             }
 
                             override fun onPageFinished(view: WebView, pageUrl: String) {
                                 finalUrl = pageUrl
+                                target.observe(pageUrl)
                                 handler.removeCallbacks(poll)
                                 handler.post(poll)
                             }
@@ -443,7 +481,7 @@ object DouyinWebResolver {
         return runCatching { JSONArray("[$encoded]").getString(0) }.getOrNull()
     }
 
-    internal fun playerDataScript(allowDomFallback: Boolean): String = """
+    internal fun playerDataScript(expectedId: String): String = """
         (() => {
           const urlsFrom = (playAddr) => {
             const result = [];
@@ -459,21 +497,30 @@ object DouyinWebResolver {
             else append(playAddr);
             return [...new Set(result)];
           };
-          const simplify = (item) => ({
-            urls: urlsFrom(item?.playAddr || item?.urlList || item?.playApi),
-            width: Number(item?.width || 0), height: Number(item?.height || 0),
+          const simplify = (item, fallback = {}) => ({
+            urls: urlsFrom(item?.playAddr || item?.play_addr || item?.urlList || item?.url_list || item?.playApi),
+            width: Number(item?.width || item?.playAddr?.width || item?.play_addr?.width || fallback?.width || 0),
+            height: Number(item?.height || item?.playAddr?.height || item?.play_addr?.height || fallback?.height || 0),
             fps: Number(item?.fps || 0),
-            bitrate: Number(item?.realBitrate || item?.bitRate || 0),
-            filesize: Number(item?.dataSize || item?.size || 0),
-            isH265: Boolean(item?.isH265), gearName: String(item?.gearName || ''),
-            sampleRate: Number(item?.audioSampleRate || 0), channels: Number(item?.audioChannels || 0)
+            bitrate: Number(item?.realBitrate || item?.bitRate || item?.bit_rate || 0),
+            filesize: Number(item?.dataSize || item?.data_size || item?.size || 0),
+            isH265: [true, 1, '1'].includes(item?.isH265 || item?.is_h265),
+            gearName: String(item?.gearName || item?.gear_name || ''),
+            sampleRate: Number(item?.audioSampleRate || item?.audio_sample_rate || 0),
+            channels: Number(item?.audioChannels || item?.audio_channels || 0)
           });
+          const expectedId = ${JSONObject.quote(expectedId)};
+          if (!/^\d+$/.test(expectedId)) return null;
           const match = location.href.match(/\/(?:share\/)?(?:video|note|slides)\/(\d+)|[?&]modal_id=(\d+)/);
-          const expectedId = match ? (match[1] || match[2]) : '';
+          const pageId = match ? (match[1] || match[2]) : '';
+          if (pageId && pageId !== expectedId) return null;
           const notePage = /\/(?:share\/)?(?:note|slides)\/\d+/.test(location.pathname);
           const playerInfo = window.player?.config?.awemeInfo;
-          const idOf = value => String(value?.awemeId || value?.aweme_id || value?.groupId || '');
-          const matches = value => value && (!expectedId || idOf(value) === expectedId);
+          const idOf = value => {
+            const id = value?.awemeId || value?.aweme_id || value?.groupId || '';
+            return typeof id === 'string' ? id : (Number.isSafeInteger(id) ? String(id) : '');
+          };
+          const matches = value => value && idOf(value) === expectedId;
           const imagesOf = value => [value?.images, value?.imagePostInfo?.images, value?.image_post_info?.images]
             .find(images => Array.isArray(images) && images.length);
           const candidates = [];
@@ -483,7 +530,7 @@ object DouyinWebResolver {
           const visit = (value, depth) => {
             if (!value || typeof value !== 'object' || depth > 8 || visited.size >= 3000 || visited.has(value)) return;
             visited.add(value);
-            if (expectedId && matches(value) && idOf(value)) candidates.push(value);
+            if (matches(value)) candidates.push(value);
             Object.values(value).forEach(child => visit(child, depth + 1));
           };
           visit(window._ROUTER_DATA, 0);
@@ -498,33 +545,26 @@ object DouyinWebResolver {
               author: galleryInfo.author || galleryInfo.authorInfo || {}, images: imagesOf(galleryInfo)
             }
           });
-          if (playerInfo && expectedId && idOf(playerInfo) && !matches(playerInfo)) return null;
-          const info = matches(playerInfo) ? playerInfo : null;
-          const galleryType = Number(info?.awemeType || info?.aweme_type || 0);
-          // Never use the DOM video on a note page: it can be a Live-photo clip or a recommendation.
-          if (notePage || galleryType === 68 || galleryType === 150) return null;
-          const video = info?.video;
-          if (info && video && Array.isArray(video.bitRateList) && video.bitRateList.length) {
-            const covers = [...urlsFrom(video.cover), ...urlsFrom(video.originCover), ...urlsFrom(video.dynamicCover)];
+          const galleryType = value => Number(value?.awemeType || value?.aweme_type || 0);
+          if (notePage || candidates.some(value => [68, 150].includes(galleryType(value)))) return null;
+          // Read formats from the matched work itself, never from an unrelated DOM video.
+          for (const info of candidates) {
+            const video = info.video;
+            if (!video) continue;
+            const rates = [video.bitRateList, video.bit_rate].find(value => Array.isArray(value) && value.length) || [];
+            let videos = rates.map(item => simplify(item, video)).filter(item => item.urls.length);
+            if (!videos.length) videos = [simplify(video)].filter(item => item.urls.length);
+            if (!videos.length) continue;
+            const audioRates = [video.bitRateAudioList, video.bit_rate_audio_list]
+              .find(value => Array.isArray(value) && value.length) || [];
+            const covers = [...urlsFrom(video.cover), ...urlsFrom(video.originCover || video.origin_cover),
+              ...urlsFrom(video.dynamicCover || video.dynamic_cover)];
+            const author = info.authorInfo || info.author || {};
             return JSON.stringify({
-              id: String(info.awemeId || info.groupId || ''),
-              title: String(info.desc || document.title || 'Douyin video'),
-              author: String(info.authorInfo?.nickname || info.authorInfo?.name || ''),
+              id: idOf(info), title: String(info.desc || document.title || 'Douyin video'),
+              author: String(author.nickname || author.name || ''),
               durationMs: Number(video.duration || 0), thumbnail: String(covers[0] || ''),
-              videos: video.bitRateList.map(simplify),
-              audios: (video.bitRateAudioList || []).map(simplify)
-            });
-          }
-          if (${if (allowDomFallback) "true" else "false"}) {
-            const element = [...document.querySelectorAll('video')].find(v => /^https?:\/\//i.test(v.currentSrc || v.src || ''));
-            if (element) return JSON.stringify({
-              id: '', title: document.title || 'Douyin video', author: '',
-              durationMs: Number.isFinite(element.duration) ? element.duration * 1000 : 0,
-              thumbnail: element.poster || '', audios: [], videos: [{
-                urls: [element.currentSrc || element.src], width: element.videoWidth || 0,
-                height: element.videoHeight || 0, fps: 0, bitrate: 0, filesize: 0,
-                isH265: false, gearName: 'Douyin web player', sampleRate: 0, channels: 0
-              }]
+              videos, audios: audioRates.map(simplify).filter(item => item.urls.length)
             });
           }
           return null;

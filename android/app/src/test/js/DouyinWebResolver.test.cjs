@@ -6,15 +6,14 @@ const { test } = require('node:test');
 
 // Run the actual browser extraction script with deterministic page/player fixtures.
 const source = fs.readFileSync(path.join(__dirname, '../../main/java/com/su/downloader/engine/DouyinWebResolver.kt'), 'utf8');
-const script = source.split('internal fun playerDataScript(allowDomFallback: Boolean): String = """')[1]
-  .split('""".trimIndent()')[0]
-  .replace('${if (allowDomFallback) "true" else "false"}', 'true');
+const script = source.split('internal fun playerDataScript(expectedId: String): String = """')[1]
+  .split('""".trimIndent()')[0];
 const id = '7123456789012345678';
 const image = { displayImage: { urlList: ['https://example.com/1.jpg'] } };
 const video = { bitRateList: [{ playAddr: { urlList: ['https://example.com/video.mp4'] }, width: 1080, height: 1920 }] };
 
-function extract({ info, router, render, pathname = `/video/${id}`, dom = [] } = {}) {
-  const result = vm.runInNewContext(script, {
+function extract({ info, router, render, pathname = `/video/${id}`, expectedId = id, dom = [] } = {}) {
+  const result = vm.runInNewContext(script.replace('${JSONObject.quote(expectedId)}', JSON.stringify(expectedId)), {
     window: { player: { config: { awemeInfo: info } }, _ROUTER_DATA: router },
     location: { href: `https://www.douyin.com${pathname}`, pathname: pathname.split('?')[0] },
     document: {
@@ -71,7 +70,83 @@ test('empty photo metadata does not block an ordinary video', () => {
   assert.equal(result.videos[0].height, 1920);
 });
 
-test('ordinary video DOM fallback remains available', () => {
-  const result = extract({ dom: [{ currentSrc: 'https://example.com/video.mp4', videoWidth: 1080, videoHeight: 1920, duration: 12 }] });
+test('unidentified DOM videos are rejected even on the target page', () => {
+  assert.equal(extract({ dom: [{ currentSrc: 'https://example.com/other.mp4' }] }), null);
+});
+
+test('target router video wins over a recommended player and DOM video', () => {
+  const result = extract({
+    info: { awemeId: '7999999999999999999', video },
+    router: { loaderData: { videoInfoRes: { item_list: [{ aweme_id: id, desc: 'Target', video }] } } },
+    dom: [{ currentSrc: 'https://example.com/other.mp4' }],
+  });
+  assert.equal(result.id, id);
+  assert.equal(result.title, 'Target');
   assert.equal(result.videos[0].urls[0], 'https://example.com/video.mp4');
+});
+
+test('snake-case hydrated video retains formats and author metadata', () => {
+  const result = extract({ router: { detail: { aweme_id: id, author: { nickname: 'Author' }, video: {
+    duration: 12000, cover: { url_list: ['https://example.com/cover.jpg'] },
+    bit_rate: [{ play_addr: { url_list: ['https://example.com/target.mp4'] }, width: 1080, height: 1920, is_h265: 1 }],
+  } } } });
+  assert.equal(result.id, id);
+  assert.equal(result.author, 'Author');
+  assert.equal(result.durationMs, 12000);
+  assert.equal(result.thumbnail, 'https://example.com/cover.jpg');
+  assert.equal(result.videos[0].height, 1920);
+  assert.equal(result.videos[0].isH265, true);
+});
+
+test('encoded RENDER_DATA can provide an ordinary target video', () => {
+  assert.equal(extract({ render: { detail: { aweme_id: id, video } } }).id, id);
+});
+
+test('single play address is accepted only inside the identified target work', () => {
+  const single = { play_addr: { url_list: ['https://example.com/single.mp4'] }, width: 720, height: 1280 };
+  assert.equal(extract({ router: { detail: { aweme_id: id, video: single } } }).videos[0].urls[0], 'https://example.com/single.mp4');
+  assert.equal(extract({ info: { video: single } }), null);
+});
+
+test('missing or unrelated player cannot make a recommendation page a target', () => {
+  assert.equal(extract({ pathname: '/', expectedId: '', info: { awemeId: id, video } }), null);
+  assert.equal(extract({ router: { detail: { aweme_id: '7999999999999999999', video } } }), null);
+});
+
+test('page navigation to another work cannot change the locked target', () => {
+  assert.equal(extract({ pathname: '/video/7999999999999999999', info: { awemeId: '7999999999999999999', video } }), null);
+});
+
+test('locked identity remains usable when the page URL no longer contains an id', () => {
+  assert.equal(extract({ pathname: '/', router: { detail: { aweme_id: id, video } } }).id, id);
+});
+
+test('partial target player cannot hide complete target detail', () => {
+  assert.equal(extract({ info: { awemeId: id, video: {} }, router: { detail: { aweme_id: id, video } } }).videos[0].height, 1920);
+});
+
+test('unsafe numeric work ids and id-less metadata never pass the identity check', () => {
+  assert.equal(extract({ info: { awemeId: Number(id), video } }), null);
+  assert.equal(extract({ info: { video }, dom: [{ currentSrc: 'https://example.com/other.mp4' }] }), null);
+});
+
+test('separate audio formats are retained for the matching work', () => {
+  const result = extract({ info: { awemeId: id, video: { ...video, bitRateAudioList: [
+    { playAddr: { urlList: ['https://example.com/audio.m4a'] }, bitRate: 128000 },
+  ] } } });
+  assert.equal(result.audios[0].urls[0], 'https://example.com/audio.m4a');
+});
+
+test('known gallery without image resources cannot use its slideshow video', () => {
+  assert.equal(extract({ info: { awemeId: id, awemeType: 68, video } }), null);
+});
+
+
+test('per-tier snake-case address cannot be replaced by the default camel-case address', () => {
+  const result = extract({ router: { detail: { aweme_id: id, video: {
+    playAddr: { urlList: ['https://example.com/default-720.mp4'] },
+    bit_rate: [{ play_addr: { url_list: ['https://example.com/tier-1080.mp4'], width: 1080, height: 1920 } }],
+  } } } });
+  assert.equal(result.videos[0].urls[0], 'https://example.com/tier-1080.mp4');
+  assert.equal(result.videos[0].height, 1920);
 });
