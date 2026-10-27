@@ -1,13 +1,13 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer' as developer;
 
 import 'package:flutter/foundation.dart'
-    show LicenseRegistry, LicenseEntryWithLineBreaks, kDebugMode;
+    show LicenseRegistry, LicenseEntryWithLineBreaks, kDebugMode, mapEquals;
 import 'package:flutter/services.dart';
 
 import 'app_theme.dart';
 
-import 'package:dynamic_color/dynamic_color.dart';
 import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fl_clash/ui/ui.dart';
@@ -66,16 +66,67 @@ class SuDownloaderApp extends StatefulWidget {
 
 class _SuDownloaderAppState extends State<SuDownloaderApp>
     with WidgetsBindingObserver {
+  bool _ready = false;
+  bool _holdingFirstFrame = false;
+  AppDynamicColors _dynamicColors = noAppDynamicColors;
+  Data? _launchTheme;
+
+  Future<void> _initialize() async {
+    final dynamicColors = loadAppDynamicColors()
+        .timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => noAppDynamicColors,
+        )
+        .catchError((Object _) => noAppDynamicColors);
+    try {
+      await widget.api.start().timeout(const Duration(seconds: 5));
+      _dynamicColors = await dynamicColors;
+    } catch (e) {
+      if (mounted) widget.api.connectionError.value = '界面初始化失败，请点击重试';
+    } finally {
+      if (mounted) setState(() => _ready = true);
+      _releaseFirstFrame();
+    }
+  }
+
+  void _releaseFirstFrame() {
+    if (!_holdingFirstFrame) return;
+    _holdingFirstFrame = false;
+    WidgetsBinding.instance.allowFirstFrame();
+  }
+
+  void _cacheLaunchTheme(Data settings, ThemeData light, ThemeData dark) {
+    if (!widget.api.connect) return;
+    final data = <String, dynamic>{
+      'mode': settings.text('themeMode', 'dark'),
+      'lightBackground': light.scaffoldBackgroundColor.toARGB32(),
+      'darkBackground': dark.scaffoldBackgroundColor.toARGB32(),
+    };
+    if (mapEquals(data, _launchTheme)) return;
+    _launchTheme = data;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !identical(data, _launchTheme)) return;
+      unawaited(
+        widget.api
+            .call<Object?>('syncLaunchTheme', data)
+            .catchError((Object _) => null),
+      );
+    });
+  }
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    widget.api.start();
+    WidgetsBinding.instance.deferFirstFrame();
+    _holdingFirstFrame = true;
+    unawaited(_initialize());
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _releaseFirstFrame();
     super.dispose();
   }
 
@@ -85,10 +136,13 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
   }
 
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<Data>(
-    valueListenable: widget.api.settings,
-    builder: (context, settings, _) => DynamicColorBuilder(
-      builder: (light, dark) {
+  Widget build(BuildContext context) {
+    if (!_ready) return const SizedBox.shrink();
+    return ValueListenableBuilder<Data>(
+      valueListenable: widget.api.settings,
+      builder: (context, settings, _) {
+        final light = _dynamicColors.light;
+        final dark = _dynamicColors.dark;
         final preset = settings
             .number('themePreset')
             .clamp(0, themeSeeds.length - 1);
@@ -111,6 +165,9 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
           return appTheme(scheme);
         }
 
+        final lightTheme = theme(Brightness.light);
+        final darkTheme = theme(Brightness.dark);
+        _cacheLaunchTheme(settings, lightTheme, darkTheme);
         final glass = settings.text('glassMode', 'standard') != 'none';
         return MaterialApp(
           title: 'Su Downloader',
@@ -122,8 +179,8 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
             SuUiLocalizations.delegate,
             ...GlobalMaterialLocalizations.delegates,
           ],
-          theme: theme(Brightness.light),
-          darkTheme: theme(Brightness.dark),
+          theme: lightTheme,
+          darkTheme: darkTheme,
           themeMode: switch (settings.text('themeMode', 'dark')) {
             'light' => ThemeMode.light,
             'system' => ThemeMode.system,
@@ -188,8 +245,8 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
           home: _Home(api: widget.api),
         );
       },
-    ),
-  );
+    );
+  }
 }
 
 class _Home extends StatefulWidget {

@@ -1,3 +1,4 @@
+import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_ui/main.dart';
 import 'package:flutter_ui/app_widgets.dart';
@@ -36,6 +37,16 @@ class FakeApi extends NativeApi {
 }
 
 Future<void> openApp(WidgetTester tester, FakeApi api) async {
+  // Startup now awaits the platform palette; widget tests have no Android host.
+  final messenger =
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+  messenger.setMockMethodCallHandler(
+    DynamicColorPlugin.channel,
+    (_) async => null,
+  );
+  addTearDown(
+    () => messenger.setMockMethodCallHandler(DynamicColorPlugin.channel, null),
+  );
   tester.view.physicalSize = const Size(390, 844);
   tester.view.devicePixelRatio = 1;
   addTearDown(tester.view.resetPhysicalSize);

@@ -86,6 +86,9 @@ class FlutterBridge(private val activity: Activity, engine: FlutterEngine) : Eve
         fun text(key: String) = args[key]?.toString().orEmpty()
         return when (call.method) {
             "snapshot" -> snapshot(app.configStore.config.first())
+            "syncLaunchTheme" -> {
+                LaunchTheme.synchronize(activity, LaunchColors.fromArguments(args)); null
+            }
             "parse" -> app.downloadActions.parse(text("url"), args["autoDownload"] == true).let { null }
             "replaceUrl" -> app.downloadActions.replaceUrl(text("url")).let { null }
             "cancelParse" -> app.downloadActions.stop().let { null }
