@@ -131,8 +131,17 @@ class FlutterBridge(private val activity: Activity, engine: FlutterEngine) : Eve
                         Uri.parse("package:${activity.packageName}")))
                 }; null
             }
-            "clipboard" -> (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
-                .primaryClip?.getItemAt(0)?.coerceToText(activity)?.toString()
+            "clipboard" -> {
+                val item = (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager)
+                    .primaryClip?.getItemAt(0)
+                if (args["linkOnly"] == true) {
+                    item?.text?.toString()?.let(YdlEngine::extractMediaUrl)?.takeIf {
+                        it.startsWith("https://", ignoreCase = true) || it.startsWith("http://", ignoreCase = true)
+                    }
+                } else {
+                    item?.coerceToText(activity)?.toString()
+                }
+            }
             "thumbnail" -> thumbnail(text("url"))
             "loginSites" -> withContext(Dispatchers.IO) {
                 val saved = CookieStore.savedSites(activity)

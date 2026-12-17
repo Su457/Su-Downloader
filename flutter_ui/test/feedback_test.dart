@@ -12,6 +12,18 @@ class EnqueueApi extends FakeApi {
   }
 }
 
+class ClipboardApi extends FakeApi {
+  static const url = 'https://b23.tv/test';
+  static const shareText = '分享文案 $url 复制打开';
+
+  @override
+  Future<T?> call<T>(String method, [Data args = const {}]) async {
+    if (method != 'clipboard') return super.call<T>(method, args);
+    calls.add((method, args));
+    return (args.flag('linkOnly') ? url : shareText) as T;
+  }
+}
+
 Future<void> openNewTask(WidgetTester tester, FakeApi api) async {
   await openApp(tester, api);
   await tester.tap(find.text('新建下载').hitTestable().first);
@@ -24,6 +36,47 @@ Future<void> openNewTask(WidgetTester tester, FakeApi api) async {
 }
 
 void main() {
+  testWidgets('clipboard suggestion fills only the extracted link', (
+    tester,
+  ) async {
+    final api = ClipboardApi();
+    await openNewTask(tester, api);
+    await tester.pump(const Duration(milliseconds: 500));
+    await tester.pumpAndSettle();
+
+    final field = find.byType(TextField).hitTestable().first;
+    expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+    expect(find.text('检测到剪贴板链接'), findsOneWidget);
+    expect(find.text('b23.tv'), findsOneWidget);
+    expect(api.calls.where((call) => call.$1 == 'clipboard'), hasLength(1));
+
+    await tester.tap(find.text('填入'));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(field).controller!.text, ClipboardApi.url);
+    expect(api.calls.last.$1, 'replaceUrl');
+    expect(api.calls.last.$2, {'url': ClipboardApi.url});
+    expect(find.text('检测到剪贴板链接'), findsNothing);
+  });
+
+  testWidgets('existing link skips detection and paste still reads full text', (
+    tester,
+  ) async {
+    final api = ClipboardApi();
+    api.parsing.value = {'url': 'https://example.test/draft'};
+    await openNewTask(tester, api);
+    await tester.pump(const Duration(milliseconds: 500));
+    expect(api.calls.where((call) => call.$1 == 'clipboard'), isEmpty);
+
+    await tester.tap(find.text('粘贴'));
+    await tester.pumpAndSettle();
+    final field = find.byType(TextField).hitTestable().first;
+    expect(
+      tester.widget<TextField>(field).controller!.text,
+      ClipboardApi.shareText,
+    );
+    expect(find.text('检测到剪贴板链接'), findsNothing);
+  });
+
   testWidgets('normalized link returns to the field when parsing starts', (
     tester,
   ) async {

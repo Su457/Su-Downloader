@@ -16,12 +16,62 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   bool submitting = false;
   bool wasAutomatic = false;
   String? submittedText;
+  Timer? clipboardTimer;
+  String? clipboardLink;
   @override
   void initState() {
     super.initState();
     link = TextEditingController(text: widget.api.parsing.value.text('url'));
     widget.api.parsing.addListener(onParseChanged);
     onParseChanged();
+    if (link.text.trim().isEmpty) {
+      clipboardTimer = Timer(
+        const Duration(milliseconds: 500),
+        detectClipboardLink,
+      );
+    }
+  }
+
+  Future<void> detectClipboardLink() async {
+    if (link.text.trim().isNotEmpty ||
+        ModalRoute.of(context)?.isCurrent == false) {
+      return;
+    }
+    final String? url;
+    try {
+      url = await widget.api.call<String>('clipboard', {'linkOnly': true});
+    } catch (_) {
+      // Clipboard suggestions are optional when the system clipboard is unavailable.
+      return;
+    }
+    if (!mounted || url == null || link.text.trim().isNotEmpty) return;
+    final host = Uri.tryParse(url)?.host;
+    if (host == null || host.isEmpty) return;
+    setState(() => clipboardLink = url);
+  }
+
+  Future<void> replaceUrl(String url) async {
+    submittedText = null;
+    await perform(
+      context,
+      () => widget.api.call<Object?>('replaceUrl', {'url': url}),
+    );
+  }
+
+  Future<void> fillLink(String url) {
+    link.value = TextEditingValue(
+      text: url,
+      selection: TextSelection.collapsed(offset: url.length),
+    );
+    return replaceUrl(url);
+  }
+
+  Future<void> pasteLink() async {
+    final text = await perform(
+      context,
+      () => widget.api.call<String>('clipboard'),
+    );
+    if (mounted && text != null) await fillLink(text.trim());
   }
 
   void onParseChanged() {
@@ -57,6 +107,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
 
   @override
   void dispose() {
+    clipboardTimer?.cancel();
     widget.api.parsing.removeListener(onParseChanged);
     link.dispose();
     super.dispose();
@@ -187,41 +238,62 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            TextField(
-                              controller: link,
-                              maxLines: 3,
-                              minLines: 1,
-                              decoration: InputDecoration(
-                                hintText: '粘贴分享链接',
-                                suffixIcon: IconButton(
-                                  tooltip: '从剪贴板粘贴',
-                                  icon: const GlyphIcon(AppGlyphs.paste),
-                                  onPressed: () async {
-                                    final text = await perform(
-                                      context,
-                                      () =>
-                                          widget.api.call<String>('clipboard'),
-                                    );
-                                    if (mounted && text != null) {
-                                      submittedText = null;
-                                      link.text = text;
-                                      await widget.api.call<Object?>(
-                                        'replaceUrl',
-                                        {'url': text},
-                                      );
-                                    }
-                                  },
+                            if (clipboardLink case final url?)
+                              ValueListenableBuilder<TextEditingValue>(
+                                valueListenable: link,
+                                builder: (_, value, child) =>
+                                    value.text.trim().isEmpty
+                                    ? child!
+                                    : const SizedBox.shrink(),
+                                child: Padding(
+                                  padding: const EdgeInsets.only(bottom: 8),
+                                  child: Row(
+                                    spacing: 8,
+                                    children: [
+                                      GlyphIcon(
+                                        AppGlyphs.link,
+                                        color: context.colorScheme.primary,
+                                      ),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            const Text('检测到剪贴板链接'),
+                                            Text(
+                                              Uri.parse(url).host,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: AppTextStyle.footnote.of(
+                                                context,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: () {
+                                          setState(() => clipboardLink = null);
+                                          fillLink(url);
+                                        },
+                                        child: const Text('填入'),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
-                              onChanged: (value) {
-                                submittedText = null;
-                                perform(
-                                  context,
-                                  () => widget.api.call<Object?>('replaceUrl', {
-                                    'url': value,
-                                  }),
-                                );
-                              },
+                            TextField(
+                              controller: link,
+                              decoration: InputDecoration(
+                                labelText: '作品链接',
+                                hintText: '粘贴图片、实况或视频作品链接',
+                                prefixIcon: const GlyphIcon(AppGlyphs.link),
+                                suffixIcon: TextButton(
+                                  onPressed: pasteLink,
+                                  child: const Text('粘贴'),
+                                ),
+                              ),
+                              onChanged: replaceUrl,
                             ),
 
                             if (parsing)
