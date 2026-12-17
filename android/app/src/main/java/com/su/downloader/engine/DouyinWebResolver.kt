@@ -13,6 +13,8 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.su.downloader.SuApp
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
@@ -418,7 +420,6 @@ object DouyinWebResolver {
                     val createdWebView = WebView(SuApp.instance.applicationContext).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.mediaPlaybackRequiresUserGesture = false
                         settings.userAgentString = USER_AGENT
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
@@ -456,6 +457,11 @@ object DouyinWebResolver {
                         }
                     }
                     webView = createdWebView
+                    // Allow autoplay only after muting the WebView. Older WebViews require a gesture.
+                    if (WebViewFeature.isFeatureSupported(WebViewFeature.MUTE_AUDIO)) {
+                        WebViewCompat.setAudioMuted(createdWebView, true)
+                        createdWebView.settings.mediaPlaybackRequiresUserGesture = false
+                    }
                     CookieManager.getInstance().apply {
                         setAcceptCookie(true)
                         setAcceptThirdPartyCookies(createdWebView, true)
