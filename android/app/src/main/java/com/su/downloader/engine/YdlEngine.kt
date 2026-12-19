@@ -33,6 +33,7 @@ object YdlEngine {
 
     private const val TAG = "YdlEngine"
     private const val PARSE_TIMEOUT_MS = 60_000L
+    private const val DOUYIN_FALLBACK_MIN_MS = 15_000L
     private const val TRANSIENT_PARSE_RETRY_DELAY_MS = 1_500L
     private const val PARSE_CACHE_TTL_NANOS = 5L * 60L * 1_000_000_000L
     private const val PARSE_CACHE_MAX_ENTRIES = 12
@@ -169,9 +170,12 @@ object YdlEngine {
                 Log.d(TAG, "twitter media parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return twitterMedia
             }
+            val previewTarget = if (appContext.packageName.endsWith(".preview") && DouyinWebResolver.supports(url)) {
+                DouyinWebResolver.TargetIdentity(url, preview = true)
+            } else null
             var galleryError: DouyinGallery.GalleryException? = null
             val galleryResult = try {
-                DouyinGallery.tryParse(url, config, cookieSnapshot)
+                DouyinGallery.tryParse(url, config, cookieSnapshot, previewTarget?.let { it::observe })
             } catch (error: DouyinGallery.GalleryException) {
                 galleryError = error
                 null
@@ -181,7 +185,7 @@ object YdlEngine {
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
             }
-            DouyinWebResolver.tryParse(url, config)?.let { video ->
+            DouyinWebResolver.tryParse(url, config, previewTarget)?.let { video ->
                 galleryError?.let { if (!video.mediaKind.isGallery) throw it }
                 cacheParse(cacheKey, video)
                 Log.d(TAG, "douyin WebView parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -193,8 +197,12 @@ object YdlEngine {
                 Log.d(TAG, "xiaohongshu collection parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return media
             }
+            // A frozen WebView may resume after the original deadline. Reserve one shared
+            // window for the extractor and its retries, including the anonymous retry.
+            val extractorUrl = previewTarget?.canonicalVideoUrl ?: url
+            val deadline = parseDeadlineNanos(startedAt, System.nanoTime(), previewTarget != null)
             val result = try {
-                parseWithTransientRetry(url, config, cookieSnapshot, processId, startedAt)
+                parseWithTransientRetry(extractorUrl, config, cookieSnapshot, processId, deadline)
             } catch (e: Exception) {
                 // X 的敏感内容必须保留登录态；匿名重试只会把真实认证错误覆盖成“No video”。
                 val isX = isXUrl(url) || e.message.orEmpty().contains("[twitter]", ignoreCase = true)
@@ -203,8 +211,11 @@ object YdlEngine {
                     (looksLikeAuthError(e.message.orEmpty()) || youtube403)
                 ) {
                     Log.i(TAG, "cookie authentication failed; retrying metadata anonymously")
-                    parseWithTransientRetry(url, config, null, processId, startedAt)
+                    parseWithTransientRetry(extractorUrl, config, null, processId, deadline)
                 } else throw e
+            }
+            if (previewTarget != null && previewTarget.id.isNotBlank()) {
+                check(result.id == previewTarget.id) { "备用解析返回了其他作品，已拒绝错误下载" }
             }
             cacheParse(cacheKey, result)
             Log.d(TAG, "parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -244,24 +255,24 @@ object YdlEngine {
         config: AppConfig,
         cookieFile: File?,
         processId: String,
-        startedAtNanos: Long,
+        deadlineNanos: Long,
     ): ParsedVideo {
         try {
             return parseOnce(
-                url, config, cookieFile, processId, remainingParseMillis(startedAtNanos),
+                url, config, cookieFile, processId, remainingParseMillis(deadlineNanos),
             )
         } catch (error: Exception) {
             kotlin.coroutines.coroutineContext.ensureActive()
             val retryable = generateSequence<Throwable>(error) { it.cause }
                 .any { looksLikeTransientNetworkError(it.message.orEmpty()) }
-            val remaining = remainingParseMillis(startedAtNanos)
+            val remaining = remainingParseMillis(deadlineNanos)
             if (!retryable || remaining <= TRANSIENT_PARSE_RETRY_DELAY_MS + 5_000L) throw error
 
             Log.w(TAG, "transient parse network failure; retrying once: ${cleanError(error.message)}")
             delay(TRANSIENT_PARSE_RETRY_DELAY_MS)
             kotlin.coroutines.coroutineContext.ensureActive()
             return parseOnce(
-                url, config, cookieFile, processId, remainingParseMillis(startedAtNanos),
+                url, config, cookieFile, processId, remainingParseMillis(deadlineNanos),
             )
         }
     }
@@ -522,8 +533,14 @@ object YdlEngine {
 
     private class ParseTimeoutException : IllegalStateException("解析超时，请检查网络、代理或 Cookie 后重试")
 
-    private fun remainingParseMillis(startedAtNanos: Long): Long =
-        PARSE_TIMEOUT_MS - (System.nanoTime() - startedAtNanos) / 1_000_000L
+    private fun remainingParseMillis(deadlineNanos: Long): Long =
+        (deadlineNanos - System.nanoTime()) / 1_000_000L
+
+    internal fun parseDeadlineNanos(startedAtNanos: Long, nowNanos: Long, previewDouyin: Boolean): Long {
+        val deadline = startedAtNanos + PARSE_TIMEOUT_MS * 1_000_000L
+        if (!previewDouyin) return deadline
+        return maxOf(deadline, nowNanos + DOUYIN_FALLBACK_MIN_MS * 1_000_000L)
+    }
 
     private fun isXUrl(url: String): Boolean {
         val host = runCatching { URI(url).host.orEmpty().removePrefix("www.").lowercase() }.getOrDefault("")

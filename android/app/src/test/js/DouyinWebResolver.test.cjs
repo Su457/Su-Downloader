@@ -12,16 +12,19 @@ const id = '7123456789012345678';
 const image = { displayImage: { urlList: ['https://example.com/1.jpg'] } };
 const video = { bitRateList: [{ playAddr: { urlList: ['https://example.com/video.mp4'] }, width: 1080, height: 1920 }] };
 
-function extract({ info, router, render, pathname = `/video/${id}`, expectedId = id, dom = [] } = {}) {
+function extract({ info, router, render, pathname = `/video/${id}`, expectedId = id, dom = [], frames = [] } = {}) {
   const result = vm.runInNewContext(script.replace('${JSONObject.quote(expectedId)}', JSON.stringify(expectedId)), {
     window: { player: { config: { awemeInfo: info } }, _ROUTER_DATA: router },
     location: { href: `https://www.douyin.com${pathname}`, pathname: pathname.split('?')[0] },
     document: {
       title: 'Fixture',
       getElementById: () => render ? { textContent: encodeURIComponent(JSON.stringify(render)) } : null,
-      querySelectorAll: () => dom,
+      querySelector: selector => selector === 'video' ? dom[0] : null,
+      querySelectorAll: selector => selector.startsWith('iframe') ? frames : dom,
     },
+    getComputedStyle: frame => frame.style,
   });
+  if (result === 'gallery-pending' || result === 'verification-required') return result;
   return result ? JSON.parse(result) : null;
 }
 
@@ -52,7 +55,7 @@ test('encoded RENDER_DATA resources are read for the requested work', () => {
 });
 
 test('note pages cannot fall back to DOM video or Live clips', () => {
-  assert.equal(extract({ pathname: `/note/${id}`, info: { awemeId: id, video }, dom: [{ currentSrc: 'https://example.com/live.mp4' }] }), null);
+  assert.equal(extract({ pathname: `/note/${id}`, info: { awemeId: id, video }, dom: [{ currentSrc: 'https://example.com/live.mp4' }] }), 'gallery-pending');
 });
 
 test('recommended player cannot supply DOM video for a different work', () => {
@@ -138,7 +141,17 @@ test('separate audio formats are retained for the matching work', () => {
 });
 
 test('known gallery without image resources cannot use its slideshow video', () => {
-  assert.equal(extract({ info: { awemeId: id, awemeType: 68, video } }), null);
+  assert.equal(extract({ info: { awemeId: id, awemeType: 68, video } }), 'gallery-pending');
+});
+
+test('verification is reported only for a visible challenge without a player', () => {
+  const frame = { offsetWidth: 320, offsetHeight: 240, style: { visibility: 'visible', opacity: '1' } };
+  assert.equal(extract({ frames: [frame] }), 'verification-required');
+  assert.equal(extract({ frames: [{ ...frame, offsetWidth: 0 }] }), null);
+  assert.equal(extract({ frames: [{ ...frame, style: { visibility: 'hidden', opacity: '1' } }] }), null);
+  assert.equal(extract({ frames: [frame], dom: [{}] }), null);
+  assert.equal(extract({ frames: [frame], info: { awemeId: id, video } }).id, id);
+  assert.equal(extract({ frames: [frame], info: { awemeId: id, images: [image] } }).mediaKind, 'gallery');
 });
 
 

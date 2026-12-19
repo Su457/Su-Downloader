@@ -5,11 +5,13 @@ import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -22,13 +24,16 @@ import com.su.downloader.data.model.FormatInfo
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import java.io.File
+import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -41,8 +46,11 @@ import org.json.JSONObject
 object DouyinWebResolver {
     private const val TAG = "DouyinWebResolver"
     private const val TIMEOUT_MS = 45_000L
+    private const val MOBILE_TIMEOUT_MS = 8_000L
+    private const val VERIFICATION_GRACE_MS = 8_000L
     private const val CACHE_TTL_MS = 10L * 60L * 1000L
     private const val POLL_INTERVAL_MS = 450L
+    private val mobileHost = Regex("^https?://m\\.douyin\\.com(?=/)", RegexOption.IGNORE_CASE)
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
@@ -70,6 +78,7 @@ object DouyinWebResolver {
         val videos: List<MediaFormat>,
         val audios: List<MediaFormat>,
         val galleryDetail: JSONObject? = null,
+        val userAgent: String = USER_AGENT,
     ) {
         val canonicalUrl: String
             get() = "https://www.douyin.com/${if (galleryDetail != null) "note" else "video"}/$id"
@@ -118,7 +127,7 @@ object DouyinWebResolver {
         fun writeInfoJson(file: File, originalUrl: String, maxVideoEdge: Int? = null) {
             check(galleryDetail == null) { "图集必须使用图集下载流程" }
             val headers = JSONObject()
-                .put("User-Agent", USER_AGENT)
+                .put("User-Agent", userAgent)
                 .put("Referer", webpageUrl)
             val hasSeparateAudio = audios.any { it.urls.isNotEmpty() }
             val formats = JSONArray()
@@ -190,26 +199,77 @@ object DouyinWebResolver {
             host == "iesdouyin.com" || host.endsWith(".iesdouyin.com")
     }
 
-    suspend fun tryParse(url: String, config: AppConfig): ParsedVideo? {
+    internal suspend fun tryParse(url: String, config: AppConfig, previewTarget: TargetIdentity? = null): ParsedVideo? {
         if (!supports(url)) return null
         return try {
-            resolve(url, config).asParsedVideo(url)
+            resolve(url, config, previewTarget).asParsedVideo(url)
         } catch (error: CancellationException) {
             throw error
         } catch (error: DouyinGallery.GalleryException) {
             throw error
         } catch (error: Exception) {
+            coroutineContext.ensureActive()
             Log.w(TAG, "WebView parse failed; falling back to yt-dlp: ${error.message}")
             null
         }
     }
 
-    internal suspend fun resolve(url: String, @Suppress("UNUSED_PARAMETER") config: AppConfig): ResolvedMedia {
+    internal suspend fun resolve(
+        url: String,
+        @Suppress("UNUSED_PARAMETER") config: AppConfig,
+        previewTarget: TargetIdentity? = null,
+    ): ResolvedMedia {
         require(supports(url)) { "不是有效的抖音链接" }
-        cachedMedia(url)?.let { return it }
-        val media = loadInWebView(url)
-        cacheResolvedMedia(url, media)
-        return media
+        val target = previewTarget ?: TargetIdentity(url)
+        val cached = previewTarget?.canonicalVideoUrl?.let(::cachedMedia) ?: cachedMedia(url)
+        if (cached != null && (target.id.isBlank() || cached.id == target.id) &&
+            (!target.isGallery || cached.galleryDetail != null)
+        ) return cached
+        val media = if (previewTarget == null) {
+            withTimeout(TIMEOUT_MS) { loadInWebView(url, target, USER_AGENT, preview = false) }
+        } else {
+            resolvePreview(url, target) { pageUrl, agent ->
+                if (agent == DouyinGallery.USER_AGENT) Log.d(TAG, "Trying Douyin mobile share page")
+                loadInWebView(pageUrl, target, agent, preview = true)
+            } ?: error("网页未返回可用的抖音视频")
+        }
+        coroutineContext.ensureActive()
+        return cacheResolvedMedia(url, media)
+    }
+
+    internal suspend fun resolvePreview(
+        url: String,
+        target: TargetIdentity,
+        desktopTimeoutMs: Long = TIMEOUT_MS,
+        mobileTimeoutMs: Long = MOBILE_TIMEOUT_MS,
+        load: suspend (String, String) -> ResolvedMedia,
+    ): ResolvedMedia? {
+        // Keep the full HD window. Parent cancellation must stop both attempts.
+        val desktopUrl = if (target.url != url) target.canonicalVideoUrl ?: url else url
+        suspend fun attempt(page: String, agent: String, timeoutMs: Long): ResolvedMedia? {
+            val media = try {
+                withTimeoutOrNull(timeoutMs) { load(page, agent) }
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: DouyinGallery.GalleryException) {
+                throw error
+            } catch (error: Exception) {
+                if (target.isGallery) throw DouyinGallery.GalleryException("抖音图集网页加载失败", error)
+                null
+            }
+            coroutineContext.ensureActive()
+            if (target.isGallery && media?.galleryDetail == null) {
+                throw DouyinGallery.GalleryException("抖音图集网页未返回图片资源")
+            }
+            return media
+        }
+        val desktop = attempt(desktopUrl, USER_AGENT, desktopTimeoutMs)
+        if (desktop != null) return desktop
+        if (target.id.isBlank()) return null
+
+        val mobileUrl = "https://www.iesdouyin.com/share/video/${target.id}/"
+        val mobile = attempt(mobileUrl, DouyinGallery.USER_AGENT, mobileTimeoutMs)
+        return mobile?.copy(userAgent = DouyinGallery.USER_AGENT)
     }
 
     internal fun cachedMedia(url: String): ResolvedMedia? = synchronized(cacheLock) {
@@ -220,18 +280,25 @@ object DouyinWebResolver {
         }
     }
 
-    internal fun cacheResolvedMedia(url: String, media: ResolvedMedia) {
+    internal fun cacheResolvedMedia(url: String, media: ResolvedMedia): ResolvedMedia {
         check(media.id.matches(Regex("\\d+"))) { "浏览器没有返回有效的作品 ID" }
         check(listOf(url, media.webpageUrl).all { candidate ->
             extractVideoId(candidate).let { it.isBlank() || it == media.id }
         }) { "不能缓存与目标作品不一致的资源" }
-        synchronized(cacheLock) {
-            val cached = Cached(media, System.currentTimeMillis() + CACHE_TTL_MS)
+        return synchronized(cacheLock) {
+            // A second share link can resolve while an HD download is still queued.
+            // Keep the desktop formats available under the queue's canonical URL.
+            val now = System.currentTimeMillis()
+            val cached = cache[media.canonicalUrl]?.takeIf {
+                media.galleryDetail == null && media.userAgent == DouyinGallery.USER_AGENT &&
+                    it.expiresAt > now && it.media.userAgent == USER_AGENT
+            } ?: Cached(media, now + CACHE_TTL_MS)
             cache[url] = cached
             cache[media.canonicalUrl] = cached
             // Never alias a home/recommendation page to the last video it happened to display.
             if (extractVideoId(media.webpageUrl) == media.id) cache[media.webpageUrl] = cached
             while (cache.size > 12) cache.remove(cache.entries.first().key)
+            cached.media
         }
     }
 
@@ -332,13 +399,25 @@ object DouyinWebResolver {
         DouyinGallery.awemeIdFromUrl(url).orEmpty()
 
     /** The first work URL in the original navigation chain fixes the requested identity. */
-    internal class TargetIdentity(originalUrl: String) {
-        var url: String = originalUrl
+    internal class TargetIdentity(originalUrl: String, private val preview: Boolean = false) {
+        // Normalize only for identity matching. The WebView keeps its actual URL and referer.
+        private fun identityUrl(value: String): String =
+            if (preview) value.replaceFirst(mobileHost, "https://www.douyin.com") else value
+
+        var url: String = identityUrl(originalUrl)
             private set
         val id: String get() = extractVideoId(url)
+        var isGallery = isGalleryUrl(originalUrl)
+            private set
+        val canonicalVideoUrl: String?
+            get() = if (isGallery || id.isBlank()) null else "https://www.douyin.com/video/$id"
+
+        fun markGallery() { isGallery = true }
 
         fun observe(pageUrl: String) {
-            if (id.isBlank() && extractVideoId(pageUrl).isNotBlank()) url = pageUrl
+            val candidate = identityUrl(pageUrl)
+            if (id.isBlank() && extractVideoId(candidate).isNotBlank()) url = candidate
+            if (isGalleryUrl(candidate) && extractVideoId(candidate) == id) isGallery = true
         }
     }
 
@@ -352,14 +431,14 @@ object DouyinWebResolver {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun loadInWebView(url: String): ResolvedMedia = withContext(Dispatchers.Main.immediate) {
-        withTimeout(TIMEOUT_MS) {
+    private suspend fun loadInWebView(url: String, target: TargetIdentity, agent: String, preview: Boolean): ResolvedMedia =
+        withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
                 val handler = Handler(Looper.getMainLooper())
-                val target = TargetIdentity(url)
                 var finalUrl = url
                 var finished = false
                 var evaluating = false
+                var verificationSince: Long? = null
                 var webView: WebView? = null
 
                 fun cleanup() {
@@ -402,7 +481,19 @@ object DouyinWebResolver {
                             evaluating = false
                             if (finished || !continuation.isActive) return@evaluateJavascript
                             val payload = decodeJavascriptString(encoded)
-                            if (!payload.isNullOrBlank()) {
+                            if (payload == "gallery-pending" && preview) target.markGallery()
+                            if (preview && !target.isGallery && payload == "verification-required") {
+                                val now = SystemClock.elapsedRealtime()
+                                val since = verificationSince ?: now
+                                verificationSince = since
+                                if (now - since >= VERIFICATION_GRACE_MS) {
+                                    fail(IllegalStateException("抖音网页需要验证"))
+                                    return@evaluateJavascript
+                                }
+                            } else {
+                                verificationSince = null
+                            }
+                            if (payload?.startsWith("{") == true) {
                                 runCatching { parsePayload(payload, finalUrl, url, expectedUrl) }
                                     .onSuccess(::succeed)
                                     .onFailure { error ->
@@ -420,7 +511,7 @@ object DouyinWebResolver {
                     val createdWebView = WebView(SuApp.instance.applicationContext).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.userAgentString = USER_AGENT
+                        settings.userAgentString = agent
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
@@ -445,12 +536,22 @@ object DouyinWebResolver {
                                 handler.post(poll)
                             }
 
+                            override fun onReceivedHttpError(
+                                view: WebView,
+                                request: WebResourceRequest,
+                                response: WebResourceResponse,
+                            ) {
+                                if (preview && request.isForMainFrame) {
+                                    fail(IllegalStateException("抖音网页请求失败（HTTP ${response.statusCode}）"))
+                                }
+                            }
+
                             override fun onReceivedError(
                                 view: WebView,
                                 request: WebResourceRequest,
                                 error: WebResourceError,
                             ) {
-                                if (request.isForMainFrame && error.errorCode == ERROR_HOST_LOOKUP) {
+                                if (request.isForMainFrame && (preview || error.errorCode == ERROR_HOST_LOOKUP)) {
                                     fail(IllegalStateException("抖音网页加载失败：${error.description}"))
                                 }
                             }
@@ -480,7 +581,6 @@ object DouyinWebResolver {
                 }
             }
         }
-    }
 
     private fun decodeJavascriptString(encoded: String?): String? {
         if (encoded.isNullOrBlank() || encoded == "null") return null
@@ -552,7 +652,7 @@ object DouyinWebResolver {
             }
           });
           const galleryType = value => Number(value?.awemeType || value?.aweme_type || 0);
-          if (notePage || candidates.some(value => [68, 150].includes(galleryType(value)))) return null;
+          if (notePage || candidates.some(value => [68, 150].includes(galleryType(value)))) return 'gallery-pending';
           // Read formats from the matched work itself, never from an unrelated DOM video.
           for (const info of candidates) {
             const video = info.video;
@@ -572,6 +672,15 @@ object DouyinWebResolver {
               durationMs: Number(video.duration || 0), thumbnail: String(covers[0] || ''),
               videos, audios: audioRates.map(simplify).filter(item => item.urls.length)
             });
+          }
+          // Hidden verification frames are also present on normal player pages.
+          if (!playerInfo && !document.querySelector('video')) {
+            const frames = document.querySelectorAll('iframe[src*="captcha"],iframe[src*="verify"]');
+            for (const frame of frames) {
+              const style = getComputedStyle(frame);
+              if (frame.offsetWidth >= 160 && frame.offsetHeight >= 100 &&
+                  style.visibility === 'visible' && Number(style.opacity) > 0) return 'verification-required';
+            }
           }
           return null;
         })()

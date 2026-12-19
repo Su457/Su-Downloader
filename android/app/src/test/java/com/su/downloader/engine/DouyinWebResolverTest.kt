@@ -3,6 +3,10 @@ package com.su.downloader.engine
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.MediaKind
 import java.io.File
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -15,6 +19,135 @@ class DouyinWebResolverTest {
     private val noteUrl = "https://www.douyin.com/note/7123456789012345678"
     private val videoUrl = "https://www.douyin.com/video/7123456789012345678"
     private val video = """{"id":"7123456789012345678","videos":[{"urls":["https://example.com/video.mp4"],"width":1080,"height":1920}]}"""
+
+    @Test
+    fun `preview locks mobile redirects to the requested work on trusted hosts only`() {
+        val target = DouyinWebResolver.TargetIdentity(shortUrl, preview = true)
+        target.observe("https://m.douyin.com.example.com/video/7999999999999999999")
+        assertNull(target.canonicalVideoUrl)
+        target.observe("https://m.douyin.com/share/video/7123456789012345678/")
+        assertEquals(videoUrl, target.canonicalVideoUrl)
+        target.observe("https://www.douyin.com/video/7999999999999999999")
+        assertEquals(videoUrl, target.canonicalVideoUrl)
+        val note = DouyinWebResolver.TargetIdentity("https://m.douyin.com/note/7123456789012345678", preview = true)
+        assertTrue(note.isGallery)
+        assertNull(note.canonicalVideoUrl)
+    }
+
+    @Test
+    fun `preview keeps desktop HD and separate audio ahead of mobile fallback`() = runBlocking {
+        val target = DouyinWebResolver.TargetIdentity(shortUrl)
+        target.observe("https://www.iesdouyin.com/share/video/7123456789012345678/")
+        val hd = DouyinWebResolver.parsePayload(
+            """{"id":"7123456789012345678","videos":[{"urls":["https://example.com/4k.mp4"],"width":2160,"height":3840}],
+                "audios":[{"urls":["https://example.com/audio.m4a"]}]}""", videoUrl, shortUrl,
+        )
+        val pages = mutableListOf<String>()
+        val result = DouyinWebResolver.resolvePreview(shortUrl, target) { page, _ ->
+            pages += page
+            hd
+        }
+        assertEquals(listOf(videoUrl), pages)
+        assertSame(hd, result)
+        assertEquals(2160, hd.asParsedVideo(shortUrl).bestVideoEdge)
+        assertEquals(1, hd.audios.size)
+    }
+
+    @Test
+    fun `local desktop timeout tries the locked mobile work and keeps download headers`() = runBlocking {
+        val target = DouyinWebResolver.TargetIdentity(shortUrl)
+        val pages = mutableListOf<String>()
+        val result = DouyinWebResolver.resolvePreview(shortUrl, target, desktopTimeoutMs = 30) { page, agent ->
+            pages += page
+            if (page == shortUrl) {
+                target.observe(videoUrl)
+                target.observe("https://www.douyin.com/video/7999999999999999999")
+                awaitCancellation()
+            }
+            assertEquals(DouyinGallery.USER_AGENT, agent)
+            DouyinWebResolver.parsePayload(video, page, shortUrl, target.url)
+        }
+        assertEquals(listOf(shortUrl, "https://www.iesdouyin.com/share/video/7123456789012345678/"), pages)
+        assertEquals(DouyinGallery.USER_AGENT, result?.userAgent)
+        assertEquals(videoUrl, result?.canonicalUrl)
+    }
+
+    @Test
+    fun `both web timeouts allow extractor fallback`() = runBlocking {
+        val target = DouyinWebResolver.TargetIdentity(videoUrl)
+        var attempts = 0
+        val result = DouyinWebResolver.resolvePreview(videoUrl, target, 25, 25) { _, _ ->
+            attempts++
+            awaitCancellation()
+        }
+        assertNull(result)
+        assertEquals(2, attempts)
+    }
+
+    @Test
+    fun `desktop page failure tries mobile immediately and preserves a cached HD download`() = runBlocking {
+        val url = "https://www.douyin.com/video/7123456789012345611"
+        val payload = video.replace("7123456789012345678", "7123456789012345611")
+        val desktop = DouyinWebResolver.parsePayload(payload, url, url)
+        val target = DouyinWebResolver.TargetIdentity(url)
+        val mobile = DouyinWebResolver.resolvePreview(url, target) { page, _ ->
+            if (page == url) throw IllegalStateException("HTTP 403")
+            DouyinWebResolver.parsePayload(payload.replace("1080", "720"), page, url)
+        }
+        val otherShare = "https://v.douyin.com/another/"
+        DouyinWebResolver.cacheResolvedMedia(url, desktop)
+        assertSame(desktop, DouyinWebResolver.cacheResolvedMedia(otherShare, checkNotNull(mobile)))
+        assertSame(desktop, DouyinWebResolver.cachedMedia(url))
+        assertSame(desktop, DouyinWebResolver.cachedMedia(otherShare))
+    }
+
+    @Test(expected = DouyinGallery.GalleryException::class)
+    fun `gallery identified by page metadata cannot fall through to a video extractor`() {
+        runBlocking {
+            val target = DouyinWebResolver.TargetIdentity(videoUrl)
+            DouyinWebResolver.resolvePreview(videoUrl, target, desktopTimeoutMs = 25) { page, _ ->
+                assertEquals(videoUrl, page)
+                target.markGallery()
+                awaitCancellation()
+            }
+        }
+    }
+
+    @Test
+    fun `outer timeout cancels the entire preview parse`() = runBlocking {
+        val target = DouyinWebResolver.TargetIdentity(videoUrl)
+        var attempts = 0
+        withTimeoutOrNull(50) {
+            DouyinWebResolver.resolvePreview(videoUrl, target) { _, _ ->
+                attempts++
+                awaitCancellation()
+            }
+            error("outer timeout was swallowed")
+        }
+        assertEquals(1, attempts)
+    }
+
+    @Test(expected = CancellationException::class)
+    fun `manual cancellation never starts fallback`() {
+        runBlocking {
+            DouyinWebResolver.resolvePreview(videoUrl, DouyinWebResolver.TargetIdentity(videoUrl)) { page, _ ->
+                assertEquals(videoUrl, page)
+                throw CancellationException("cancel")
+            }
+        }
+    }
+
+    @Test(expected = DouyinGallery.GalleryException::class)
+    fun `timed out note cannot enter a video fallback`() {
+        runBlocking {
+            val target = DouyinWebResolver.TargetIdentity(shortUrl)
+            target.observe(noteUrl)
+            DouyinWebResolver.resolvePreview(shortUrl, target, desktopTimeoutMs = 25) { page, _ ->
+                assertEquals(shortUrl, page)
+                awaitCancellation()
+            }
+        }
+    }
 
     @Test
     fun `slideshow player does not override static images`() {

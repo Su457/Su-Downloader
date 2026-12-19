@@ -26,7 +26,7 @@ import kotlin.coroutines.coroutineContext
 object DouyinGallery {
     private const val TAG = "DouyinGallery"
     private const val DETAIL_API = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
-    private const val USER_AGENT =
+    internal const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
     private val douyinHosts = setOf(
@@ -81,12 +81,15 @@ object DouyinGallery {
         rawUrl: String,
         config: AppConfig,
         cookieFile: File?,
+        onShortLinkResolved: ((String) -> Unit)? = null,
     ): ParsedVideo? = withContext(Dispatchers.IO) {
         val initial = classify(rawUrl) ?: return@withContext null
         var strict = initial.kind == TargetKind.NOTE
         try {
             val target = if (initial.kind == TargetKind.SHORT) {
-                classify(resolveShortLink(rawUrl, config)) ?: return@withContext null
+                val resolved = resolveShortLink(rawUrl, config, headersOnly = onShortLinkResolved != null)
+                onShortLinkResolved?.invoke(resolved)
+                classify(resolved) ?: return@withContext null
             } else initial
             strict = target.kind == TargetKind.NOTE
             if (target.id.isBlank()) return@withContext null
@@ -427,13 +430,14 @@ object DouyinGallery {
             )
     }
 
-    private fun resolveShortLink(rawUrl: String, config: AppConfig): String =
-        requestBytes(rawUrl, config, null).second
+    private fun resolveShortLink(rawUrl: String, config: AppConfig, headersOnly: Boolean = false): String =
+        requestBytes(rawUrl, config, null, headersOnly).second
 
     private fun requestBytes(
         rawUrl: String,
         config: AppConfig,
         cookieFile: File?,
+        headersOnly: Boolean = false,
     ): Pair<ByteArray, String> {
         val connection = openConnection(rawUrl, config)
         try {
@@ -446,7 +450,9 @@ object DouyinGallery {
             cookieHeader(cookieFile)?.let { connection.setRequestProperty("Cookie", it) }
             val code = connection.responseCode
             if (code !in 200..299) throw GalleryException("抖音请求失败（HTTP $code）")
-            return connection.inputStream.use { it.readBytes() } to connection.url.toString()
+            // The redirect chain has completed by the time responseCode is available.
+            val bytes = if (headersOnly) ByteArray(0) else connection.inputStream.use { it.readBytes() }
+            return bytes to connection.url.toString()
         } finally {
             connection.disconnect()
         }

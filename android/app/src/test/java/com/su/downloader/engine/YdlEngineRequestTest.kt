@@ -15,6 +15,15 @@ import org.junit.Test
 class YdlEngineRequestTest {
 
     @Test
+    fun `preview fallback keeps remaining time and reserves fifteen seconds after a freeze`() {
+        val second = 1_000_000_000L
+        assertEquals(60 * second, YdlEngine.parseDeadlineNanos(0L, 10 * second, true))
+        assertEquals(68 * second, YdlEngine.parseDeadlineNanos(0L, 53 * second, true))
+        assertEquals(315 * second, YdlEngine.parseDeadlineNanos(0L, 300 * second, true))
+        assertEquals(60 * second, YdlEngine.parseDeadlineNanos(0L, 300 * second, false))
+    }
+
+    @Test
     fun `portrait resolution uses short edge and ignores audio formats`() {
         val formats = listOf(
             FormatInfo("video", 1920, 1080, 30.0, "mp4", 0, "h264", "aac"),
