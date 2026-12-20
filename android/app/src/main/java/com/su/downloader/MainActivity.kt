@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
 import androidx.core.view.WindowCompat
+import com.su.downloader.engine.WebViewWarmUp
 import com.su.downloader.platform.FlutterBridge
 import com.su.downloader.platform.LaunchTheme
 import com.su.downloader.service.DownloadService
@@ -14,6 +15,7 @@ import kotlinx.coroutines.launch
 
 class MainActivity : FlutterActivity() {
     private var bridge: FlutterBridge? = null
+    private val webViewWarmUp = WebViewWarmUp()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -23,6 +25,10 @@ class MainActivity : FlutterActivity() {
             checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 100)
         }
+    }
+    override fun onFlutterUiDisplayed() {
+        super.onFlutterUiDisplayed()
+        lifecycle.addObserver(webViewWarmUp)
     }
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
