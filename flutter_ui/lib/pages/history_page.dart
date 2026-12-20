@@ -1,6 +1,9 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:flutter/physics.dart';
+import 'package:flutter/scheduler.dart' show Ticker;
+
 import '../app_widgets.dart';
 
 class HistoryPage extends StatefulWidget {
@@ -12,12 +15,22 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
+  static const filters = [
+    ('all', '全部'),
+    ('video', '视频'),
+    ('gallery', '图集'),
+    ('audio', '音频'),
+    ('completed', '已完成'),
+    ('failed', '失败'),
+  ];
+  final pages = PageController(keepPage: false);
+  int filterIndex = 0;
   List<Data> records = [];
-  String query = '', filter = 'all';
+  String query = '';
   String? error;
   Timer? timer;
   int request = 0;
-  final scroll = ScrollController();
+
   @override
   void initState() {
     super.initState();
@@ -29,7 +42,7 @@ class _HistoryPageState extends State<HistoryPage> {
   void dispose() {
     widget.api.historyRevision.removeListener(reload);
     timer?.cancel();
-    scroll.dispose();
+    pages.dispose();
     request++;
     super.dispose();
   }
@@ -55,7 +68,7 @@ class _HistoryPageState extends State<HistoryPage> {
     }
   }
 
-  bool matches(Data row) {
+  bool matches(Data row, String filter) {
     final kind = row.text('mediaKind');
     return switch (filter) {
       'video' =>
@@ -181,7 +194,6 @@ class _HistoryPageState extends State<HistoryPage> {
 
   @override
   Widget build(BuildContext context) {
-    final visible = records.where(matches).toList();
     return CommonScaffold(
       key: widget.scaffoldKey,
       title: '历史',
@@ -210,93 +222,214 @@ class _HistoryPageState extends State<HistoryPage> {
         ),
       ],
       body: Builder(
-        builder: (context) => CustomScrollView(
-          controller: scroll,
-          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
-          slivers: [
-            SliverPadding(
+        builder: (context) => Column(
+          children: [
+            Padding(
               padding: EdgeInsets.fromLTRB(
                 16,
                 context.contentTopPadding,
                 16,
                 14,
               ),
-              sliver: SliverToBoxAdapter(
-                child: ScrollingSegments<String>(
-                  segments: const [
-                    ('all', '全部'),
-                    ('video', '视频'),
-                    ('gallery', '图集'),
-                    ('audio', '音频'),
-                    ('completed', '已完成'),
-                    ('failed', '失败'),
-                  ],
-                  value: filter,
-                  onChanged: (value) => setState(() => filter = value),
+              child: ScrollingSegments<String>(
+                segments: filters,
+                value: filters[filterIndex].$1,
+                indicator: ListenableBuilder(
+                  listenable: pages,
+                  builder: (context, _) => _HistoryIndicator(
+                    page:
+                        pages.hasClients && pages.position.hasContentDimensions
+                        ? pages.page ?? filterIndex.toDouble()
+                        : filterIndex.toDouble(),
+                    count: filters.length,
+                  ),
+                ),
+                onChanged: (value) => pages.jumpToPage(
+                  filters.indexWhere((segment) => segment.$1 == value),
                 ),
               ),
             ),
-            if (error != null)
-              SliverToBoxAdapter(
-                child: Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Text('加载失败：$error'),
-                ),
-              ),
-            if (visible.isEmpty)
-              SliverPadding(
-                padding: const EdgeInsets.all(16),
-                sliver: SliverToBoxAdapter(
-                  child: EmptyCard(
-                    query.isEmpty ? '还没有历史记录' : '没有匹配的记录',
-                    query.isEmpty ? '完成或失败的下载会显示在这里' : '换个关键词或分类试试',
-                  ),
-                ),
-              ),
-            SliverPadding(
-              padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + context.bottomInset),
-              sliver: SliverList.builder(
-                itemCount: visible.length,
-                itemBuilder: (context, i) {
-                  final row = visible[i];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: ContextMenuRegion(
-                      key: ValueKey(jsonEncode(row)),
-                      menuItems: [
-                        if (row.text('status') == 'failed')
-                          CommonPopupMenuItem(
-                            glyph: AppGlyphs.refresh,
-                            label: '重试',
-                            onPressed: () => action(row, 'retry'),
-                          ),
-                        CommonPopupMenuItem(
-                          glyph: AppGlyphs.openExternal,
-                          label: '打开所在文件夹',
-                          onPressed: () => action(row, 'folder'),
-                        ),
-                        CommonPopupMenuItem(
-                          glyph: AppGlyphs.delete,
-                          label: '删除',
-                          danger: true,
-                          onPressed: () => action(row, 'delete'),
-                        ),
-                      ],
-                      child: _HistoryCard(
-                        api: widget.api,
-                        row: row,
-                        onTap: () {
-                          FocusManager.instance.primaryFocus?.unfocus();
-                          details(row);
-                        },
-                        onOpen: () => action(row, 'open'),
-                      ),
-                    ),
-                  );
-                },
+            Expanded(
+              child: PageView.builder(
+                controller: pages,
+                itemCount: filters.length,
+                onPageChanged: (index) => setState(() => filterIndex = index),
+                itemBuilder: buildList,
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Widget buildList(BuildContext context, int index) {
+    final (filter, label) = filters[index];
+    final visible = records.where((row) => matches(row, filter)).toList();
+    return CustomScrollView(
+      key: PageStorageKey('history-$filter'),
+      primary: false,
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+      slivers: [
+        if (error != null)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text('加载失败：$error'),
+            ),
+          )
+        else if (visible.isEmpty)
+          SliverPadding(
+            padding: const EdgeInsets.all(16),
+            sliver: SliverToBoxAdapter(
+              child: switch ((query.isEmpty, filter)) {
+                (false, _) => const EmptyCard('没有匹配的记录', '换个关键词或分类试试'),
+                (true, 'all') => const EmptyCard('还没有历史记录', '完成或失败的下载会显示在这里'),
+                _ => EmptyCard('暂无$label记录', '左右滑动可查看其他分类'),
+              },
+            ),
+          ),
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(16, 0, 16, 24 + context.bottomInset),
+          sliver: SliverList.builder(
+            itemCount: visible.length,
+            itemBuilder: (context, i) {
+              final row = visible[i];
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: ContextMenuRegion(
+                  key: ValueKey(jsonEncode(row)),
+                  menuItems: [
+                    if (row.text('status') == 'failed')
+                      CommonPopupMenuItem(
+                        glyph: AppGlyphs.refresh,
+                        label: '重试',
+                        onPressed: () => action(row, 'retry'),
+                      ),
+                    CommonPopupMenuItem(
+                      glyph: AppGlyphs.openExternal,
+                      label: '打开所在文件夹',
+                      onPressed: () => action(row, 'folder'),
+                    ),
+                    CommonPopupMenuItem(
+                      glyph: AppGlyphs.delete,
+                      label: '删除',
+                      danger: true,
+                      onPressed: () => action(row, 'delete'),
+                    ),
+                  ],
+                  child: _HistoryCard(
+                    api: widget.api,
+                    row: row,
+                    onTap: () {
+                      FocusManager.instance.primaryFocus?.unfocus();
+                      details(row);
+                    },
+                    onOpen: () => action(row, 'open'),
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// The leading edge tracks the page quickly. The softer edge catches up
+/// and briefly squeezes the pill as it settles.
+class _HistoryIndicator extends StatefulWidget {
+  const _HistoryIndicator({required this.page, required this.count});
+  final double page;
+  final int count;
+
+  @override
+  State<_HistoryIndicator> createState() => _HistoryIndicatorState();
+}
+
+class _HistoryIndicatorState extends State<_HistoryIndicator>
+    with SingleTickerProviderStateMixin {
+  static const fast = SpringDescription(mass: 1, stiffness: 1250, damping: 65);
+  static const soft = SpringDescription(mass: 1, stiffness: 390, damping: 23);
+  late final Ticker ticker;
+  late double front, back;
+  double frontSpeed = 0, backSpeed = 0, direction = 1;
+  Duration previous = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    ticker = createTicker(tick);
+    front = back = widget.page;
+  }
+
+  @override
+  void didUpdateWidget(_HistoryIndicator oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.page == widget.page) return;
+    direction = (widget.page - oldWidget.page).sign;
+    if (context.disableAnimations) {
+      settle();
+    } else if (!ticker.isActive) {
+      previous = Duration.zero;
+      ticker.start();
+    }
+  }
+
+  void settle() {
+    ticker.stop();
+    front = back = widget.page;
+    frontSpeed = backSpeed = 0;
+  }
+
+  void tick(Duration elapsed) {
+    final dt =
+        (elapsed - previous).inMicroseconds / Duration.microsecondsPerSecond;
+    previous = elapsed;
+    if (dt <= 0) return;
+    final lead = SpringSimulation(fast, front, widget.page, frontSpeed);
+    final tail = SpringSimulation(soft, back, widget.page, backSpeed);
+    setState(() {
+      if (lead.isDone(dt) && tail.isDone(dt)) {
+        settle();
+      } else {
+        front = lead.x(dt);
+        frontSpeed = lead.dx(dt);
+        back = tail.x(dt);
+        backSpeed = tail.dx(dt);
+      }
+    });
+  }
+
+  @override
+  void dispose() {
+    ticker.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final stretch = ((front - back) * direction).clamp(-.12, .48);
+    final width = 1 + stretch;
+    final start = (front - (direction > 0 ? stretch : 0)).clamp(
+      0.0,
+      widget.count - width,
+    );
+    return Align(
+      alignment: AlignmentDirectional(
+        2 * start / (widget.count - width) - 1,
+        0,
+      ),
+      child: FractionallySizedBox(
+        widthFactor: width / widget.count,
+        heightFactor: 1 - stretch * .30,
+        child: DecoratedBox(
+          key: const ValueKey('history-indicator'),
+          decoration: ShapeDecoration(
+            color: context.colorScheme.primary,
+            shape: AppShape.full,
+          ),
         ),
       ),
     );

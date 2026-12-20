@@ -121,6 +121,160 @@ void main() {
       expect(api.calls, isEmpty);
     },
   );
+  testWidgets(
+    'history indicator stretches, rebounds and tracks a reversed drag',
+    (tester) async {
+      await openApp(tester, FakeApi());
+      await tester.tap(find.text('历史').last);
+      await tester.pumpAndSettle();
+      final pill = find.byKey(const ValueKey('history-indicator'));
+      final rest = tester.getRect(pill);
+      await tester.tap(find.text('视频').hitTestable());
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      final moving = tester.getRect(pill);
+      expect(moving.width, greaterThan(rest.width * 1.15));
+      expect(moving.height, lessThan(rest.height));
+      await tester.pump(const Duration(milliseconds: 140));
+      expect(tester.getSize(pill).width, lessThan(rest.width));
+      await tester.pumpAndSettle();
+      final video = tester.getRect(pill);
+      expect(video.width, closeTo(rest.width, .1));
+      expect(video.center.dx, closeTo(tester.getCenter(find.text('视频')).dx, 1));
+
+      final gesture = await tester.startGesture(const Offset(240, 420));
+      await gesture.moveBy(const Offset(-30, 0));
+      await gesture.moveBy(const Offset(-100, 0));
+      await tester.pump();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 70));
+      expect(tester.getCenter(pill).dx, greaterThan(video.center.dx));
+      await gesture.moveBy(const Offset(110, 0));
+      await tester.pump(const Duration(milliseconds: 100));
+      await gesture.up();
+      await tester.pumpAndSettle();
+      expect(tester.getRect(pill).center.dx, closeTo(video.center.dx, 1));
+      expect(tester.getSize(pill).width, closeTo(rest.width, .1));
+    },
+  );
+
+  testWidgets('history swipes and filter taps share the same selection', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.rows.addAll([
+      {...api.rows.first, 'id': 2, 'title': '相册样本', 'mediaKind': 'GALLERY'},
+      {...api.rows.first, 'id': 3, 'title': '音乐样本', 'isAudio': true},
+    ]);
+    await openApp(tester, api);
+    await tester.tap(find.text('历史').last);
+    await tester.pumpAndSettle();
+
+    String selected() => tester
+        .widget<ScrollingSegments<String>>(
+          find.byType(ScrollingSegments<String>),
+        )
+        .value;
+    Future<void> swipe(double dx) async {
+      await tester.dragFrom(const Offset(195, 470), Offset(dx, 0));
+      await tester.pumpAndSettle();
+    }
+
+    expect(selected(), 'all');
+    expect(find.text('相册样本'), findsOneWidget);
+    await swipe(260);
+    expect(selected(), 'all');
+    await tester.drag(find.text('测试视频'), const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(selected(), 'video');
+    expect(find.text('测试视频'), findsOneWidget);
+    expect(find.text('相册样本'), findsNothing);
+    expect(find.text('音乐样本'), findsNothing);
+    await swipe(-260);
+    expect(selected(), 'gallery');
+    expect(find.text('相册样本'), findsOneWidget);
+    expect(find.text('测试视频'), findsNothing);
+    await swipe(260);
+    expect(selected(), 'video');
+    await tester.tap(find.text('图集').hitTestable());
+    await tester.pumpAndSettle();
+    expect(selected(), 'gallery');
+    await swipe(-260);
+    expect(selected(), 'audio');
+    expect(find.text('音乐样本'), findsOneWidget);
+    await swipe(-260);
+    expect(selected(), 'completed');
+    await swipe(-260);
+    expect(selected(), 'failed');
+    expect(find.text('失败').hitTestable(), findsOneWidget);
+    expect(find.text('暂无失败记录'), findsOneWidget);
+    await swipe(-260);
+    expect(selected(), 'failed');
+    api.rows.first['status'] = 'failed';
+    api.historyRevision.value++;
+    await tester.pumpAndSettle();
+    expect(selected(), 'failed');
+    expect(find.text('测试视频'), findsOneWidget);
+    await swipe(260);
+    expect(selected(), 'completed');
+    expect(find.text('相册样本'), findsOneWidget);
+    expect(api.calls.where((c) => c.$1 == 'historyAction'), isEmpty);
+  });
+
+  testWidgets('history keeps the search query when swiping empty results', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.rows.add({
+      ...api.rows.first,
+      'id': 2,
+      'title': '相册样本',
+      'mediaKind': 'GALLERY',
+    });
+    await openApp(tester, api);
+    await tester.tap(find.text('历史').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('搜索').hitTestable().first);
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).hitTestable().first, '相册');
+    await tester.pump(const Duration(milliseconds: 250));
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(195, 340), const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('没有匹配的记录'), findsOneWidget);
+    await tester.dragFrom(const Offset(195, 340), const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('相册样本'), findsOneWidget);
+    expect(find.text('相册'), findsOneWidget);
+    expect(find.text('测试视频'), findsNothing);
+  });
+
+  testWidgets('vertical history scroll stays with its category', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.rows.addAll(
+      List.generate(
+        30,
+        (i) => {...api.rows.first, 'id': i + 2, 'title': '记录 $i'},
+      ),
+    );
+    await openApp(tester, api);
+    await tester.tap(find.text('历史').last);
+    await tester.pumpAndSettle();
+    await tester.dragFrom(const Offset(195, 600), const Offset(-16, -380));
+    await tester.pumpAndSettle();
+    expect(find.text('测试视频').hitTestable(), findsNothing);
+    expect(find.text('全部').hitTestable(), findsOneWidget);
+    await tester.dragFrom(const Offset(195, 400), const Offset(-260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('测试视频').hitTestable(), findsOneWidget);
+    await tester.dragFrom(const Offset(195, 400), const Offset(260, 0));
+    await tester.pumpAndSettle();
+    expect(find.text('测试视频').hitTestable(), findsNothing);
+  });
+
   testWidgets('search clear keeps field, cancel closes, submit keeps results', (
     tester,
   ) async {

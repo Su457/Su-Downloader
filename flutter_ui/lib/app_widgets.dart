@@ -117,15 +117,17 @@ class SurfaceCard extends StatelessWidget {
   }
 }
 
-/// Retains upstream selection motion while allowing a narrow phone to scroll.
+/// Keeps the selected segment in view on narrow screens.
 class ScrollingSegments<T> extends StatefulWidget {
   const ScrollingSegments({
     super.key,
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.indicator,
   });
   final List<(T, String)> segments;
+  final Widget? indicator;
   final T value;
   final ValueChanged<T> onChanged;
   @override
@@ -134,6 +136,40 @@ class ScrollingSegments<T> extends StatefulWidget {
 
 class _ScrollingSegmentsState<T> extends State<ScrollingSegments<T>> {
   final controller = ScrollController();
+
+  @override
+  void didUpdateWidget(ScrollingSegments<T> oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.value == widget.value) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !controller.hasClients) return;
+      final position = controller.position;
+      if (position.maxScrollExtent <= 0) return;
+      final index = widget.segments.indexWhere((s) => s.$1 == widget.value);
+      if (index < 0) return;
+      final viewport = position.viewportDimension;
+      final segmentWidth =
+          (viewport + position.maxScrollExtent - 8) / widget.segments.length;
+      final center = 4 + (index + .5) * segmentWidth;
+      final offset = (center - viewport / 2).clamp(
+        0.0,
+        position.maxScrollExtent,
+      );
+      final duration = context.motionDuration(
+        const Duration(milliseconds: 250),
+      );
+      if (duration == Duration.zero) {
+        controller.jumpTo(offset);
+      } else {
+        controller.animateTo(
+          offset,
+          duration: duration,
+          curve: Curves.easeOutCubic,
+        );
+      }
+    });
+  }
+
   @override
   void dispose() {
     controller.dispose();
@@ -168,22 +204,9 @@ class _ScrollingSegmentsState<T> extends State<ScrollingSegments<T>> {
           width: width,
           child: SegmentedControl<T>(
             segments: widget.segments,
+            indicator: widget.indicator,
             value: widget.value,
-            onChanged: (value) {
-              widget.onChanged(value);
-              final index = widget.segments.indexWhere((s) => s.$1 == value);
-              final offset =
-                  ((index + .5) * (width - 8) / widget.segments.length -
-                          constraints.maxWidth / 2)
-                      .clamp(0.0, controller.position.maxScrollExtent);
-              controller.animateTo(
-                offset,
-                duration: context.motionDuration(
-                  const Duration(milliseconds: 250),
-                ),
-                curve: Curves.easeOutCubic,
-              );
-            },
+            onChanged: widget.onChanged,
           ),
         ),
       );

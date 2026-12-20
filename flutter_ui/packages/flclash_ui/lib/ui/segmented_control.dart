@@ -10,6 +10,7 @@ class SegmentedControl<T> extends StatelessWidget {
     required this.segments,
     required this.value,
     required this.onChanged,
+    this.indicator,
   });
 
   static const double _height = 44;
@@ -18,6 +19,7 @@ class SegmentedControl<T> extends StatelessWidget {
   final List<(T, String)> segments;
   final T value;
   final ValueChanged<T> onChanged;
+  final Widget? indicator;
 
   @override
   Widget build(BuildContext context) {
@@ -33,7 +35,9 @@ class SegmentedControl<T> extends StatelessWidget {
       ),
       child: Stack(
         children: [
-          if (index >= 0)
+          if (indicator != null)
+            indicator!
+          else if (index >= 0)
             AnimatedAlign(
               duration: const Duration(milliseconds: 250),
               curve: Curves.easeOutCubic,

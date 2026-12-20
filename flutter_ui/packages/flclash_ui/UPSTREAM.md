@@ -11,3 +11,6 @@ Local adaptation: shader asset identifiers include the package prefix.
 Further changes must be documented here; proxy-client business code is excluded.
 
 2026-10-26 adaptation: popup.dart prefers card context menus below their row when space permits; the existing safe-area fallback remains.
+
+2026-12-19. SegmentedControl accepts an optional selection indicator for the
+history page. Other controls use the original alignment animation.
