@@ -1,14 +1,15 @@
 # Su Downloader · Android 版
 
-与 Windows 桌面版同源的安卓端视频/音频下载器。Kotlin + Jetpack Compose(Material 3)构建,
+与 Windows 桌面版同源的安卓端视频/音频下载器。采用 Flutter 界面和 Kotlin 原生下载引擎，
 下载引擎为 [youtubedl-android](https://github.com/yausername/youtubedl-android) 0.18.1
 (内置 yt-dlp + FFmpeg + QuickJS 运行时,YouTube 的 JS 挑战可直接解析)。
 
 ## 交付物
 
-- **`dist/SuDownloader-v1.6.0.apk`** — 已签名正式版；可从 [GitHub Release](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) 下载后传到手机安装(需允许"安装未知来源应用")。
+- **`dist/SuDownloader-Flutter-v<版本号>.apk`** 是本地构建的 Flutter 正式版。桌面名称为 `Su Downloader`，沿用原预览版的包名 `com.su.downloader.preview` 和签名。直接覆盖安装即可沿用原预览版的数据，请勿先卸载或清除数据。
+- [GitHub v1.6.0](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) 保留旧版 Compose 安装包。旧版包名为 `com.su.downloader`，数据独立。若同时安装，桌面上会有两个同名应用。
 - 系统要求:Android 7.0(API 24)及以上,64 位 ARM 手机(`arm64-v8a`)。
-- **APK 53.18 MiB**:内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
+- APK 内嵌 Python 解释器、FFmpeg、QuickJS(随包分发,免 root、免任何外部依赖)。
 
 ## 功能(与桌面版对齐)
 
@@ -37,10 +38,10 @@
 
 ## 本机构建
 
-工具链全部便携化放在 `tools/` 内(JDK 21 / Android SDK / Gradle 9.7.1),不污染系统:
+工具链全部便携化放在 `tools/` 内(JDK 21 / Android SDK / Gradle 9.7.1 / Flutter),不污染系统:
 
-**一键封装(推荐)**:双击 `封装.bat` 即可——自动设置环境、构建签名正式包并复制到
-`dist\SuDownloader-v1.6.0.apk`,看到 `[DONE]` 提示后在 dist 取包。
+双击 `封装.bat` 即可**一键封装**。脚本会准备 Flutter 依赖、构建签名正式包，并从构建结果读取版本号。
+看到 `[DONE]` 后，按提示从 `dist` 取包。例如 1.6.0 版会生成 `SuDownloader-Flutter-v1.6.0.apk`。
 可右键"发送到 → 桌面快捷方式"方便使用。中途不要关闭黑色窗口。
 
 命令行方式(等效):
@@ -68,14 +69,14 @@ android/
 ├── app/                         # Android 模块源码
 │   └── src/main/java/com/su/downloader/
 │       ├── SuApp.kt             # Application:引擎初始化、恢复队列、通知渠道
-│       ├── MainActivity.kt      # 单 Activity + 底部导航 + FAB
+│       ├── MainActivity.kt      # Flutter 界面入口
 │       ├── data/                # 模型 / 配置(DataStore)/ 历史(SQLite)/ 恢复 / Cookie
 │       ├── engine/              # yt-dlp、抖音/X/小红书多资源、代理分流、GIF/Motion Photo 与下载队列
 │       ├── service/             # 前台服务与通知
-│       └── ui/                  # 六屏 UI + 主题系统
+│       └── platform/            # 连接 ../flutter_ui/lib 与原生功能
 ├── tools/                       # JDK / Android SDK / Gradle(便携)
 ├── keystore/                    # 签名密钥
-└── dist/SuDownloader-v1.6.0.apk   # 交付物
+└── dist/SuDownloader-Flutter-v<版本号>.apk   # 交付物
 ```
 
 ## 已知差异(相对桌面版)

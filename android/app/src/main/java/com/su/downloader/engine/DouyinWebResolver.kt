@@ -199,10 +199,10 @@ object DouyinWebResolver {
             host == "iesdouyin.com" || host.endsWith(".iesdouyin.com")
     }
 
-    internal suspend fun tryParse(url: String, config: AppConfig, previewTarget: TargetIdentity? = null): ParsedVideo? {
+    internal suspend fun tryParse(url: String, config: AppConfig, parseTarget: TargetIdentity? = null): ParsedVideo? {
         if (!supports(url)) return null
         return try {
-            resolve(url, config, previewTarget).asParsedVideo(url)
+            resolve(url, config, parseTarget).asParsedVideo(url)
         } catch (error: CancellationException) {
             throw error
         } catch (error: DouyinGallery.GalleryException) {
@@ -217,27 +217,27 @@ object DouyinWebResolver {
     internal suspend fun resolve(
         url: String,
         @Suppress("UNUSED_PARAMETER") config: AppConfig,
-        previewTarget: TargetIdentity? = null,
+        parseTarget: TargetIdentity? = null,
     ): ResolvedMedia {
         require(supports(url)) { "不是有效的抖音链接" }
-        val target = previewTarget ?: TargetIdentity(url)
-        val cached = previewTarget?.canonicalVideoUrl?.let(::cachedMedia) ?: cachedMedia(url)
+        val target = parseTarget ?: TargetIdentity(url)
+        val cached = parseTarget?.canonicalVideoUrl?.let(::cachedMedia) ?: cachedMedia(url)
         if (cached != null && (target.id.isBlank() || cached.id == target.id) &&
             (!target.isGallery || cached.galleryDetail != null)
         ) return cached
-        val media = if (previewTarget == null) {
-            withTimeout(TIMEOUT_MS) { loadInWebView(url, target, USER_AGENT, preview = false) }
+        val media = if (parseTarget == null) {
+            withTimeout(TIMEOUT_MS) { loadInWebView(url, target, USER_AGENT, allowFallback = false) }
         } else {
-            resolvePreview(url, target) { pageUrl, agent ->
+            resolveWithFallback(url, target) { pageUrl, agent ->
                 if (agent == DouyinGallery.USER_AGENT) Log.d(TAG, "Trying Douyin mobile share page")
-                loadInWebView(pageUrl, target, agent, preview = true)
+                loadInWebView(pageUrl, target, agent, allowFallback = true)
             } ?: error("网页未返回可用的抖音视频")
         }
         coroutineContext.ensureActive()
         return cacheResolvedMedia(url, media)
     }
 
-    internal suspend fun resolvePreview(
+    internal suspend fun resolveWithFallback(
         url: String,
         target: TargetIdentity,
         desktopTimeoutMs: Long = TIMEOUT_MS,
@@ -399,10 +399,10 @@ object DouyinWebResolver {
         DouyinGallery.awemeIdFromUrl(url).orEmpty()
 
     /** The first work URL in the original navigation chain fixes the requested identity. */
-    internal class TargetIdentity(originalUrl: String, private val preview: Boolean = false) {
+    internal class TargetIdentity(originalUrl: String, private val normalizeMobileHost: Boolean = false) {
         // Normalize only for identity matching. The WebView keeps its actual URL and referer.
         private fun identityUrl(value: String): String =
-            if (preview) value.replaceFirst(mobileHost, "https://www.douyin.com") else value
+            if (normalizeMobileHost) value.replaceFirst(mobileHost, "https://www.douyin.com") else value
 
         var url: String = identityUrl(originalUrl)
             private set
@@ -431,7 +431,7 @@ object DouyinWebResolver {
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private suspend fun loadInWebView(url: String, target: TargetIdentity, agent: String, preview: Boolean): ResolvedMedia =
+    private suspend fun loadInWebView(url: String, target: TargetIdentity, agent: String, allowFallback: Boolean): ResolvedMedia =
         withContext(Dispatchers.Main.immediate) {
             suspendCancellableCoroutine { continuation ->
                 val handler = Handler(Looper.getMainLooper())
@@ -481,8 +481,8 @@ object DouyinWebResolver {
                             evaluating = false
                             if (finished || !continuation.isActive) return@evaluateJavascript
                             val payload = decodeJavascriptString(encoded)
-                            if (payload == "gallery-pending" && preview) target.markGallery()
-                            if (preview && !target.isGallery && payload == "verification-required") {
+                            if (payload == "gallery-pending" && allowFallback) target.markGallery()
+                            if (allowFallback && !target.isGallery && payload == "verification-required") {
                                 val now = SystemClock.elapsedRealtime()
                                 val since = verificationSince ?: now
                                 verificationSince = since
@@ -541,7 +541,7 @@ object DouyinWebResolver {
                                 request: WebResourceRequest,
                                 response: WebResourceResponse,
                             ) {
-                                if (preview && request.isForMainFrame) {
+                                if (allowFallback && request.isForMainFrame) {
                                     fail(IllegalStateException("抖音网页请求失败（HTTP ${response.statusCode}）"))
                                 }
                             }
@@ -551,7 +551,7 @@ object DouyinWebResolver {
                                 request: WebResourceRequest,
                                 error: WebResourceError,
                             ) {
-                                if (request.isForMainFrame && (preview || error.errorCode == ERROR_HOST_LOOKUP)) {
+                                if (request.isForMainFrame && (allowFallback || error.errorCode == ERROR_HOST_LOOKUP)) {
                                     fail(IllegalStateException("抖音网页加载失败：${error.description}"))
                                 }
                             }

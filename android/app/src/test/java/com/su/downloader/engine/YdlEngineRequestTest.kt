@@ -15,7 +15,7 @@ import org.junit.Test
 class YdlEngineRequestTest {
 
     @Test
-    fun `preview fallback keeps remaining time and reserves fifteen seconds after a freeze`() {
+    fun `Douyin fallback keeps remaining time and reserves fifteen seconds after a freeze`() {
         val second = 1_000_000_000L
         assertEquals(60 * second, YdlEngine.parseDeadlineNanos(0L, 10 * second, true))
         assertEquals(68 * second, YdlEngine.parseDeadlineNanos(0L, 53 * second, true))

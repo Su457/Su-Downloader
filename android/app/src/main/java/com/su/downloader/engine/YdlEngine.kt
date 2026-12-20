@@ -170,12 +170,12 @@ object YdlEngine {
                 Log.d(TAG, "twitter media parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return twitterMedia
             }
-            val previewTarget = if (appContext.packageName.endsWith(".preview") && DouyinWebResolver.supports(url)) {
-                DouyinWebResolver.TargetIdentity(url, preview = true)
+            val douyinTarget = if (DouyinWebResolver.supports(url)) {
+                DouyinWebResolver.TargetIdentity(url, normalizeMobileHost = true)
             } else null
             var galleryError: DouyinGallery.GalleryException? = null
             val galleryResult = try {
-                DouyinGallery.tryParse(url, config, cookieSnapshot, previewTarget?.let { it::observe })
+                DouyinGallery.tryParse(url, config, cookieSnapshot, douyinTarget?.let { it::observe })
             } catch (error: DouyinGallery.GalleryException) {
                 galleryError = error
                 null
@@ -185,7 +185,7 @@ object YdlEngine {
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
             }
-            DouyinWebResolver.tryParse(url, config, previewTarget)?.let { video ->
+            DouyinWebResolver.tryParse(url, config, douyinTarget)?.let { video ->
                 galleryError?.let { if (!video.mediaKind.isGallery) throw it }
                 cacheParse(cacheKey, video)
                 Log.d(TAG, "douyin WebView parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -199,8 +199,8 @@ object YdlEngine {
             }
             // A frozen WebView may resume after the original deadline. Reserve one shared
             // window for the extractor and its retries, including the anonymous retry.
-            val extractorUrl = previewTarget?.canonicalVideoUrl ?: url
-            val deadline = parseDeadlineNanos(startedAt, System.nanoTime(), previewTarget != null)
+            val extractorUrl = douyinTarget?.canonicalVideoUrl ?: url
+            val deadline = parseDeadlineNanos(startedAt, System.nanoTime(), douyinTarget != null)
             val result = try {
                 parseWithTransientRetry(extractorUrl, config, cookieSnapshot, processId, deadline)
             } catch (e: Exception) {
@@ -214,8 +214,8 @@ object YdlEngine {
                     parseWithTransientRetry(extractorUrl, config, null, processId, deadline)
                 } else throw e
             }
-            if (previewTarget != null && previewTarget.id.isNotBlank()) {
-                check(result.id == previewTarget.id) { "备用解析返回了其他作品，已拒绝错误下载" }
+            if (douyinTarget != null && douyinTarget.id.isNotBlank()) {
+                check(result.id == douyinTarget.id) { "备用解析返回了其他作品，已拒绝错误下载" }
             }
             cacheParse(cacheKey, result)
             Log.d(TAG, "parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -536,9 +536,9 @@ object YdlEngine {
     private fun remainingParseMillis(deadlineNanos: Long): Long =
         (deadlineNanos - System.nanoTime()) / 1_000_000L
 
-    internal fun parseDeadlineNanos(startedAtNanos: Long, nowNanos: Long, previewDouyin: Boolean): Long {
+    internal fun parseDeadlineNanos(startedAtNanos: Long, nowNanos: Long, isDouyin: Boolean): Long {
         val deadline = startedAtNanos + PARSE_TIMEOUT_MS * 1_000_000L
-        if (!previewDouyin) return deadline
+        if (!isDouyin) return deadline
         return maxOf(deadline, nowNanos + DOUYIN_FALLBACK_MIN_MS * 1_000_000L)
     }
 

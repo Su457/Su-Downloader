@@ -34,6 +34,8 @@ android {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
+            // Keep the installed Flutter app's identity and its private data across updates.
+            applicationIdSuffix = ".preview"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -42,14 +44,6 @@ android {
             )
             signingConfig = signingConfigs.getByName("release")
         }
-    }
-
-    // A separate install for UI review; its data and FileProvider authority are isolated.
-    buildTypes.create("preview") {
-        initWith(buildTypes.getByName("release"))
-        applicationIdSuffix = ".preview"
-        resValue("string", "app_name", "Su Downloader 预览版")
-        matchingFallbacks += listOf("release")
     }
 
     compileOptions {
