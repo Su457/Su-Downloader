@@ -13,8 +13,10 @@ import com.su.downloader.data.model.ParsedVideo
 import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
@@ -147,13 +149,40 @@ object YdlEngine {
         processId: String = newParseProcessId(),
     ): ParsedVideo {
         val startedAt = System.nanoTime()
+        val timing = if (DouyinWebResolver.supports(url)) DouyinParseTiming() else null
+        var outcome = "error"
+        try {
+            val result = parseInternal(url, config, cookieFile, processId, startedAt, timing)
+            outcome = "ok"
+            return result
+        } catch (e: ParseTimeoutException) {
+            outcome = "timeout"
+            throw e
+        } catch (e: CancellationException) {
+            outcome = if (e is TimeoutCancellationException) "timeout" else "cancelled"
+            throw e
+        } finally {
+            if (timing != null) Log.d("DouyinTiming", timing.summary(outcome))
+        }
+    }
+
+    private suspend fun parseInternal(
+        url: String,
+        config: AppConfig,
+        cookieFile: File?,
+        processId: String,
+        startedAt: Long,
+        timing: DouyinParseTiming?,
+    ): ParsedVideo {
         awaitReady()
+        timing?.begin("prepare")
         // 不完整的 YouTube 登录 Cookie 容易污染公开视频请求；此时按匿名解析处理。
         val effectiveCookieFile = if (isYouTubeUrl(url) && cookieFile != null &&
             !CookieStore.hasUsableYouTubeAuth(cookieFile)
         ) null else cookieFile
         val cacheKey = parseCacheKey(url, config, effectiveCookieFile)
         cachedParse(cacheKey)?.let {
+            timing?.begin("parseCache")
             Log.d(TAG, "parse cache hit")
             return it
         }
@@ -174,8 +203,14 @@ object YdlEngine {
                 DouyinWebResolver.TargetIdentity(url, normalizeMobileHost = true)
             } else null
             var galleryError: DouyinGallery.GalleryException? = null
+            timing?.begin(if (douyinTarget?.id.isNullOrBlank()) "preflight" else "gallery")
             val galleryResult = try {
-                DouyinGallery.tryParse(url, config, cookieSnapshot, douyinTarget?.let { it::observe })
+                DouyinGallery.tryParse(url, config, cookieSnapshot, douyinTarget?.let { target ->
+                    { pageUrl ->
+                        target.observe(pageUrl)
+                        timing?.begin("gallery")
+                    }
+                })
             } catch (error: DouyinGallery.GalleryException) {
                 galleryError = error
                 null
@@ -185,7 +220,7 @@ object YdlEngine {
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
             }
-            DouyinWebResolver.tryParse(url, config, douyinTarget)?.let { video ->
+            DouyinWebResolver.tryParse(url, config, douyinTarget, timing)?.let { video ->
                 galleryError?.let { if (!video.mediaKind.isGallery) throw it }
                 cacheParse(cacheKey, video)
                 Log.d(TAG, "douyin WebView parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -201,6 +236,7 @@ object YdlEngine {
             // window for the extractor and its retries, including the anonymous retry.
             val extractorUrl = douyinTarget?.canonicalVideoUrl ?: url
             val deadline = parseDeadlineNanos(startedAt, System.nanoTime(), douyinTarget != null)
+            timing?.begin("ytdlp")
             val result = try {
                 parseWithTransientRetry(extractorUrl, config, cookieSnapshot, processId, deadline)
             } catch (e: Exception) {
@@ -211,6 +247,7 @@ object YdlEngine {
                     (looksLikeAuthError(e.message.orEmpty()) || youtube403)
                 ) {
                     Log.i(TAG, "cookie authentication failed; retrying metadata anonymously")
+                    timing?.begin("ytdlpAnonymous")
                     parseWithTransientRetry(extractorUrl, config, null, processId, deadline)
                 } else throw e
             }

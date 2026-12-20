@@ -12,9 +12,10 @@ const id = '7123456789012345678';
 const image = { displayImage: { urlList: ['https://example.com/1.jpg'] } };
 const video = { bitRateList: [{ playAddr: { urlList: ['https://example.com/video.mp4'] }, width: 1080, height: 1920 }] };
 
-function extract({ info, router, render, pathname = `/video/${id}`, expectedId = id, dom = [], frames = [] } = {}) {
+function extract({ info, router, render, pathname = `/video/${id}`, expectedId = id, dom = [], frames = [], performance } = {}) {
   const result = vm.runInNewContext(script.replace('${JSONObject.quote(expectedId)}', JSON.stringify(expectedId)), {
-    window: { player: { config: { awemeInfo: info } }, _ROUTER_DATA: router },
+    window: { player: { config: { awemeInfo: info } }, _ROUTER_DATA: router, performance },
+    URL,
     location: { href: `https://www.douyin.com${pathname}`, pathname: pathname.split('?')[0] },
     document: {
       title: 'Fixture',
@@ -24,7 +25,7 @@ function extract({ info, router, render, pathname = `/video/${id}`, expectedId =
     },
     getComputedStyle: frame => frame.style,
   });
-  if (result === 'gallery-pending' || result === 'verification-required') return result;
+  if (['gallery-pending', 'verification-required', 'target-pending'].includes(result)) return result;
   return result ? JSON.parse(result) : null;
 }
 
@@ -66,6 +67,34 @@ test('ordinary video continues to expose portrait formats', () => {
   const result = extract({ info: { awemeId: id, video } });
   assert.equal(result.id, id);
   assert.equal(result.videos[0].height, 1920);
+});
+
+test('only navigation and matching detail timings are returned, without the request URL', () => {
+  const detail = 'https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=';
+  const performance = {
+    now: () => 830.2,
+    getEntriesByType: type => type === 'navigation'
+      ? [{ responseStart: 170.6, domContentLoadedEventEnd: 340.3 }]
+      : [
+          { name: detail + '999', startTime: 1, responseEnd: 2 },
+          { name: detail.replace('www.douyin.com', 'notdouyin.com') + id, startTime: 3, responseEnd: 4 },
+          { name: detail + id + '&token=secret', startTime: 411.2, responseEnd: 679.7 },
+        ],
+  };
+  const result = extract({ info: { awemeId: id, video }, performance });
+  assert.deepEqual(result.timing, { source: 'player', response: 171, dom: 340, sample: 830, detailStart: 411, detailEnd: 680 });
+  assert.equal(result.videos[0].height, 1920);
+});
+
+test('missing browser timing support cannot block gallery or video extraction', () => {
+  const performance = { getEntriesByType() { throw Error('unavailable'); } };
+  const gallery = extract({ render: { aweme_id: id, images: [image] }, performance });
+  assert.deepEqual(gallery.timing, { source: 'render' });
+  assert.equal(gallery.detail.images.length, 1);
+  const result = extract({ info: { awemeId: id }, router: { detail: { aweme_id: id, video } } });
+  assert.deepEqual(result.timing, { source: 'router' });
+  assert.equal(result.id, id);
+  assert.equal(extract({ info: { awemeId: id, video: {} } }), 'target-pending');
 });
 
 test('empty photo metadata does not block an ordinary video', () => {
