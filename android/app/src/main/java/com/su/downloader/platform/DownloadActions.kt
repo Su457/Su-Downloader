@@ -19,7 +19,9 @@ data class ParseSnapshot(
     val error: String? = null,
     val parsed: ParsedVideo? = null,
     val autoDownload: Boolean = false,
-)
+) {
+    internal val diagnosis = error?.takeIf(String::isNotBlank)?.let { diagnoseParseFailure(url, it) }
+}
 
 /** Application-owned session. Flutter routes, engine detach and Activity recreation do not own work. */
 class DownloadActions(private val context: Context) {

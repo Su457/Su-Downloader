@@ -18,6 +18,46 @@ class UiBridgeContractTest {
         assertFalse(site.toString().contains("SESSDATA"))
     }
 
+    @Test fun parseDiagnosisKeepsDetailsAndClearsWithTheError() {
+        val snapshot = ParseSnapshot(url = "https://b23.tv/abcd", error = "Cookies have expired")
+        val dto = snapshot.toUi()
+        assertEquals(snapshot.error, dto["error"])
+        assertEquals("expired", (dto["diagnosis"] as Map<*, *>)["kind"])
+        assertEquals("Bilibili", snapshot.diagnosis?.get("site"))
+        assertNull(snapshot.copy(error = null).toUi()["diagnosis"])
+    }
+
+    @Test fun diagnosisResolvesOnlyTrustedLoginSitesAndHttpLinks() {
+        fun site(url: String) = diagnoseParseFailure(url, "Login required")["site"]
+        assertEquals("X", site("https://mobile.twitter.com/status/1"))
+        assertEquals("YouTube", site("https://youtu.be/abc"))
+        assertEquals("小红书", site("https://xhslink.com/a/abc"))
+        assertEquals("抖音", site("https://v.douyin.com/id/"))
+        assertNull(site("https://x.com.example.org/?q=youtube.com"))
+        for (url in listOf("file:///tmp/x.com", "intent://x.com", "https://foo@x.com/", "not a url")) {
+            assertEquals(false, diagnoseParseFailure(url, "HTTP 404")["canOpen"])
+            assertNull(site(url))
+        }
+    }
+
+    @Test fun parseHelpDistinguishesAuthenticationNetworkAndOtherFailures() {
+        for ((message, kind) in mapOf(
+            "Sign in to confirm your age" to "login",
+            "Private video. Sign in if you have access" to "restricted",
+            "HTTP Error 403: Forbidden" to "forbidden",
+            "HTTP Error 429: Too Many Requests" to "rateLimit",
+            "解析超时，请检查网络、代理或 Cookie 后重试" to "network",
+            "Connection reset by peer" to "network",
+            "ProxyError: connection refused" to "proxy",
+            "Unable to extract initial data" to "engine",
+            "Unsupported URL" to "unsupported",
+            "HTTP Error 404: Not Found" to "removed",
+            "EACCES (Permission denied)" to "storage",
+            "No space left on device" to "space",
+            "unexpected response" to "unknown",
+        )) assertEquals(message, kind, diagnoseParseFailure("https://example.org", message)["kind"])
+    }
+
     private fun task(status: String) = DownloadTask(url = "https://example.com", title = "test",
         outputDir = "Download", filename = "test", status = status)
     @Test fun processingCannotPauseAndCancellingCannotRetry() {

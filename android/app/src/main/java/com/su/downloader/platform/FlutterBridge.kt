@@ -152,6 +152,12 @@ class FlutterBridge(private val activity: Activity, engine: FlutterEngine) : Eve
                 check(CookieStore.clear(activity)) { "本机凭证已清除，内置浏览器可能仍保留登录状态" }
                 null
             }
+            "openOriginal" -> {
+                val url = text("url")
+                require(url == app.downloadActions.parsing.value.url && webHost(url) != null) { "作品链接无效或已更改" }
+                activity.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)).addCategory(Intent.CATEGORY_BROWSABLE))
+                null
+            }
             "engineVersion" -> withContext(Dispatchers.IO) { YdlEngine.versionName(activity) }
             "updateEngine" -> {
                 check(!updatingEngine) { "引擎正在更新，请稍候" }

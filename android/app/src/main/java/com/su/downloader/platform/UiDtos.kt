@@ -34,6 +34,7 @@ internal fun ParsedVideo.toUi() = mapOf(
 internal fun ParseSnapshot.toUi() = mapOf(
     "generation" to generation, "url" to url, "parsing" to parsing,
     "error" to error, "parsed" to parsed?.toUi(), "autoDownload" to autoDownload,
+    "diagnosis" to diagnosis,
 )
 internal fun CookieStore.SiteStatus.toUi() = mapOf(
     "name" to name, "domain" to domain, "saved" to saved,

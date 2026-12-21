@@ -1,5 +1,7 @@
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_ui/app_widgets.dart';
+import 'package:flutter_ui/pages/login_page.dart';
 
 import 'widget_test.dart' show FakeApi, openApp;
 
@@ -78,4 +80,143 @@ void main() {
     expect(find.text('1 个即将到期'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  Future<FakeApi> showError(
+    WidgetTester tester,
+    String kind, {
+    String? site,
+  }) async {
+    final api = FakeApi();
+    api.parsing.value = {
+      'url': 'https://b23.tv/sample',
+      'generation': 2,
+      'error': 'technical details',
+      'diagnosis': {'kind': kind, 'site': site, 'canOpen': true},
+    };
+    await openApp(tester, api);
+    await tester.tap(find.text('解析失败，点击查看'));
+    await tester.pumpAndSettle();
+    return api;
+  }
+
+  testWidgets('login keeps gestures in WebView and closes only after saving', (
+    tester,
+  ) async {
+    final messenger = tester.binding.defaultBinaryMessenger;
+    late MethodChannel login;
+    var maxPointers = 0;
+    messenger.setMockMethodCallHandler(SystemChannels.platform_views, (
+      call,
+    ) async {
+      if (call.method == 'create') {
+        final args = call.arguments as Map;
+        login = MethodChannel('com.su.downloader/login/${args['id']}');
+        messenger.setMockMethodCallHandler(login, (_) async => null);
+        addTearDown(() => messenger.setMockMethodCallHandler(login, null));
+        return 1;
+      }
+      if (call.method == 'touch') {
+        final count = (call.arguments as List)[4] as int;
+        if (count > maxPointers) maxPointers = count;
+      }
+      if (call.method == 'resize') return call.arguments;
+      return null;
+    });
+    addTearDown(
+      () => messenger.setMockMethodCallHandler(
+        SystemChannels.platform_views,
+        null,
+      ),
+    );
+    await showError(tester, 'expired', site: 'Bilibili');
+    await tester.tap(find.text('重新登录 Bilibili'));
+    await tester.pumpAndSettle();
+    final web = find.byType(AndroidView);
+    expect(tester.widget<AndroidView>(web).creationParams, {
+      'site': 'Bilibili',
+      'url': '',
+    });
+    await tester.drag(web, const Offset(240, 0));
+    await tester.pumpAndSettle();
+    expect(web, findsOneWidget);
+    final center = tester.getCenter(web);
+    final left = await tester.startGesture(center - const Offset(20, 0));
+    final right = await tester.startGesture(center + const Offset(20, 0));
+    await left.moveBy(const Offset(-60, 0));
+    await right.moveBy(const Offset(60, 0));
+    await left.up();
+    await right.up();
+    await tester.pumpAndSettle();
+    expect(maxPointers, 2);
+
+    Future<void> publish(bool saved) async {
+      final response = messenger.handlePlatformMessage(
+        login.name,
+        login.codec.encodeMethodCall(MethodCall('state', {'saved': saved})),
+        null,
+      );
+      await tester.pump(const Duration(seconds: 1));
+      await response;
+      await tester.pumpAndSettle();
+    }
+
+    await publish(false);
+    expect(web, findsOneWidget);
+    await publish(true);
+    expect(web, findsNothing);
+    expect(find.text('重新登录 Bilibili'), findsOneWidget);
+  });
+
+  testWidgets(
+    'expired login offers the site, preserves details and retries without enqueue',
+    (tester) async {
+      final api = await showError(tester, 'expired', site: 'Bilibili');
+      expect(find.text('重新登录 Bilibili'), findsOneWidget);
+      expect(find.text('technical details'), findsNothing);
+      await tester.tap(find.text('技术详情'));
+      await tester.pumpAndSettle();
+      expect(find.text('technical details'), findsOneWidget);
+      await tester.tap(find.text('重试解析'));
+      await tester.pumpAndSettle();
+      expect(api.calls.where((c) => c.$1 == 'parse').single.$2, {
+        'url': 'https://b23.tv/sample',
+        'autoDownload': false,
+      });
+    },
+  );
+
+  testWidgets('network settings are reachable without losing the failed link', (
+    tester,
+  ) async {
+    await showError(tester, 'proxy');
+    await tester.tap(find.text('检查代理'));
+    await tester.pumpAndSettle();
+    expect(find.text('使用代理'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('https://b23.tv/sample'), findsOneWidget);
+  });
+
+  testWidgets(
+    'unrecognized login site uses picker, engine update requires confirmation',
+    (tester) async {
+      final api = await showError(tester, 'login');
+      await tester.tap(find.text('选择登录站点'));
+      await tester.pumpAndSettle();
+      expect(find.byType(LoginPickerPage), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      api.parsing.value = {
+        ...api.parsing.value,
+        'diagnosis': {'kind': 'engine'},
+      };
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('检查引擎更新'));
+      await tester.pumpAndSettle();
+      expect(api.calls.any((c) => c.$1 == 'updateEngine'), isFalse);
+      await tester.tap(find.text('检查更新'));
+      await tester.pumpAndSettle();
+      expect(api.calls.any((c) => c.$1 == 'updateEngine'), isTrue);
+    },
+  );
 }

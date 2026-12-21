@@ -2,6 +2,8 @@ import 'dart:async';
 
 import '../app_widgets.dart';
 import '../media_options.dart';
+import 'login_page.dart';
+import 'settings_page.dart';
 
 class NewTaskSheet extends StatefulWidget {
   const NewTaskSheet({super.key, required this.api});
@@ -327,24 +329,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                         ),
                       ),
                       if (state.text('error').isNotEmpty)
-                        SurfaceCard(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                state.text('error'),
-                                style: TextStyle(
-                                  color: context.colorScheme.error,
-                                ),
-                              ),
-                              const SizedBox(height: 8),
-                              const Text('可以检查网络、登录对应站点，或在设置中更新引擎后重试。'),
-                              TextButton(
-                                onPressed: parsing ? null : () => parse(false),
-                                child: const Text('重试解析'),
-                              ),
-                            ],
-                          ),
+                        _ParseFailureCard(
+                          key: ValueKey(state.number('generation')),
+                          api: widget.api,
+                          state: state,
                         ),
                       if (hasResult) ...[
                         SurfaceCard(
@@ -470,6 +458,8 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                             : kind == 'ANIMATED_GIF'
                                             ? '下载 GIF 动图'
                                             : '开始下载'
+                                      : state.text('error').isNotEmpty
+                                      ? '重试解析'
                                       : '解析并选择',
                                 ),
                               ),
@@ -492,6 +482,150 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       );
     },
   );
+}
+
+class _ParseFailureCard extends StatefulWidget {
+  const _ParseFailureCard({super.key, required this.api, required this.state});
+  final NativeApi api;
+  final Data state;
+
+  @override
+  State<_ParseFailureCard> createState() => _ParseFailureCardState();
+}
+
+class _ParseFailureCardState extends State<_ParseFailureCard> {
+  bool details = false;
+  bool updating = false;
+
+  Future<void> update() async {
+    setState(() => updating = true);
+    try {
+      await checkEngineUpdate(context, widget.api);
+    } finally {
+      if (mounted) setState(() => updating = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final diagnosis = dataOf(widget.state['diagnosis']);
+    final kind = diagnosis.text('kind');
+    final site = diagnosis.text('site');
+    final (title, hint) = switch (kind) {
+      'expired' => ('登录凭证可能已失效', '请重新登录并保存凭证，然后重试解析。'),
+      'login' => ('需要登录', '登录对应站点并保存凭证后，再试一次。'),
+      'restricted' => ('内容有访问限制', '请确认当前账号有权查看该作品。'),
+      'network' => ('网络连接失败', '请检查网络连接和代理设置，稍后重试。'),
+      'proxy' => ('代理连接失败', '请检查代理地址、端口和协议，或关闭代理后重试。'),
+      'storage' => ('无法写入文件', '请检查保存目录和存储权限。'),
+      'space' => ('存储空间不足', '请清理设备空间或更换保存目录。'),
+      'removed' => ('找不到作品', '链接可能已失效，或作品已被删除。'),
+      'rateLimit' => ('请求过于频繁', '请稍等一段时间再重试。'),
+      'forbidden' => ('站点拒绝访问', '请在原网页确认访问权限，必要时重新登录。'),
+      'unsupported' => ('无法识别链接', '请检查作品链接是否完整，或尝试更新下载引擎。'),
+      'engine' => ('无法提取作品信息', '站点可能已更新，请检查下载引擎版本。'),
+      _ => ('解析失败', '请检查链接、网络和登录状态，或更新下载引擎后重试。'),
+    };
+    void settings(String group, String key) => BaseNavigator.push(
+      context,
+      SettingsGroupPage(api: widget.api, group: group, focusKey: key),
+    );
+    return SurfaceCard(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Text(
+            site.isEmpty ? title : '$site · $title',
+            style: AppTextStyle.headline
+                .of(context)
+                .copyWith(color: context.colorScheme.error),
+          ),
+          SizedBox(
+            width: double.infinity,
+            child: Text(
+              hint,
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurfaceVariant),
+            ),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              if ([
+                'expired',
+                'login',
+                'restricted',
+                'forbidden',
+              ].contains(kind))
+                TextButton(
+                  onPressed: () => BaseNavigator.push(
+                    context,
+                    site.isEmpty
+                        ? LoginPickerPage(api: widget.api)
+                        : LoginPage(site: {'name': site}),
+                  ),
+                  child: Text(
+                    site.isEmpty
+                        ? '选择登录站点'
+                        : kind == 'login'
+                        ? '登录 $site'
+                        : '重新登录 $site',
+                  ),
+                ),
+              if (['network', 'proxy', 'unknown', ''].contains(kind))
+                TextButton(
+                  onPressed: () => settings('网络与登录', 'proxyEnabled'),
+                  child: Text(kind == 'proxy' ? '检查代理' : '网络与登录'),
+                ),
+              if (kind == 'storage' || kind == 'space')
+                TextButton(
+                  onPressed: () => settings(
+                    '存储与文件',
+                    kind == 'space' ? 'defaultDirectory' : 'usePublicStorage',
+                  ),
+                  child: const Text('存储设置'),
+                ),
+              if (['engine', 'unsupported', 'unknown', ''].contains(kind))
+                TextButton(
+                  onPressed: updating ? null : update,
+                  child: Text(updating ? '检查中…' : '检查引擎更新'),
+                ),
+              if (diagnosis.flag('canOpen') &&
+                  [
+                    'removed',
+                    'restricted',
+                    'forbidden',
+                    'unsupported',
+                  ].contains(kind))
+                TextButton(
+                  onPressed: () => perform(
+                    context,
+                    () => widget.api.call<Object?>('openOriginal', {
+                      'url': widget.state.text('url'),
+                    }),
+                  ),
+                  child: const Text('打开原链接'),
+                ),
+              TextButton(
+                onPressed: () => setState(() => details = !details),
+                child: Text(details ? '收起详情' : '技术详情'),
+              ),
+            ],
+          ),
+          if (details)
+            SelectableText(
+              widget.state.text('error'),
+              style: AppTextStyle.footnote
+                  .of(context)
+                  .copyWith(color: context.colorScheme.onSurface),
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _TaskAdvanced extends StatefulWidget {
