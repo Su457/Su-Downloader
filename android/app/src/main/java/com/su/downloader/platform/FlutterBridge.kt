@@ -144,10 +144,14 @@ class FlutterBridge(private val activity: Activity, engine: FlutterEngine) : Eve
             }
             "thumbnail" -> thumbnail(text("url"))
             "loginSites" -> withContext(Dispatchers.IO) {
-                val saved = CookieStore.savedSites(activity)
-                CookieStore.SITES.map { (name, domain) -> mapOf("name" to name, "domain" to domain, "saved" to (name in saved)) }
+                CookieStore.loginSites(activity).map { it.toUi() }
             }
-            "clearCookies" -> { CookieStore.clear(activity); null }
+            "clearSiteCookies" -> CookieStore.clear(activity, text("site"))
+            "clearCookies" -> {
+                require(args.isEmpty()) { "清除单个站点请使用站点管理入口" }
+                check(CookieStore.clear(activity)) { "本机凭证已清除，内置浏览器可能仍保留登录状态" }
+                null
+            }
             "engineVersion" -> withContext(Dispatchers.IO) { YdlEngine.versionName(activity) }
             "updateEngine" -> {
                 check(!updatingEngine) { "引擎正在更新，请稍候" }

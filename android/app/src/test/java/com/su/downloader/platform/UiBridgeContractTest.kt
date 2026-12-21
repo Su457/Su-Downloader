@@ -1,11 +1,23 @@
 package com.su.downloader.platform
 
 import com.su.downloader.data.model.*
+import com.su.downloader.data.CookieStore
 import java.nio.file.Files
 import org.junit.Assert.*
 import org.junit.Test
 
 class UiBridgeContractTest {
+    @Test fun credentialSummaryDoesNotExposeSecrets() {
+        val site = CookieStore.inspectSites(
+            listOf("#HttpOnly_.bilibili.com\tTRUE\t/\tTRUE\t1100\tSESSDATA\tprivate-value"), 1000,
+        ).first { it.name == "Bilibili" }.toUi()
+        assertEquals("expiring", site["status"])
+        assertEquals(true, site["saved"])
+        assertEquals(1100L, site["expiresAt"])
+        assertFalse(site.toString().contains("private-value"))
+        assertFalse(site.toString().contains("SESSDATA"))
+    }
+
     private fun task(status: String) = DownloadTask(url = "https://example.com", title = "test",
         outputDir = "Download", filename = "test", status = status)
     @Test fun processingCannotPauseAndCancellingCannotRetry() {

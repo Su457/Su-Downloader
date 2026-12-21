@@ -7,8 +7,12 @@ import android.webkit.CookieManager
 import androidx.webkit.CookieManagerCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -21,6 +25,8 @@ import java.util.TimeZone
 object CookieStore {
 
     private val fileLock = Any()
+    // WebView 清理有异步回调，不能在等待期间占用 fileLock 或让旧会话重新导出。
+    private val webViewLock = Mutex()
 
     /** 内置登录支持的站点:显示名 → 站点域名 */
     val SITES = linkedMapOf(
@@ -43,7 +49,7 @@ object CookieStore {
         val requiredGroups: List<Set<String>>,
     )
 
-    /** 与各 yt-dlp 提取器的登录判定一致，避免只检查单个 Cookie 造成误报。 */
+    /** 登录页和本地检查共享必要的 Cookie 组。 */
     private val REQUIRED_SITE_AUTH = mapOf(
         "YouTube" to AuthRule(
             "www.youtube.com",
@@ -54,6 +60,8 @@ object CookieStore {
         ),
         "Bilibili" to AuthRule("www.bilibili.com", listOf(setOf("SESSDATA"))),
         "X" to AuthRule("api.x.com", listOf(setOf("auth_token"), setOf("ct0"))),
+        "抖音" to AuthRule("www.douyin.com", listOf(setOf("sessionid", "sessionid_ss"))),
+        "小红书" to AuthRule("www.xiaohongshu.com", listOf(setOf("web_session"))),
     )
 
     private const val HTTP_ONLY_PREFIX = "#HttpOnly_"
@@ -244,11 +252,11 @@ object CookieStore {
     }
 
     /** Netscape 允许 expiry 为空表示会话 Cookie；非空非数字才是损坏记录。 */
-    private fun isUnexpired(expiryText: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean {
-        val raw = expiryText.trim()
-        if (raw.isBlank() || raw == "0") return true
-        return raw.toLongOrNull()?.let { it > nowSeconds } == true
-    }
+    private fun expiry(expiryText: String): Long? =
+        expiryText.trim().ifEmpty { "0" }.toLongOrNull()?.takeIf { it >= 0 }
+
+    private fun isUnexpired(expiryText: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean =
+        expiry(expiryText)?.let { it == 0L || it > nowSeconds } == true
 
     /**
      * 迁移旧版"按站点分文件"的数据到共享 cookies.txt,然后删除旧文件。
@@ -286,7 +294,11 @@ object CookieStore {
             val targetLines = if (targetExists) {
                 runCatching { readLinesOrThrow(target) }.getOrElse { return@synchronized }
             } else emptyList()
-            targetLines.filter(::isCookieLine).forEach(::addLine)
+            // 已保存文件中失效的条目仍用于本地诊断，不能在每次启动时把它们变成「未登录」。
+            val diagnosticOnly = mutableListOf<String>()
+            for (line in targetLines) {
+                if (isCookieLine(line) && !addLine(line)) diagnosticOnly += line
+            }
             val legacyFiles = dir.listFiles { f ->
                 f.name.endsWith(".cookies.txt") && f.name != "cookies.txt"
             }.orEmpty()
@@ -299,41 +311,69 @@ object CookieStore {
             }
             val merged = selected.values.map { it.line }
             if (merged.isNotEmpty()) {
-                writeAtomically(
-                    target,
-                    (listOf("# Netscape HTTP Cookie File") + merged).joinToString("\n", postfix = "\n"),
-                )
+                val updated = listOf("# Netscape HTTP Cookie File") + merged + diagnosticOnly
+                if (updated != targetLines) writeAtomically(target, updated.joinToString("\n", postfix = "\n"))
                 // 只有共享文件安全落盘后才消费旧文件，避免迁移中断导致登录信息丢失。
                 successfullyMerged.forEach { it.delete() }
             }
         }
     }
 
-    /** 已保存登录的站点(域名 → 显示名) */
-    fun savedSites(context: Context): List<String> {
-        val file = cookieFile(context)
-        if (!file.exists() && !File(file.path + ".bak").exists()) return emptyList()
-        val domains = synchronized(fileLock) { readLines(file) }
-            .mapNotNull { lineDomain(it) }
-            .filter { it.contains('.') }  // 过滤爬域爬到的裸 TLD(com 等)
-            .distinct()
-        return buildList {
-            fun hasRequiredAuth(site: String): Boolean {
-                val rule = REQUIRED_SITE_AUTH[site] ?: return true
-                return hasUsableAuth(file, rule)
-            }
+    internal data class SiteStatus(
+        val name: String, val domain: String, val status: String, val expiresAt: Long? = null,
+    ) {
+        val saved get() = status == "valid" || status == "expiring" || status == "unverified"
+    }
 
-            if (domains.any { it == "x.com" || it.endsWith(".x.com") || it == "twitter.com" || it.endsWith(".twitter.com") } &&
-                hasRequiredAuth("X")
-            ) add("X")
-            domains.forEach { domain ->
-                if (domain == "x.com" || domain.endsWith(".x.com") ||
-                    domain == "twitter.com" || domain.endsWith(".twitter.com")
-                ) return@forEach
-                val site = SITES.entries.firstOrNull { domain == it.value || domain.endsWith(".${it.value}") }?.key
-                if (site == null) add(domain) else if (hasRequiredAuth(site)) add(site)
+    private const val WARNING_SECONDS = 7 * 86400L
+
+    // 预设站点按根域分组。自定义站点按文件中的精确域名管理，避免误删同一父域下的其他站点。
+    internal fun builtInSite(host: String): String? = SITES.entries.firstOrNull { (_, root) ->
+        relatedDomains(root).any { host == it || host.endsWith(".$it") }
+    }?.key
+
+    private fun siteOf(domain: String): String? {
+        if (!domain.contains('.') || runCatching { URI("https://$domain").host }.getOrNull() != domain) return null
+        return builtInSite(domain) ?: domain
+    }
+
+    internal fun loginSites(context: Context): List<SiteStatus> =
+        inspectSites(synchronized(fileLock) { readLinesOrThrow(cookieFile(context)) })
+
+    internal fun inspectSites(
+        lines: List<String>, nowSeconds: Long = System.currentTimeMillis() / 1000,
+    ): List<SiteStatus> {
+        val grouped = lines.groupBy { lineDomain(it)?.let(::siteOf) }
+        val names = SITES.keys + grouped.keys.filterNotNull()
+        return names.map { name ->
+            val domain = SITES[name] ?: name
+            val rows = grouped[name].orEmpty()
+            if (rows.isEmpty()) return@map SiteStatus(name, domain, "missing")
+            val rule = REQUIRED_SITE_AUTH[name]
+            // 没有站点规则时只能判断是否还存在未过期的 Cookie，不能断言登录成功。
+            val groups = rule?.requiredGroups ?: listOf(emptySet())
+            val deadlines = groups.map { alternatives ->
+                rows.mapNotNull { row ->
+                    val fields = row.split('\t')
+                    if (fields[5].isBlank() || fields[6].isBlank()) return@mapNotNull null
+                    if (rule != null) {
+                        val host = lineDomain(row) ?: return@mapNotNull null
+                        if (fields[5] !in alternatives || !domainMatchesHost(host, rule.requestHost)) return@mapNotNull null
+                    }
+                    // 同一组任选其一，按最晚的有效期判断。会话 Cookie 无已知截止时间。
+                    expiry(fields[4])?.let { if (it == 0L) Long.MAX_VALUE else it }
+                }.maxOrNull()
             }
-        }.distinct()
+            val end = deadlines.filterNotNull().minOrNull()?.takeUnless { it == Long.MAX_VALUE }
+            val status = when {
+                end != null && end <= nowSeconds -> "expired"
+                null in deadlines -> "incomplete"
+                rule == null -> "unverified"
+                end != null && end - nowSeconds <= WARNING_SECONDS -> "expiring"
+                else -> "valid"
+            }
+            SiteStatus(name, domain, status, end)
+        }
     }
 
     fun hasUsableXAuth(context: Context): Boolean =
@@ -360,60 +400,72 @@ object CookieStore {
         }
     }
 
-    /** 清除 Cookie;[site] 为站点显示名或域名,null 表示全部清除 */
-    fun clear(context: Context, site: String? = null, onComplete: (() -> Unit)? = null) {
-        val file = cookieFile(context)
-        synchronized(fileLock) {
-            if (site == null) {
-                AtomicFile(file).delete()
-                // “清除登录凭证”同时退出内置浏览器，避免旧 WebView Cookie 被自动重新导出。
-                CookieManager.getInstance().removeAllCookies {
-                    CookieManager.getInstance().flush()
-                    onComplete?.invoke()
-                }
-                return
-            }
-            val domains = relatedDomains(SITES[site] ?: site.lowercase())
-            val existing = runCatching { readLinesOrThrow(file) }.getOrElse { return }
-            val kept = existing
-                .filter { lineDomain(it)?.let { d -> domains.none { host -> sameSite(d, host) } } != false }
-            if (kept.none(::isCookieLine)) AtomicFile(file).delete()
-            else writeAtomically(file, kept.joinToString("\n", postfix = "\n"))
-            onComplete?.invoke()
-        }
+    internal fun partitionSite(lines: List<String>, site: String): Pair<List<String>, List<String>> {
+        require(site.isNotBlank()) { "请选择要清除的站点" }
+        val split = lines.partition { lineDomain(it)?.let(::siteOf) == site }
+        require(site in SITES || split.first.isNotEmpty()) { "站点已变化，请刷新后重试" }
+        return split
     }
 
-    private fun webViewCookieNames(siteUrl: String): Set<String> {
-        val host = Uri.parse(siteUrl).host?.removePrefix("www.") ?: return emptySet()
-        val manager = CookieManager.getInstance()
-        return buildSet {
-            relatedDomains(host).forEach { domain ->
-                listOf(domain, "www.$domain").forEach { queryHost ->
-                    listOf("https", "http").forEach { scheme ->
-                        manager.getCookie("$scheme://$queryHost")
-                            ?.let(::cookieNameValuePairs)?.forEach { add(it.first) }
-                    }
+    /** 只有显式的全部清除命令传 null。返回 false 表示浏览器只能尽力清理。 */
+    suspend fun clear(context: Context, site: String? = null): Boolean = webViewLock.withLock {
+        // 用户已确认后即使 Activity 重建也要完成两处清理；浏览器回调有独立超时。
+        withContext(NonCancellable) { clearLocked(context.applicationContext, site) }
+    }
+
+    private suspend fun clearLocked(context: Context, site: String?): Boolean {
+        val keys = withContext(Dispatchers.IO) {
+            val file = cookieFile(context)
+            synchronized(fileLock) {
+                val (removed, kept) = if (site == null) {
+                    emptyList<String>() to emptyList()
+                } else {
+                    partitionSite(readLinesOrThrow(file), site)
+                }
+                if (site == null || (removed.isNotEmpty() && kept.none(::isCookieLine))) {
+                    AtomicFile(file).delete()
+                    check(!file.exists() && !File(file.path + ".bak").exists()) { "清除凭证失败，请重试" }
+                } else if (removed.isNotEmpty()) {
+                    writeAtomically(file, kept.joinToString("\n", postfix = "\n"))
+                }
+                removed.map { row ->
+                    val fields = row.split('\t')
+                    WebCookieKey(checkNotNull(lineDomain(row)), fields[2], fields[5])
                 }
             }
         }
+        val roots = site?.let { SITES[it] }?.let(::relatedDomains)
+        return SiteCookieCleaner.clear(site, roots, keys)
     }
 
-    fun webViewHasCookie(siteUrl: String, requiredName: String): Boolean =
-        requiredName in webViewCookieNames(siteUrl)
-
-    fun webViewHasUsableYouTubeAuth(siteUrl: String): Boolean {
-        val names = webViewCookieNames(siteUrl)
-        val rule = checkNotNull(REQUIRED_SITE_AUTH["YouTube"])
+    internal fun matchesLoginCookies(site: String, header: String?): Boolean {
+        val rule = REQUIRED_SITE_AUTH[site] ?: return false
+        val names = cookieNameValuePairs(header.orEmpty()).mapTo(mutableSetOf()) { it.first }
         return rule.requiredGroups.all { group -> group.any(names::contains) }
     }
+
+    fun webViewHasUsableAuth(site: String): Boolean {
+        val rule = REQUIRED_SITE_AUTH[site] ?: return false
+        // 只查询实际请求主机，避免把其他子域的会话当成主站登录。
+        val header = CookieManager.getInstance().getCookie("https://${rule.requestHost}/")
+        return matchesLoginCookies(site, header)
+    }
+
+    internal fun canSaveSite(site: String, rows: List<String>): Boolean =
+        site in REQUIRED_SITE_AUTH && inspectSites(rows).first { it.name == site }.saved
 
     /** 每个 yt-dlp 进程只拿独立副本，防止其退出时并发重写共享 cookies.txt。 */
     fun createYtdlpSnapshot(source: File?, directory: File, prefix: String): File? = synchronized(fileLock) {
         if (source == null) return@synchronized null
-        val lines = readLinesOrThrow(source).filter(::isCookieLine)
-        if (lines.isEmpty()) {
+        val rows = readLinesOrThrow(source).filter {
+            isCookieLine(it) && lineName(it) != null && lineValue(it) != null && expiry(it.split('\t')[4]) != null
+        }
+        if (rows.isEmpty()) {
             throw IllegalStateException("Cookie 文件中没有有效凭证，请重新登录后再试")
         }
+        // 过期数据只供本地诊断，不传给 yt-dlp 或其他解析器。
+        val lines = rows.filter { isUnexpired(it.split('\t')[4]) }
+        if (lines.isEmpty()) return@synchronized null
         directory.mkdirs()
         val snapshot = File.createTempFile("su-$prefix-", ".cookies.txt", directory)
         try {
@@ -428,19 +480,17 @@ object CookieStore {
     /**
      * 从 WebView 抓取 [siteUrl] 对应的规范根域 Cookie，合并进共享 cookies.txt。
      * X 同时检查 x.com/twitter.com，但不会再把父域 Cookie 错写成 .www.x.com。
-     *
-     * @param requiredKey 登录成功才有的 Cookie 键(如 SAPISID/SESSDATA);
-     *        新抓取缺关键键而共享文件里该站点已有 → 保留旧条目不覆盖
+     * 内置站点先按本地检查规则验证本次导出的完整记录，失败时保留旧凭证。
      */
-    suspend fun saveFromWebView(
-        context: Context,
-        siteUrl: String,
-        requiredKey: String? = null,
-    ): CookieSaveResult = withContext(Dispatchers.IO) {
+    suspend fun saveFromWebView(context: Context, siteUrl: String): CookieSaveResult = webViewLock.withLock {
+        withContext(Dispatchers.IO) { exportCookies(context, siteUrl) }
+    }
+
+    private fun exportCookies(context: Context, siteUrl: String): CookieSaveResult {
         val manager = CookieManager.getInstance()
         manager.flush()
         val host = Uri.parse(siteUrl).host?.removePrefix("www.")
-            ?: return@withContext CookieSaveResult(0, false)
+            ?: return CookieSaveResult(0, false)
         val domains = relatedDomains(host)
 
         // 先查规范根域；www 查询仅补充遗漏项，写入时仍归到正确根域。
@@ -486,49 +536,15 @@ object CookieStore {
             }
         }
 
-        val authRequestHost = if (host == "x.com" || host == "twitter.com") "api.x.com" else host
-        val requiredGroups = when {
-            requiredKey == null -> emptyList()
-            host == "youtube.com" && requiredKey == "SAPISID" ->
-                checkNotNull(REQUIRED_SITE_AUTH["YouTube"]).requiredGroups
-            (host == "x.com" || host == "twitter.com") && requiredKey == "auth_token" ->
-                checkNotNull(REQUIRED_SITE_AUTH["X"]).requiredGroups
-            else -> listOf(setOf(requiredKey))
-        }
-        val hasKey = requiredGroups.isNotEmpty() && requiredGroups.all { alternatives ->
-            alternatives.any { required ->
-                cookies.values.any { cookie ->
-                    cookie.name == required && domainMatchesHost(cookie.domain, authRequestHost)
-                }
-            }
-        }
+        if (cookies.isEmpty()) return CookieSaveResult(0, false)
+        val newLines = cookies.values.map(ExportCookie::netscapeLine)
+        val site = builtInSite(host.lowercase())
+        if (site != null && !canSaveSite(site, newLines)) return CookieSaveResult(0, false)
+
         val file = cookieFile(context)
-        synchronized(fileLock) {
+        return synchronized(fileLock) {
             val existing = runCatching { readLinesOrThrow(file) }.getOrElse {
-                return@withContext CookieSaveResult(0, false)
-            }
-
-            // 只保护仍有效的旧凭证；空值、过期值和损坏 expiry 都不算登录。
-            val oldSiteHasKey = requiredGroups.isNotEmpty() && requiredGroups.all { alternatives ->
-                alternatives.any { required ->
-                    existing.any { line ->
-                        if (!isCookieLine(line) || lineName(line) != required || lineValue(line) == null) return@any false
-                        isUnexpired(line.split('\t')[4]) &&
-                            lineDomain(line)?.let { domainMatchesHost(it, authRequestHost) } == true
-                    }
-                }
-            }
-            if (requiredKey != null && !hasKey && oldSiteHasKey) {
-                return@withContext CookieSaveResult(0, false)
-            }
-
-            // 多组凭证必须完整替换，避免轮询中间态破坏原本可用的登录。
-            if (requiredGroups.size > 1 && !hasKey) {
-                return@withContext CookieSaveResult(0, false)
-            }
-
-            if (cookies.isEmpty()) {
-                return@withContext CookieSaveResult(0, false)
+                return CookieSaveResult(0, false)
             }
 
             // 替换该站点旧条目,保留其他站点
@@ -536,12 +552,11 @@ object CookieStore {
                 lineDomain(line)?.let { d -> domains.none { domain -> sameSite(d, domain) } } != false
             }.filter(::isCookieLine)
 
-            val newLines = cookies.values.map(ExportCookie::netscapeLine)
             writeAtomically(
                 file,
                 (listOf("# Netscape HTTP Cookie File") + kept + newLines).joinToString("\n", postfix = "\n"),
             )
-            CookieSaveResult(cookies.size, hasKey)
+            CookieSaveResult(cookies.size, site != null)
         }
     }
 }

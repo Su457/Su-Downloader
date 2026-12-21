@@ -27,7 +27,6 @@ data class AppConfig(
     val proxyEnabled: Boolean = false,
     val proxyType: String = "http",
     val proxyUrl: String = "",
-    val autoAcquireDouyinCookie: Boolean = true,
     // advanced
     val ytDlpArgs: String = "",
     // appearance

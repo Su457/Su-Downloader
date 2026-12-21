@@ -126,7 +126,6 @@ const settingGroups = <String, List<SettingSpec>>{
       ],
     ),
     SettingSpec('proxyUrl', '代理地址', 'input', hint: '127.0.0.1:7890'),
-    SettingSpec('autoAcquireDouyinCookie', '抖音自动获取 Cookie', 'bool'),
     SettingSpec('login', '登录账号与 Cookie', 'login'),
     SettingSpec('clearCookies', '清除已保存的 Cookie', 'action'),
   ],
@@ -269,6 +268,30 @@ class SettingsGroupPage extends StatefulWidget {
 class _SettingsGroupPageState extends State<SettingsGroupPage> {
   final target = GlobalKey();
   bool revealed = false;
+  String? loginWarning;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.group == '网络与登录') refreshCredentials();
+  }
+
+  Future<void> refreshCredentials() async {
+    final result = await perform(
+      context,
+      () => widget.api.call<Object?>('loginSites'),
+    );
+    if (!mounted) return;
+    final sites = rowsOf(result);
+    int count(String status) =>
+        sites.where((row) => row.text('status') == status).length;
+    final warning = [
+      if (count('expired') > 0) '${count('expired')} 个已过期',
+      if (count('expiring') > 0) '${count('expiring')} 个即将到期',
+    ].join(' · ');
+    setState(() => loginWarning = warning.isEmpty ? null : warning);
+  }
+
   @override
   Widget build(BuildContext context) => widget.group == '外观与交互'
       ? AppearancePage(api: widget.api, focusKey: widget.focusKey)
@@ -305,6 +328,8 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                             api: widget.api,
                             spec: spec,
                             config: config,
+                            loginWarning: loginWarning,
+                            refreshCredentials: refreshCredentials,
                           ),
                     ],
                   ),
@@ -333,14 +358,16 @@ class _SettingRow extends StatelessWidget {
     required this.api,
     required this.spec,
     required this.config,
+    required this.loginWarning,
+    required this.refreshCredentials,
   });
+  final String? loginWarning;
+  final VoidCallback refreshCredentials;
   final NativeApi api;
   final SettingSpec spec;
   final Data config;
   Future<void> open(BuildContext context) async {
-    if (spec.kind == 'login') {
-      await BaseNavigator.push(context, LoginPickerPage(api: api));
-    } else if (spec.kind == 'action') {
+    if (spec.kind == 'action') {
       if (await confirm(
             context,
             '清除 Cookie？',
@@ -350,22 +377,10 @@ class _SettingRow extends StatelessWidget {
           ) &&
           context.mounted) {
         await perform(context, () => api.call<Object?>('clearCookies'));
+        if (context.mounted) refreshCredentials();
       }
     } else if (spec.kind == 'engine') {
-      final version = await perform(
-        context,
-        () => api.call<String>('engineVersion'),
-      );
-      if (!context.mounted) return;
-      if (await confirm(
-            context,
-            'yt-dlp ${version ?? "内置版本"}',
-            '检查并安装可用的引擎更新。',
-            accept: '检查更新',
-          ) &&
-          context.mounted) {
-        await perform(context, () => api.call<Object?>('updateEngine'));
-      }
+      await checkEngineUpdate(context, api);
     } else {
       final value = await showFormSheet<String>(
         context: context,
@@ -416,8 +431,14 @@ class _SettingRow extends StatelessWidget {
     if (spec.kind == 'login') {
       return ListItem.open(
         title: Text(spec.title),
-        subtitle: Text(settingValue(spec, config)),
+        subtitle: Text(
+          loginWarning ?? settingValue(spec, config),
+          style: loginWarning == null
+              ? null
+              : TextStyle(color: context.colorScheme.error),
+        ),
         widget: LoginPickerPage(api: api),
+        onChanged: (_) => refreshCredentials(),
       );
     }
     return ListItem(
@@ -430,6 +451,33 @@ class _SettingRow extends StatelessWidget {
       trailing: const GlyphIcon(AppGlyphs.chevronForward),
       onTap: () => open(context),
     );
+  }
+}
+
+Future<void> checkEngineUpdate(BuildContext context, NativeApi api) async {
+  final version = await perform(
+    context,
+    () => api.call<String>('engineVersion'),
+  );
+  if (!context.mounted) return;
+  if (await confirm(
+        context,
+        'yt-dlp ${version ?? "内置版本"}',
+        '检查并安装可用的引擎更新。',
+        accept: '检查更新',
+      ) &&
+      context.mounted) {
+    final result = await perform(
+      context,
+      () => api.call<String>('updateEngine'),
+    );
+    if (context.mounted && result != null) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(result == '已是最新版本' ? result : '已更新到 yt-dlp $result'),
+        ),
+      );
+    }
   }
 }
 

@@ -2,6 +2,7 @@ package com.su.downloader.platform
 
 import android.os.Environment
 import com.su.downloader.SuApp
+import com.su.downloader.data.CookieStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.model.*
 import java.io.File
@@ -33,6 +34,10 @@ internal fun ParsedVideo.toUi() = mapOf(
 internal fun ParseSnapshot.toUi() = mapOf(
     "generation" to generation, "url" to url, "parsing" to parsing,
     "error" to error, "parsed" to parsed?.toUi(), "autoDownload" to autoDownload,
+)
+internal fun CookieStore.SiteStatus.toUi() = mapOf(
+    "name" to name, "domain" to domain, "saved" to saved,
+    "status" to status, "expiresAt" to expiresAt, "custom" to (name !in CookieStore.SITES),
 )
 internal fun HistoryRecord.toUi(): Map<String, Any?> = mapOf(
     "id" to id, "taskId" to taskId, "title" to title, "url" to url,
@@ -71,7 +76,6 @@ internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "proxyEnabled" to proxyEnabled,
     "proxyType" to proxyType,
     "proxyUrl" to proxyUrl,
-    "autoAcquireDouyinCookie" to autoAcquireDouyinCookie,
     "ytDlpArgs" to ytDlpArgs,
     "themeMode" to themeMode,
     "themePreset" to themePreset,

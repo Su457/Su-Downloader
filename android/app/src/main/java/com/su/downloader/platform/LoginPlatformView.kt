@@ -12,10 +12,24 @@ import kotlinx.coroutines.*
 
 class LoginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
-        val site = (args as? Map<*, *>)?.get("site") as? String ?: "YouTube"
-        return LoginPlatformView(context, messenger, viewId, site, (args as? Map<*, *>)?.get("url") as? String)
+        val options = args as? Map<*, *>
+        val site = options?.get("site") as? String ?: "YouTube"
+        return LoginPlatformView(context, messenger, viewId, site, options?.get("url") as? String)
     }
 }
+
+// 只放开网页对手势缩放的限制，保留原有宽度、初始比例和其他视口设置。
+private val ENABLE_PINCH_ZOOM = """
+    (() => {
+      for (const meta of document.querySelectorAll('meta[name="viewport" i]')) {
+        const updated = meta.content
+          .replace(/\buser-scalable\s*=\s*(?:no|0)\b/gi, 'user-scalable=yes')
+          .replace(/\bmaximum-scale\s*=\s*([\d.]+)/gi,
+            (entry, scale) => Number(scale) < 5 ? 'maximum-scale=5' : entry);
+        if (updated !== meta.content) meta.content = updated;
+      }
+    })()
+""".trimIndent()
 
 @SuppressLint("SetJavaScriptEnabled")
 private class LoginPlatformView(
@@ -28,6 +42,7 @@ private class LoginPlatformView(
         ?.takeIf { android.net.Uri.parse(customUrl).scheme in setOf("http", "https") } ?: error("站点地址无效")
     private val startUrl = if (!CookieStore.SITES.containsKey(site)) customUrl!! else when (site) {
         "Bilibili" -> "https://passport.bilibili.com/login"
+        "抖音" -> "https://www.douyin.com/"
         "小红书" -> "https://www.xiaohongshu.com/explore"
         else -> "https://$domain"
     }
@@ -35,12 +50,9 @@ private class LoginPlatformView(
     private var saving = false
     private var saved = false
     private var error: String? = null
-    private var autoFailed = false
-    private var douyinStarted = false
-    private var creatorSaveStarted = false
     private var disposed = false
-    private val authKey get() = when (site) { "YouTube" -> "SAPISID"; "Bilibili" -> "SESSDATA"; "X" -> "auth_token"; else -> "" }
-    private val cookieUrl get() = if (site == "X") "https://x.com" else if (CookieStore.SITES.containsKey(site)) "https://$domain" else startUrl
+    private val loginSite = site.takeIf { it in CookieStore.SITES }
+    private val cookieUrl = if (loginSite != null) "https://$domain" else startUrl
 
     init {
         channel.setMethodCallHandler(this)
@@ -48,11 +60,12 @@ private class LoginPlatformView(
             javaScriptEnabled = true; domStorageEnabled = true
             javaScriptCanOpenWindowsAutomatically = true
             mediaPlaybackRequiresUserGesture = false
-            if (site == "小红书") {
-                userAgentString = SuApp.DESKTOP_UA
-                useWideViewPort = true; loadWithOverviewMode = true
-                builtInZoomControls = true; displayZoomControls = false
-            }
+            setSupportZoom(true)
+            builtInZoomControls = true
+            displayZoomControls = false
+            useWideViewPort = true
+            loadWithOverviewMode = true
+            if (site == "小红书" || site == "抖音") userAgentString = SuApp.DESKTOP_UA
         }
         CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
         web.webChromeClient = WebChromeClient()
@@ -69,67 +82,34 @@ private class LoginPlatformView(
                 }
                 url = newUrl; publish()
                 val host = android.net.Uri.parse(newUrl).host.orEmpty()
-                if (site == "抖音" && SuApp.queueManager.config.autoAcquireDouyinCookie) {
-                    if (host == "creator.douyin.com" && !creatorSaveStarted) {
-                        creatorSaveStarted = true
-                        scope.launch { delay(1200); save(manual = false, reportFailure = true) }
-                    } else if ((host == "douyin.com" || host.endsWith(".douyin.com")) && !douyinStarted) {
-                        douyinStarted = true
-                        scope.launch {
-                            delay(1200)
-                            if (!disposed) web.evaluateJavascript("""
-                                (() => {
-                                  if (!document.body) return 'not-ready';
-                                  const link = document.createElement('a');
-                                  link.href = 'https://creator.douyin.com/';
-                                  link.style.display = 'none';
-                                  document.body.appendChild(link);
-                                  link.click(); return 'started';
-                                })()
-                            """.trimIndent()) { result ->
-                                if (result != "\"started\"") { autoFailed = true; publish() }
-                            }
-                        }
-                        scope.launch { delay(15000); if (!saved) { autoFailed = true; publish() } }
-                    }
-                }
+                if (host.isNotEmpty()) view.evaluateJavascript(ENABLE_PINCH_ZOOM, null)
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
                 if (request.isForMainFrame) { error = failure.description.toString(); publish() }
             }
         }
         web.loadUrl(startUrl)
-        scope.launch {
-            while (isActive) {
+        if (loginSite != null) scope.launch {
+            while (isActive && !saved) {
                 delay(1500)
-                val usable = when (site) {
-                    "YouTube" -> CookieStore.webViewHasUsableYouTubeAuth(cookieUrl)
-                    "X" -> CookieStore.webViewHasCookie(cookieUrl, "auth_token") && CookieStore.webViewHasCookie(cookieUrl, "ct0")
-                    else -> authKey.isNotBlank() && CookieStore.webViewHasCookie(cookieUrl, authKey)
-                }
-                if (usable && !saved && !saving) save(manual = false)
+                if (!saving && !saved && CookieStore.webViewHasUsableAuth(loginSite)) save(manual = false)
             }
         }
     }
+
     private fun publish() {
         if (!disposed) channel.invokeMethod("state", mapOf("url" to url, "saving" to saving,
-            "saved" to saved, "error" to error, "autoFailed" to autoFailed))
+            "saved" to saved, "error" to error))
     }
-    private suspend fun save(manual: Boolean, reportFailure: Boolean = false) {
-        if (saving || saved) return
+    private suspend fun save(manual: Boolean) {
+        if (disposed || saving || saved) return
         saving = true; error = null; publish()
         try {
-            CookieManager.getInstance().flush()
-            val result = CookieStore.saveFromWebView(web.context, cookieUrl, authKey.ifBlank { null })
-            val usable = when (site) {
-                "X" -> CookieStore.hasUsableXAuth(web.context)
-                "YouTube" -> CookieStore.hasUsableYouTubeAuth(web.context)
-                else -> authKey.isBlank() || result.hasAuthKey
-            }
-            saved = result.savedCount > 0 && usable
-            if (!saved && (manual || reportFailure)) error = "尚未检测到可用的登录凭证，请完成登录后重试"
+            val result = CookieStore.saveFromWebView(web.context, cookieUrl)
+            saved = result.savedCount > 0 && (loginSite == null || result.hasAuthKey)
+            if (!saved && manual) error = "尚未检测到可用的登录凭证，请完成登录后重试"
         } catch (e: Exception) {
-            if (manual || reportFailure) error = e.message ?: "保存失败"
+            if (manual) error = e.message ?: "保存失败"
         } finally { saving = false; publish() }
     }
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
