@@ -97,7 +97,7 @@ object DouyinWebResolver {
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
     }
 
-    private fun applyDesktopUserAgentMetadata(settings: WebSettings, effectiveUa: String) {
+    internal fun applyDesktopUserAgentMetadata(settings: WebSettings, effectiveUa: String) {
         runCatching {
             if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
             val major = chromeMajorRegex.find(effectiveUa)

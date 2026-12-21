@@ -4,8 +4,8 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.*
 import android.view.View
-import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
+import com.su.downloader.engine.DouyinWebResolver
 import io.flutter.plugin.common.*
 import io.flutter.plugin.platform.*
 import kotlinx.coroutines.*
@@ -28,6 +28,31 @@ private val ENABLE_PINCH_ZOOM = """
             (entry, scale) => Number(scale) < 5 ? 'maximum-scale=5' : entry);
         if (updated !== meta.content) meta.content = updated;
       }
+    })()
+""".trimIndent()
+
+// 抖音桌面版在手机窄屏下会折叠扫码登录区域，统一调整为 1280px 桌面视口并保留双指缩放。
+private val ENABLE_DOUYIN_DESKTOP_VIEWPORT = """
+    (() => {
+      const target = 'width=1280, user-scalable=yes, maximum-scale=5';
+      const metas = document.querySelectorAll('meta[name="viewport" i]');
+      let changed = false;
+      if (metas.length === 0) {
+        if (!document.head) return;
+        const meta = document.createElement('meta');
+        meta.name = 'viewport';
+        meta.content = target;
+        document.head.appendChild(meta);
+        changed = true;
+      } else {
+        for (const meta of metas) {
+          if (meta.content !== target) {
+            meta.content = target;
+            changed = true;
+          }
+        }
+      }
+      if (changed) window.dispatchEvent(new Event('resize'));
     })()
 """.trimIndent()
 
@@ -65,7 +90,12 @@ private class LoginPlatformView(
             displayZoomControls = false
             useWideViewPort = true
             loadWithOverviewMode = true
-            if (site == "小红书" || site == "抖音") userAgentString = SuApp.DESKTOP_UA
+            mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+            if (site == "小红书" || site == "抖音") {
+                val desktopUa = DouyinWebResolver.desktopUserAgent(runCatching { userAgentString }.getOrNull())
+                userAgentString = desktopUa
+                DouyinWebResolver.applyDesktopUserAgentMetadata(this, desktopUa)
+            }
         }
         CookieManager.getInstance().apply { setAcceptCookie(true); setAcceptThirdPartyCookies(web, true) }
         web.webChromeClient = WebChromeClient()
@@ -75,6 +105,11 @@ private class LoginPlatformView(
             override fun onPageStarted(view: WebView, newUrl: String, favicon: android.graphics.Bitmap?) {
                 url = newUrl; error = null; publish()
             }
+            override fun onPageCommitVisible(view: WebView, pageUrl: String) {
+                if (site != "抖音" || pageUrl == "about:blank") return
+                val host = android.net.Uri.parse(pageUrl).host.orEmpty()
+                if (host.isNotEmpty()) view.evaluateJavascript(ENABLE_DOUYIN_DESKTOP_VIEWPORT, null)
+            }
             override fun onPageFinished(view: WebView, newUrl: String) {
                 if (newUrl == "about:blank") {
                     if (view.canGoBack()) view.goBack() else view.loadUrl(startUrl)
@@ -82,13 +117,22 @@ private class LoginPlatformView(
                 }
                 url = newUrl; publish()
                 val host = android.net.Uri.parse(newUrl).host.orEmpty()
-                if (host.isNotEmpty()) view.evaluateJavascript(ENABLE_PINCH_ZOOM, null)
+                if (host.isNotEmpty()) {
+                    view.evaluateJavascript(
+                        if (site == "抖音") ENABLE_DOUYIN_DESKTOP_VIEWPORT else ENABLE_PINCH_ZOOM,
+                        null,
+                    )
+                }
             }
             override fun onReceivedError(view: WebView, request: WebResourceRequest, failure: WebResourceError) {
                 if (request.isForMainFrame) { error = failure.description.toString(); publish() }
             }
         }
-        web.loadUrl(startUrl)
+        if (site == "抖音") {
+            web.loadUrl(startUrl, mapOf("Accept-Language" to "zh-CN,zh;q=0.9"))
+        } else {
+            web.loadUrl(startUrl)
+        }
         if (loginSite != null) scope.launch {
             while (isActive && !saved) {
                 delay(1500)
