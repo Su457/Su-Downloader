@@ -1,5 +1,6 @@
 package com.su.downloader.engine
 
+import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.MediaKind
 import java.io.File
@@ -586,6 +587,58 @@ class DouyinWebResolverTest {
         DouyinWebResolver.cacheResolvedMedia(url, hd)
         assertSame(hd, DouyinWebResolver.cachedMedia(url, allowFastMobile = false))
         assertSame(hd, DouyinWebResolver.cachedMedia(url, allowFastMobile = true))
+    }
+
+    @Test
+    fun `download resolve in HD mode reuses cached mobile fallback without WebView`() = runBlocking {
+        val id = "7123456789012345888"
+        val url = "https://www.douyin.com/video/$id"
+        val payload = video.replace("7123456789012345678", id)
+        val fast = DouyinWebResolver.parsePayload(payload.replace("1080", "720"), url, url)
+            .copy(userAgent = DouyinGallery.USER_AGENT, isFastMobile = true)
+        DouyinWebResolver.cacheResolvedMedia(url, fast)
+
+        val resolved = DouyinWebResolver.resolve(
+            url,
+            AppConfig(douyinParseMode = AppConfig.DOUYIN_PARSE_MODE_HD),
+            parseTarget = null,
+        )
+        assertSame(fast, resolved)
+    }
+
+    @Test
+    fun `fast mode reuses prefetched share html directly with zero network calls`() = runBlocking {
+        val id = "7123456789012345777"
+        val shareShort = "https://v.douyin.com/prefetch-fast-test/"
+        val shareUrl = "https://www.iesdouyin.com/share/video/$id/?from_ssr=1&share_sign=sig"
+        val html = """
+            <script>window._ROUTER_DATA = {"loaderData":{"video_(id)/page":{"videoInfoRes":{"item_list":[{
+              "aweme_id":"$id",
+              "aweme_type":4,
+              "desc":"预取极速视频",
+              "author":{"nickname":"作者"},
+              "video":{
+                "width":1280,
+                "height":720,
+                "duration":12000,
+                "cover":{"url_list":["https://p26.douyinpic.com/cover.webp"]},
+                "play_addr":{"url_list":["https://aweme.snssdk.com/aweme/v1/playwm/?line=0&ratio=720p&video_id=xyz"]}
+              }
+            }]}}}}</script>
+        """.trimIndent()
+        val target = DouyinWebResolver.TargetIdentity(shareShort, normalizeMobileHost = true)
+        target.observe(shareUrl)
+
+        val resolved = DouyinWebResolver.resolve(
+            shareShort,
+            AppConfig(douyinParseMode = AppConfig.DOUYIN_PARSE_MODE_FAST),
+            parseTarget = target,
+            prefetchedFastPage = DouyinGallery.PreflightSharePage(shareUrl, html),
+        )
+        assertEquals(id, resolved.id)
+        assertTrue(resolved.isFastMobile)
+        assertEquals(720, resolved.videos.single().height)
+        assertSame(resolved, DouyinWebResolver.cachedMedia("https://www.douyin.com/video/$id"))
     }
 
     private fun gallery(images: String): DouyinWebResolver.ResolvedMedia {

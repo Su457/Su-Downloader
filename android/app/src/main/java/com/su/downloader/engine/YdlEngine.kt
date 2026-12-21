@@ -206,15 +206,26 @@ object YdlEngine {
             val douyinTarget = if (DouyinWebResolver.supports(url)) {
                 DouyinWebResolver.TargetIdentity(url, normalizeMobileHost = true)
             } else null
+            val captureDouyinFastHtml = douyinTarget != null &&
+                !douyinTarget.isGallery &&
+                effectiveDouyinMode == AppConfig.DOUYIN_PARSE_MODE_FAST
+            var prefetchedDouyinPage: DouyinGallery.PreflightSharePage? = null
             var galleryError: DouyinGallery.GalleryException? = null
             timing?.begin(if (douyinTarget?.isGallery == true) "gallery" else "preflight")
             val galleryResult = try {
-                DouyinGallery.tryParse(url, config, cookieSnapshot, douyinTarget?.let { target ->
-                    { pageUrl ->
-                        target.observe(pageUrl)
-                        if (target.isGallery) timing?.begin("gallery")
-                    }
-                })
+                DouyinGallery.tryParse(
+                    url,
+                    config,
+                    cookieSnapshot,
+                    douyinTarget?.let { target ->
+                        { pageUrl ->
+                            target.observe(pageUrl)
+                            if (target.isGallery) timing?.begin("gallery")
+                        }
+                    },
+                    captureShareHtml = captureDouyinFastHtml,
+                    onSharePageCaptured = { prefetchedDouyinPage = it },
+                )
             } catch (error: DouyinGallery.GalleryException) {
                 galleryError = error
                 null
@@ -224,7 +235,14 @@ object YdlEngine {
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
             }
-            DouyinWebResolver.tryParse(url, config, douyinTarget, timing, forceHd = forceDouyinHd)?.let { video ->
+            DouyinWebResolver.tryParse(
+                url,
+                config,
+                douyinTarget,
+                timing,
+                forceHd = forceDouyinHd,
+                prefetchedFastPage = prefetchedDouyinPage,
+            )?.let { video ->
                 galleryError?.let { if (!video.mediaKind.isGallery) throw it }
                 cacheParse(cacheKey, video)
                 Log.d(TAG, "douyin WebView parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")

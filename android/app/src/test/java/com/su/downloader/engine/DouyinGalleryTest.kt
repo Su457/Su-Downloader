@@ -43,9 +43,30 @@ class DouyinGalleryTest {
         assertTrue(DouyinGallery.shouldFetchDetail("https://www.douyin.com/note/7123456789012345678"))
         assertTrue(DouyinGallery.shouldFetchDetail("https://www.douyin.com/slides/7123456789012345678/"))
         assertTrue(DouyinGallery.shouldFetchDetail("https://www.iesdouyin.com/share/note/7123456789012345678/"))
+        assertTrue(DouyinGallery.shouldFetchDetail("https://m.douyin.com/share/note/7123456789012345678/"))
+        assertEquals(
+            "7123456789012345678",
+            DouyinGallery.awemeIdFromUrl("https://m.douyin.com/share/video/7123456789012345678/"),
+        )
         assertFalse(DouyinGallery.shouldFetchDetail("https://www.douyin.com/video/7123456789012345678"))
         assertFalse(DouyinGallery.shouldFetchDetail("https://www.douyin.com/?modal_id=7123456789"))
         assertFalse(DouyinGallery.shouldFetchDetail("https://v.douyin.com/Ab_C-12/"))
+    }
+
+    @Test
+    fun `short link stop decision avoids extra SSR wait for HD and gallery`() {
+        val shareVideo = "https://www.iesdouyin.com/share/video/7123456789012345678/?share_sign=x&from_ssr=1"
+        val shareNote = "https://www.iesdouyin.com/share/note/7123456789012345678/"
+        val shareSlides = "https://www.iesdouyin.com/share/slides/7123456789012345678/"
+        val desktopVideo = "https://www.douyin.com/video/7123456789012345678"
+        val nextShort = "https://v.douyin.com/next/"
+
+        assertTrue(DouyinGallery.shouldStopShortLinkAt(shareVideo, captureShareHtml = false))
+        assertFalse(DouyinGallery.shouldStopShortLinkAt(shareVideo, captureShareHtml = true))
+        assertTrue(DouyinGallery.shouldStopShortLinkAt(shareNote, captureShareHtml = true))
+        assertTrue(DouyinGallery.shouldStopShortLinkAt(shareSlides, captureShareHtml = true))
+        assertTrue(DouyinGallery.shouldStopShortLinkAt(desktopVideo, captureShareHtml = true))
+        assertFalse(DouyinGallery.shouldStopShortLinkAt(nextShort, captureShareHtml = false))
     }
 
     @Test

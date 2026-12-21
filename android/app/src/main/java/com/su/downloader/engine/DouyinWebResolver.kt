@@ -54,8 +54,8 @@ object DouyinWebResolver {
     private const val TAG = "DouyinWebResolver"
     private const val TIMEOUT_MS = 45_000L
     private const val MOBILE_TIMEOUT_MS = 8_000L
-    private const val FAST_HTTP_CONNECT_TIMEOUT_MS = 10_000
-    private const val FAST_HTTP_READ_TIMEOUT_MS = 15_000
+    private const val FAST_HTTP_CONNECT_TIMEOUT_MS = 4_000
+    private const val FAST_HTTP_READ_TIMEOUT_MS = 6_000
     private const val VERIFICATION_GRACE_MS = 8_000L
     private const val OFF_TARGET_RELOAD_MS = 5_000L
     private const val NO_TARGET_AFTER_FINISH_RELOAD_MS = 8_000L
@@ -359,10 +359,18 @@ object DouyinWebResolver {
         parseTarget: TargetIdentity? = null,
         timing: DouyinParseTiming? = null,
         forceHd: Boolean = false,
+        prefetchedFastPage: DouyinGallery.PreflightSharePage? = null,
     ): ParsedVideo? {
         if (!supports(url)) return null
         return try {
-            resolve(url, config, parseTarget, timing, forceHd = forceHd).asParsedVideo(url)
+            resolve(
+                url,
+                config,
+                parseTarget,
+                timing,
+                forceHd = forceHd,
+                prefetchedFastPage = prefetchedFastPage,
+            ).asParsedVideo(url)
         } catch (error: CancellationException) {
             throw error
         } catch (error: DouyinGallery.GalleryException) {
@@ -380,11 +388,12 @@ object DouyinWebResolver {
         parseTarget: TargetIdentity? = null,
         timing: DouyinParseTiming? = null,
         forceHd: Boolean = false,
+        prefetchedFastPage: DouyinGallery.PreflightSharePage? = null,
     ): ResolvedMedia {
         require(supports(url)) { "不是有效的抖音链接" }
         val target = parseTarget ?: TargetIdentity(url, normalizeMobileHost = true)
         val fastMode = !forceHd && config.douyinParseMode == AppConfig.DOUYIN_PARSE_MODE_FAST
-        val allowFastCache = fastMode
+        val allowFastCache = fastMode || (parseTarget == null && !forceHd)
         val cached = target.canonicalVideoUrl?.let { cachedMedia(it, allowFastMobile = allowFastCache) }
             ?: cachedMedia(url, allowFastMobile = allowFastCache)
         if (cached != null && (target.id.isBlank() || cached.id == target.id) &&
@@ -393,10 +402,26 @@ object DouyinWebResolver {
             timing?.begin("webCache")
             return cached
         }
-        if (fastMode && !target.isGallery && target.id.isNotBlank()) {
+        if (fastMode && !target.isGallery && (prefetchedFastPage != null || target.id.isNotBlank())) {
             timing?.begin("fastHttp")
             val fastMedia = try {
-                fetchMobileShareHttp(target.id, url, target.url, config)
+                when {
+                    prefetchedFastPage == null ->
+                        fetchMobileShareHttp(target.id, url, target.url, config)
+                    prefetchedFastPage.html != null ->
+                        parseMobileShareHtml(
+                            prefetchedFastPage.html,
+                            prefetchedFastPage.finalUrl,
+                            url,
+                            target.url,
+                        )
+                    else -> {
+                        runCatching {
+                            Log.w(TAG, "Fast HTTP preflight did not return HTML; falling back to WebView")
+                        }
+                        null
+                    }
+                }
             } catch (error: CancellationException) {
                 throw error
             } catch (error: DouyinGallery.GalleryException) {

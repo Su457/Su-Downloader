@@ -277,6 +277,22 @@ void main() {
         ...api.parsing.value,
         'parsed': {
           ...dataOf(api.parsing.value['parsed']),
+          'url': 'https://www.douyin.com/video/7667649097540619556',
+        },
+      };
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('用高清重解析'));
+      await tester.pumpAndSettle();
+      expect(api.calls.where((c) => c.$1 == 'parse').last.$2, {
+        'url': 'https://www.douyin.com/video/7667649097540619556',
+        'autoDownload': false,
+        'forceDouyinHd': true,
+      });
+
+      api.parsing.value = {
+        ...api.parsing.value,
+        'parsed': {
+          ...dataOf(api.parsing.value['parsed']),
           'douyinFastResult': false,
         },
       };

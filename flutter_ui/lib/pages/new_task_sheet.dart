@@ -115,12 +115,19 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     super.dispose();
   }
 
-  Future<void> parse(bool auto, {bool forceDouyinHd = false}) async {
+  Future<void> parse(
+    bool auto, {
+    bool forceDouyinHd = false,
+    String? urlOverride,
+  }) async {
     FocusManager.instance.primaryFocus?.unfocus();
     wasAutomatic = auto;
-    final targetUrl = link.text.trim().isNotEmpty
-        ? link.text
-        : widget.api.parsing.value.text('url');
+    final override = urlOverride?.trim() ?? '';
+    final targetUrl = override.isNotEmpty
+        ? override
+        : (link.text.trim().isNotEmpty
+              ? link.text
+              : widget.api.parsing.value.text('url'));
     submittedText = targetUrl;
     await perform(
       context,
@@ -398,6 +405,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                             : () => parse(
                                                 false,
                                                 forceDouyinHd: true,
+                                                urlOverride: info.text('url'),
                                               ),
                                         child: const Text('用高清重解析'),
                                       ),

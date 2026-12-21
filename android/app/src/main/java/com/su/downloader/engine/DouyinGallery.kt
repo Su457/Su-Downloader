@@ -15,6 +15,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URI
@@ -26,16 +27,23 @@ import kotlin.coroutines.coroutineContext
 object DouyinGallery {
     private const val TAG = "DouyinGallery"
     private const val DETAIL_API = "https://www.douyin.com/aweme/v1/web/aweme/detail/"
+    private const val SHORT_LINK_CONNECT_TIMEOUT_MS = 4_000
+    private const val SHORT_LINK_READ_TIMEOUT_MS = 6_000
+    private const val MAX_SHORT_LINK_HOPS = 8
+    private const val MAX_SHARE_HTML_BYTES = 2 * 1024 * 1024
     internal const val USER_AGENT =
         "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
     private val douyinHosts = setOf(
-        "douyin.com", "www.douyin.com", "v.douyin.com",
+        "douyin.com", "www.douyin.com", "m.douyin.com", "v.douyin.com",
         "iesdouyin.com", "www.iesdouyin.com",
     )
+    private val mobileShareHosts = setOf("iesdouyin.com", "www.iesdouyin.com", "m.douyin.com")
     private val shortHosts = setOf("v.douyin.com", "iesdouyin.com", "www.iesdouyin.com")
     private val notePath = Regex("^/(?:share/)?(?:note|slides)/(\\d+)")
     private val videoPath = Regex("^/(?:share/)?video/(\\d+)")
+
+    data class PreflightSharePage(val finalUrl: String, val html: String?)
 
     class GalleryException(message: String, cause: Throwable? = null) : Exception(message, cause)
 
@@ -80,18 +88,40 @@ object DouyinGallery {
     internal fun shouldFetchDetail(rawUrl: String): Boolean =
         classify(rawUrl)?.kind == TargetKind.NOTE
 
+    internal fun isMobileShareUrl(rawUrl: String): Boolean {
+        val uri = runCatching { URI(rawUrl) }.getOrNull() ?: return false
+        val host = uri.host.orEmpty().lowercase()
+        val path = uri.path.orEmpty().lowercase()
+        return host in mobileShareHosts || path.startsWith("/share/video/")
+    }
+
+    internal fun shouldStopShortLinkAt(rawUrl: String, captureShareHtml: Boolean): Boolean {
+        val target = classify(rawUrl) ?: return false
+        if (target.id.isBlank()) return false
+        if (target.kind == TargetKind.NOTE) return true
+        if (!captureShareHtml) return true
+        return !isMobileShareUrl(rawUrl)
+    }
+
     suspend fun tryParse(
         rawUrl: String,
         config: AppConfig,
         cookieFile: File?,
         onShortLinkResolved: ((String) -> Unit)? = null,
+        captureShareHtml: Boolean = false,
+        onSharePageCaptured: ((PreflightSharePage) -> Unit)? = null,
     ): ParsedVideo? = withContext(Dispatchers.IO) {
         val initial = classify(rawUrl) ?: return@withContext null
         var strict = initial.kind == TargetKind.NOTE
         try {
             val target = if (initial.kind == TargetKind.SHORT) {
-                val resolved = resolveShortLink(rawUrl, config, headersOnly = onShortLinkResolved != null)
+                val (resolved, sharePage) = resolveShortLink(
+                    rawUrl,
+                    config,
+                    captureShareHtml = captureShareHtml,
+                )
                 onShortLinkResolved?.invoke(resolved)
+                if (sharePage != null) onSharePageCaptured?.invoke(sharePage)
                 classify(resolved) ?: return@withContext null
             } else initial
             strict = target.kind == TargetKind.NOTE
@@ -399,7 +429,7 @@ object DouyinGallery {
             val detail = withContext(Dispatchers.IO) {
                 val initial = classify(rawUrl) ?: throw GalleryException("无法识别该抖音图集链接")
                 val target = if (initial.kind == TargetKind.SHORT) {
-                    classify(resolveShortLink(rawUrl, config))
+                    classify(resolveShortLink(rawUrl, config).first)
                         ?: throw GalleryException("无法从抖音短链中识别作品 ID")
                 } else initial
                 if (target.id.isBlank()) throw GalleryException("无法从链接中识别作品 ID")
@@ -433,8 +463,123 @@ object DouyinGallery {
             )
     }
 
-    private fun resolveShortLink(rawUrl: String, config: AppConfig, headersOnly: Boolean = false): String =
-        requestBytes(rawUrl, config, null, headersOnly).second
+    private fun resolveShortLink(
+        rawUrl: String,
+        config: AppConfig,
+        captureShareHtml: Boolean = false,
+    ): Pair<String, PreflightSharePage?> {
+        var currentUrl = rawUrl
+        var lastClassifiedUrl: String? = null
+        var shareFetchAttempted = false
+        for (hop in 0 until MAX_SHORT_LINK_HOPS) {
+            val fetchingShareHtml = captureShareHtml &&
+                lastClassifiedUrl != null &&
+                isMobileShareUrl(currentUrl)
+            if (fetchingShareHtml) shareFetchAttempted = true
+            val connection = try {
+                openConnection(currentUrl, config)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (lastClassifiedUrl != null) {
+                    runCatching { Log.w(TAG, "Short link hop failed after target lock: ${error.message}") }
+                    return lastClassifiedUrl to if (shareFetchAttempted) {
+                        PreflightSharePage(lastClassifiedUrl, null)
+                    } else null
+                }
+                throw error
+            }
+            try {
+                connection.instanceFollowRedirects = false
+                connection.connectTimeout = SHORT_LINK_CONNECT_TIMEOUT_MS
+                connection.readTimeout = SHORT_LINK_READ_TIMEOUT_MS
+                connection.setRequestProperty("User-Agent", USER_AGENT)
+                connection.setRequestProperty("Referer", "https://www.douyin.com/")
+                connection.setRequestProperty(
+                    "Accept",
+                    "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                )
+                connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
+                val code = connection.responseCode
+                if (code in 300..399) {
+                    val location = connection.getHeaderField("Location")?.trim().orEmpty()
+                    if (location.isBlank()) {
+                        val fallback = lastClassifiedUrl ?: currentUrl
+                        return fallback to if (shareFetchAttempted) {
+                            PreflightSharePage(fallback, null)
+                        } else null
+                    }
+                    val nextUrl = runCatching { URL(URL(currentUrl), location).toString() }.getOrNull()
+                    val scheme = nextUrl?.let { runCatching { URI(it).scheme?.lowercase() }.getOrNull() }
+                    if (nextUrl == null || scheme !in setOf("http", "https")) {
+                        val fallback = lastClassifiedUrl ?: currentUrl
+                        return fallback to if (shareFetchAttempted) {
+                            PreflightSharePage(fallback, null)
+                        } else null
+                    }
+                    if (classify(nextUrl)?.id?.isNotBlank() == true) {
+                        lastClassifiedUrl = nextUrl
+                    }
+                    if (shouldStopShortLinkAt(nextUrl, captureShareHtml)) {
+                        return nextUrl to if (shareFetchAttempted) {
+                            PreflightSharePage(nextUrl, null)
+                        } else null
+                    }
+                    currentUrl = nextUrl
+                    continue
+                }
+                if (code in 200..299) {
+                    val finalUrl = connection.url?.toString()?.ifBlank { currentUrl } ?: currentUrl
+                    val shouldReadHtml = captureShareHtml &&
+                        isMobileShareUrl(finalUrl) &&
+                        classify(finalUrl)?.kind == TargetKind.VIDEO
+                    if (shouldReadHtml) {
+                        val html = readBoundedUtf8(connection, MAX_SHARE_HTML_BYTES)
+                        return finalUrl to PreflightSharePage(finalUrl, html)
+                    }
+                    return finalUrl to if (shareFetchAttempted) {
+                        PreflightSharePage(finalUrl, null)
+                    } else null
+                }
+                if (lastClassifiedUrl != null) {
+                    runCatching { Log.w(TAG, "Short link returned HTTP $code after target lock") }
+                    return lastClassifiedUrl to if (shareFetchAttempted) {
+                        PreflightSharePage(lastClassifiedUrl, null)
+                    } else null
+                }
+                throw GalleryException("抖音请求失败（HTTP $code）")
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                if (lastClassifiedUrl != null) {
+                    runCatching { Log.w(TAG, "Short link hop failed after target lock: ${error.message}") }
+                    return lastClassifiedUrl to if (shareFetchAttempted) {
+                        PreflightSharePage(lastClassifiedUrl, null)
+                    } else null
+                }
+                throw error
+            } finally {
+                connection.disconnect()
+            }
+        }
+        val fallback = lastClassifiedUrl ?: currentUrl
+        return fallback to if (shareFetchAttempted) PreflightSharePage(fallback, null) else null
+    }
+
+    private fun readBoundedUtf8(connection: HttpURLConnection, maxBytes: Int): String {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        connection.inputStream.use { input ->
+            var remaining = maxBytes
+            while (remaining > 0) {
+                val read = input.read(buffer, 0, minOf(buffer.size, remaining))
+                if (read <= 0) break
+                output.write(buffer, 0, read)
+                remaining -= read
+            }
+        }
+        return output.toString(Charsets.UTF_8.name())
+    }
 
     private fun requestBytes(
         rawUrl: String,
