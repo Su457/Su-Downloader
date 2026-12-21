@@ -11,7 +11,7 @@ UI reference: FlClash v0.9.2, commit `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7`.
 
 ## Implementation and delivery timeline
 
-Updated 2026-12-21 against the committed code at `844e481`.
+Updated 2026-12-22 against the committed code at `aa1671f`.
 
 | Date | Commit | Implementation |
 | --- | --- | --- |
@@ -26,6 +26,10 @@ Updated 2026-12-21 against the committed code at `844e481`.
 | 2026-12-20 | `c6f574f` | History category swiping, linked scrolling segmented control with stretchy indicator, and resilient per-category state. |
 | 2026-12-20 | `052a970`, `82956a9` | Foreground idle WebView warm-up after the first displayed Flutter frame and local parsing-stage timing. |
 | 2026-12-21 | `844e481` | Desktop Douyin web parsing stability (skipping unsigned preflight `detail` API requests for explicit videos, desktop `1280×720` / mobile `390×844` viewports and dynamic Chrome major-version UA/`UserAgentMetadata`, verify-route detection, single controlled reload and early-fail, ignoring stale `onPageFinished`) plus sanitized diagnostics and reload stats. |
+| 2026-12-21 | `f36a657` | Switched `TwitterMedia` to X official GraphQL (`TweetResultByRestId`) with `api.fxtwitter.com` fallback, forwarded X cookies, cached/refreshed guest tokens, deduplicated `name=orig` parameters, and added TLS EOF/handshake timeout retries in `YdlEngine`. |
+| 2026-12-21 | `5b3ecb5` | Added Douyin/Xiaohongshu auth rules and per-site credential status/expiry warnings, `SiteCookieCleaner` scoped clearing, desktop UA for Douyin/Xiaohongshu, WebView pinch-zoom and `EagerGestureRecognizer` handling; removed `autoAcquireDouyinCookie` and added engine update feedback. |
+| 2026-12-21 | `5fc7b96` | Added `ParseDiagnosis`, controlled `openOriginal` bridge command, and `_ParseFailureCard` with contextual quick actions and expandable details in the new-task sheet. |
+| 2026-12-22 | `aa1671f` | Added Douyin `douyinParseMode` (`hd`/`fast` 720p) with fast mobile-share HTTP resolution, isolated cache keys, one-shot `forceDouyinHd` re-parse, and bumped Android/Flutter version to `1.6.3` / `12` (`pubspec.lock` synced). |
 
 ## Current integration
 
@@ -37,8 +41,12 @@ persistence, cookies, proxy policy, file operations (`HistoryFilePlan`,
 revisioned snapshots). Status changes are emitted immediately and progress-only
 updates are combined within 100 ms. The main screen keeps the download, history
 and settings pages mounted using `NavigationDock`. `LoginPlatformView` embeds
-the native WebView and provides login status and cookie actions. `LaunchTheme`
-stores derived theme colors separately from `ConfigStore`.
+the native WebView and provides login status, desktop UA for Douyin and
+Xiaohongshu, pinch-zoom support, and cookie save actions. `SiteCookieCleaner`
+handles scoped clearing via `clearSiteCookies`, `ParseDiagnosis` powers
+`_ParseFailureCard` and the controlled `openOriginal` command, and
+`douyinParseMode` switches Douyin video parsing between `hd` and `fast`
+(720p). `LaunchTheme` stores derived theme colors separately from `ConfigStore`.
 
 For source structure, see [architecture](../架构说明.md), [Android development
 record](../Android开发记录.md), and the [Flutter README](../../flutter_ui/README.md).
@@ -47,7 +55,7 @@ record](../Android开发记录.md), and the [Flutter README](../../flutter_ui/RE
 
 From `8442813`, `android/封装.bat` invokes the signed Android Release build,
 reads its output metadata and writes `android/dist/SuDownloader-Flutter-v<version>.apk`.
-The current version configuration is `1.6.0` / `9`. Release keeps the
+The current version configuration is `1.6.3` / `12`. Release keeps the
 `com.su.downloader.preview` application ID and former preview signing key,
 with the launcher label `Su Downloader`. This permits in-place upgrades of
 the previously installed Flutter app. The original Compose GitHub `v1.6.0`
@@ -75,6 +83,15 @@ reports refer to the build variants available at those commits.
   artifact and the December 21 Gradle release output) were statically verified
   for package identity, version, ABI and v2 signing. The recorded hashes,
   sizes and report details are in the [Android development record](../Android开发记录.md).
-- Exact commit identity of the local artifacts and reports, full December
-  test run and actual device upgrade/real-site matrix remain unconfirmed.
-  GitHub v1.6.0 continues to document the historic Compose release.
+- At `aa1671f` (2026-12-22), the full offline suite passed: 136 Android Kotlin
+  unit tests (`0` failures, `0` errors, `0` skipped), 44 Flutter tests,
+  `flutter analyze --no-pub` with zero issues under `lib/` and `test/` (12
+  pre-existing `deprecated_member_use` infos remain inside vendored
+  `packages/dynamic_color/`), and 28 Douyin JS unit tests. Split commits
+  `5b3ecb5` and `5fc7b96` also passed their respective Android and Flutter test
+  runs (38 and 42 Flutter tests).
+- Static verification of the earlier December 20/21 `1.6.0` Flutter APKs is
+  recorded in the [Android development record](../Android开发记录.md). The
+  `1.6.3` signed Release APK build at `aa1671f` and actual device
+  upgrade/real-site regression remain unconfirmed. GitHub v1.6.0 continues to
+  document the historic Compose release.

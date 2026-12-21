@@ -9,7 +9,7 @@ Su Downloader 是一个同时提供 Windows 桌面版和 Android 版的视频、
 - [`flutter_ui/`](flutter_ui/)：Flutter Android 界面，使用 FlClash 公共组件，通过原生桥接操作下载、历史、外观与设置。
 - [`docs/`](docs/)：设计稿和跨平台文档。
 
-截至 2026-12-21，Android 本地 Flutter 正式构建沿用原预览包 `com.su.downloader.preview`（`1.6.0` / `versionCode = 9`）；旧 Compose 的 GitHub `v1.6.0` 发布使用 `com.su.downloader`，两者应用数据独立。当前开发变化及历史正式发布验证见 [`android/CHANGELOG.md`](android/CHANGELOG.md)。
+截至 2026-12-22，Android 本地 Flutter 正式构建配置为 `1.6.3` / `versionCode = 12`（沿用原预览包 `com.su.downloader.preview`）；旧 Compose 的 GitHub `v1.6.0` 发布使用 `com.su.downloader`，两者应用数据独立。当前开发变化及历史正式发布验证见 [`android/CHANGELOG.md`](android/CHANGELOG.md)。
 
 长期文档：[`Android 开发记录`](docs/Android开发记录.md) · [`Windows 开发记录`](docs/Windows开发记录.md) · [`优化记录`](docs/优化记录.md) · [`架构说明`](docs/架构说明.md)
 
