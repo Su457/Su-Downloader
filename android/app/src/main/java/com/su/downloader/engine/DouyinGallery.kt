@@ -77,6 +77,9 @@ object DouyinGallery {
         return target.id.ifBlank { null }
     }
 
+    internal fun shouldFetchDetail(rawUrl: String): Boolean =
+        classify(rawUrl)?.kind == TargetKind.NOTE
+
     suspend fun tryParse(
         rawUrl: String,
         config: AppConfig,
@@ -92,7 +95,7 @@ object DouyinGallery {
                 classify(resolved) ?: return@withContext null
             } else initial
             strict = target.kind == TargetKind.NOTE
-            if (target.id.isBlank()) return@withContext null
+            if (target.id.isBlank() || !strict) return@withContext null
             val detail = fetchDetail(target.id, config, cookieFile)
             val assets = extractAssets(detail)
             if (assets.isEmpty()) {

@@ -9,6 +9,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -274,6 +275,196 @@ class DouyinWebResolverTest {
     fun `cache rejects resources belonging to another canonical target`() {
         val resolved = DouyinWebResolver.parsePayload(video, videoUrl, shortUrl)
         DouyinWebResolver.cacheResolvedMedia("https://www.douyin.com/video/7999999999999999999", resolved)
+    }
+
+    @Test
+    fun `desktop user agent mirrors current WebView Chrome major version with safe fallback`() {
+        val expected = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/156.0.0.0 Safari/537.36"
+        val fallback = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+        assertEquals(
+            expected,
+            DouyinWebResolver.desktopUserAgent(
+                "Mozilla/5.0 (Linux; Android 15; V2408A) AppleWebKit/537.36 " +
+                    "(KHTML, like Gecko) Version/4.0 Chrome/156.0.8078.47 Mobile Safari/537.36",
+            ),
+        )
+        assertEquals(fallback, DouyinWebResolver.desktopUserAgent(null))
+        assertEquals(fallback, DouyinWebResolver.desktopUserAgent("WebKit/537.36"))
+        assertEquals(fallback, DouyinWebResolver.desktopUserAgent("Chrome/99.0.0.0"))
+        assertEquals(fallback, DouyinWebResolver.desktopUserAgent("Chrome/1000.0.0.0"))
+    }
+
+    @Test
+    fun `dynamic desktop UA cache entry takes precedence over mobile fallback`() {
+        val id = "7123456789012345622"
+        val url = "https://www.douyin.com/video/$id"
+        val payload = video.replace("7123456789012345678", id)
+        val dynamicUa = DouyinWebResolver.desktopUserAgent("Chrome/156.0.8078.47")
+        val desktop = DouyinWebResolver.parsePayload(payload, url, url).copy(userAgent = dynamicUa)
+        val mobile = DouyinWebResolver.parsePayload(payload.replace("1080", "720"), url, url)
+            .copy(userAgent = DouyinGallery.USER_AGENT)
+        val otherShare = "https://v.douyin.com/dynamic-ua-check/"
+        DouyinWebResolver.cacheResolvedMedia(url, desktop)
+        assertSame(desktop, DouyinWebResolver.cacheResolvedMedia(otherShare, mobile))
+        assertEquals(dynamicUa, DouyinWebResolver.cachedMedia(otherShare)?.userAgent)
+    }
+
+    @Test
+    fun `off-target url detection flags redirected ids and feed pages without flagging target or blank`() {
+        val id = "7123456789012345678"
+        assertFalse(DouyinWebResolver.isOffTargetUrl("", id))
+        assertFalse(DouyinWebResolver.isOffTargetUrl("about:blank", id))
+        assertFalse(DouyinWebResolver.isOffTargetUrl(videoUrl, ""))
+        assertFalse(DouyinWebResolver.isOffTargetUrl(videoUrl, id))
+        assertFalse(DouyinWebResolver.isOffTargetUrl("https://www.iesdouyin.com/share/video/$id/", id))
+        assertTrue(DouyinWebResolver.isOffTargetUrl("https://www.douyin.com/video/7999999999999999999", id))
+        assertTrue(DouyinWebResolver.isOffTargetUrl("https://www.douyin.com/", id))
+        assertTrue(DouyinWebResolver.isOffTargetUrl("https://www.douyin.com/discover/", id))
+        assertTrue(DouyinWebResolver.isOffTargetUrl("https://www.douyin.com/jingxuan", id))
+        assertTrue(DouyinWebResolver.isOffTargetUrl("https://douyin.com/recommend", id))
+    }
+
+    @Test
+    fun `desktop reload decision respects thresholds, max-once, gallery, verification, and mobile guards`() {
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.OFF_TARGET_PAGE,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = true,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = true,
+                elapsedSinceLoadMs = 4_999L, elapsedSinceFinishMs = null,
+            ),
+        )
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.NO_TARGET_AFTER_FINISH,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 9_000L, elapsedSinceFinishMs = 8_000L,
+            ),
+        )
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.NO_FINISH,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = true, hasTarget = true, offTargetPage = false,
+                elapsedSinceLoadMs = 12_000L, elapsedSinceFinishMs = null,
+            ),
+        )
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.PENDING_AFTER_FINISH,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = true, offTargetPage = false,
+                elapsedSinceLoadMs = 11_000L, elapsedSinceFinishMs = 10_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = true, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 15_000L, elapsedSinceFinishMs = 10_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = true,
+                elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = true,
+                isGallery = false, hasTarget = false, offTargetPage = true,
+                elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = false, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = true,
+                elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun `early fail triggers only after reload for non-gallery desktop videos without target`() {
+        assertEquals(
+            "offTargetAfterReload",
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false, hasLockedTargetId = true,
+                offTargetPage = true, elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null,
+            ),
+        )
+        assertEquals(
+            "noTargetAfterReload",
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false, hasLockedTargetId = true,
+                offTargetPage = false, elapsedSinceLoadMs = 11_000L, elapsedSinceFinishMs = 10_000L,
+            ),
+        )
+        assertEquals(
+            "noFinishAfterReload",
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false, hasLockedTargetId = true,
+                offTargetPage = false, elapsedSinceLoadMs = 15_000L, elapsedSinceFinishMs = null,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, hasLockedTargetId = true,
+                offTargetPage = true, elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = true, hasTarget = false, hasLockedTargetId = true,
+                offTargetPage = false, elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = true, hasLockedTargetId = true,
+                offTargetPage = false, elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = true,
+                isGallery = false, hasTarget = false, hasLockedTargetId = true,
+                offTargetPage = true, elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopEarlyFailAfterReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false, hasLockedTargetId = false,
+                offTargetPage = true, elapsedSinceLoadMs = 20_000L, elapsedSinceFinishMs = 15_000L,
+            ),
+        )
+    }
+
+    @Test
+    fun `page finished callback after reload is ignored until the new navigation starts`() {
+        assertTrue(DouyinWebResolver.shouldAcceptPageFinished(reloaded = false, reloadNavStarted = false))
+        assertFalse(DouyinWebResolver.shouldAcceptPageFinished(reloaded = true, reloadNavStarted = false))
+        assertTrue(DouyinWebResolver.shouldAcceptPageFinished(reloaded = true, reloadNavStarted = true))
     }
 
     private fun gallery(images: String): DouyinWebResolver.ResolvedMedia {

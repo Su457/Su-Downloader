@@ -98,4 +98,80 @@ class DouyinParseTimingTest {
         assertEquals(DouyinWebResolver.parsePayload(video, url, url), media)
         assertTrue(trace.summary("ok").contains("source=router navDetailStartAtMs=100 navDetailEndAtMs=134"))
     }
+
+    @Test
+    fun `reload, early fail, and diagnostic fields are sanitized and omitted when unused`() {
+        val clean = trace()
+        val okAttempt = clean.startWeb("desktop")
+        okAttempt.outcome = "ok"
+        val cleanSummary = clean.summary("ok")
+        assertFalse(cleanSummary.contains("reloads="))
+        assertFalse(cleanSummary.contains("earlyFail="))
+        assertFalse(cleanSummary.contains("preReloadDiag="))
+        assertFalse(cleanSummary.contains("diag="))
+
+        val trace = trace()
+        val attempt = trace.startWeb("desktop")
+        clock += 8000
+        attempt.markReload("noTargetAfterFinish")
+        attempt.recordDiagnostic(
+            "preReload",
+            JSONObject(
+                """{
+                    "page":"home",
+                    "ready":"complete",
+                    "player":"other",
+                    "router":1,
+                    "render":2,
+                    "videos":2,
+                    "videoSrc":1,
+                    "verify":"dom",
+                    "detail":"done",
+                    "detailCount":3,
+                    "vw":1280,
+                    "vh":720,
+                    "url":"https://secret.example/7123456789"
+                }""",
+            ),
+        )
+        clock += 10000
+        attempt.markEarlyFail("noTargetAfterReload")
+        attempt.recordDiagnostic(
+            "last",
+            JSONObject(
+                """{
+                    "page":"https://private.example",
+                    "ready":"weird",
+                    "player":"7123456789",
+                    "router":99,
+                    "render":-1,
+                    "videos":12,
+                    "videoSrc":5,
+                    "verify":"bad",
+                    "detail":"inject",
+                    "detailCount":50,
+                    "vw":20000,
+                    "vh":-5
+                }""",
+            ),
+        )
+        val summary = trace.summary("error")
+        assertTrue(summary.contains("reloadAtMs=8000"))
+        assertTrue(summary.contains("earlyFailAtMs=18000"))
+        assertTrue(summary.contains("reloads=1 reloadReason=noTargetAfterFinish"))
+        assertTrue(summary.contains("earlyFail=noTargetAfterReload"))
+        assertTrue(
+            summary.contains(
+                "preReloadDiag=page:home,ready:complete,player:other,router:1,render:2," +
+                    "videos:2,videoSrc:1,verify:dom,detail:done:3,vp:1280x720",
+            ),
+        )
+        assertTrue(
+            summary.contains(
+                "diag=page:unknown,ready:unknown,player:unknown,router:0,render:0," +
+                    "videos:0,videoSrc:0,verify:none,detail:none:0,vp:0x0",
+            ),
+        )
+        assertFalse(summary.contains("secret") || summary.contains("private") || summary.contains("7123456789"))
+    }
 }

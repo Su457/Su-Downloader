@@ -39,6 +39,16 @@ class DouyinGalleryTest {
     }
 
     @Test
+    fun `fetches gallery detail only for explicit note and slides urls`() {
+        assertTrue(DouyinGallery.shouldFetchDetail("https://www.douyin.com/note/7123456789012345678"))
+        assertTrue(DouyinGallery.shouldFetchDetail("https://www.douyin.com/slides/7123456789012345678/"))
+        assertTrue(DouyinGallery.shouldFetchDetail("https://www.iesdouyin.com/share/note/7123456789012345678/"))
+        assertFalse(DouyinGallery.shouldFetchDetail("https://www.douyin.com/video/7123456789012345678"))
+        assertFalse(DouyinGallery.shouldFetchDetail("https://www.douyin.com/?modal_id=7123456789"))
+        assertFalse(DouyinGallery.shouldFetchDetail("https://v.douyin.com/Ab_C-12/"))
+    }
+
+    @Test
     fun `derives gallery kind from static motion and gif counts`() {
         assertEquals(MediaKind.GALLERY, DouyinGallery.mediaKindForCounts(3, 0, 0))
         assertEquals(MediaKind.LIVE_PHOTO, DouyinGallery.mediaKindForCounts(3, 3, 0))

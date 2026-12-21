@@ -7,6 +7,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.view.View
 import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -15,6 +16,8 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.UserAgentMetadata
+import androidx.webkit.WebSettingsCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.su.downloader.SuApp
@@ -24,6 +27,7 @@ import com.su.downloader.data.model.FormatInfo
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import java.io.File
+import java.net.URI
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -49,12 +53,154 @@ object DouyinWebResolver {
     private const val TIMEOUT_MS = 45_000L
     private const val MOBILE_TIMEOUT_MS = 8_000L
     private const val VERIFICATION_GRACE_MS = 8_000L
+    private const val OFF_TARGET_RELOAD_MS = 5_000L
+    private const val NO_TARGET_AFTER_FINISH_RELOAD_MS = 8_000L
+    private const val PENDING_AFTER_FINISH_RELOAD_MS = 10_000L
+    private const val NO_FINISH_RELOAD_MS = 12_000L
+    private const val NO_TARGET_AFTER_RELOAD_FAIL_MS = 10_000L
+    private const val NO_FINISH_AFTER_RELOAD_FAIL_MS = 15_000L
+    private const val DIAG_POLL_INTERVAL = 10
+    private const val DESKTOP_VIEWPORT_WIDTH = 1280
+    private const val DESKTOP_VIEWPORT_HEIGHT = 720
+    private const val MOBILE_VIEWPORT_WIDTH = 390
+    private const val MOBILE_VIEWPORT_HEIGHT = 844
+    private const val DEFAULT_CHROME_MAJOR = 140
     private const val CACHE_TTL_MS = 10L * 60L * 1000L
     private const val POLL_INTERVAL_MS = 450L
     private val mobileHost = Regex("^https?://m\\.douyin\\.com(?=/)", RegexOption.IGNORE_CASE)
+    private val chromeMajorRegex = Regex("""Chrome/(\d+)""")
+    private val offTargetFeedPaths = setOf("", "/discover", "/jingxuan", "/recommend", "/hot", "/follow", "/friend")
+    private val offTargetDiagPages = setOf("video_other", "note_other", "home")
+    private val acceptLanguageHeaders = mapOf("Accept-Language" to "zh-CN,zh;q=0.9")
     private const val USER_AGENT =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
             "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36"
+
+    internal enum class DesktopReloadReason(val metric: String) {
+        NO_TARGET_AFTER_FINISH("noTargetAfterFinish"),
+        NO_FINISH("noFinish"),
+        PENDING_AFTER_FINISH("pendingAfterFinish"),
+        OFF_TARGET_PAGE("offTargetPage"),
+    }
+
+    internal fun desktopUserAgent(defaultWebViewUa: String?): String {
+        val major = chromeMajorRegex.find(defaultWebViewUa.orEmpty())
+            ?.groupValues?.getOrNull(1)?.toIntOrNull()
+            ?.takeIf { it in 100..999 }
+            ?: DEFAULT_CHROME_MAJOR
+        return "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/$major.0.0.0 Safari/537.36"
+    }
+
+    private fun applyDesktopUserAgentMetadata(settings: WebSettings, effectiveUa: String) {
+        runCatching {
+            if (!WebViewFeature.isFeatureSupported(WebViewFeature.USER_AGENT_METADATA)) return
+            val major = chromeMajorRegex.find(effectiveUa)
+                ?.groupValues?.getOrNull(1)?.toIntOrNull()
+                ?.takeIf { it in 100..999 }
+                ?: DEFAULT_CHROME_MAJOR
+            val majorText = major.toString()
+            val fullVersion = "$majorText.0.0.0"
+            val brands = listOf(
+                UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand("Chromium")
+                    .setMajorVersion(majorText)
+                    .setFullVersion(fullVersion)
+                    .build(),
+                UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand("Google Chrome")
+                    .setMajorVersion(majorText)
+                    .setFullVersion(fullVersion)
+                    .build(),
+                UserAgentMetadata.BrandVersion.Builder()
+                    .setBrand("Not-A.Brand")
+                    .setMajorVersion("99")
+                    .setFullVersion("99.0.0.0")
+                    .build(),
+            )
+            val metadata = UserAgentMetadata.Builder()
+                .setBrandVersionList(brands)
+                .setFullVersion(fullVersion)
+                .setPlatform("Windows")
+                .setPlatformVersion("10.0.0")
+                .setArchitecture("x86")
+                .setBitness(64)
+                .setMobile(false)
+                .setModel("")
+                .build()
+            WebSettingsCompat.setUserAgentMetadata(settings, metadata)
+        }
+    }
+
+    internal fun isOffTargetUrl(pageUrl: String, expectedId: String): Boolean {
+        if (expectedId.isBlank() || pageUrl.isBlank() || pageUrl == "about:blank") return false
+        val pageId = extractVideoId(pageUrl)
+        if (pageId.isNotBlank() && pageId != expectedId) return true
+        val uri = runCatching { URI(pageUrl) }.getOrNull() ?: return false
+        val host = uri.host.orEmpty().lowercase()
+        if (host != "douyin.com" && host != "www.douyin.com") return false
+        val normalizedPath = uri.path.orEmpty().trimEnd('/').lowercase()
+        return normalizedPath in offTargetFeedPaths
+    }
+
+    internal fun decideDesktopReload(
+        isDesktop: Boolean,
+        alreadyReloaded: Boolean,
+        hasVerification: Boolean,
+        isGallery: Boolean,
+        hasTarget: Boolean,
+        offTargetPage: Boolean,
+        elapsedSinceLoadMs: Long,
+        elapsedSinceFinishMs: Long?,
+    ): DesktopReloadReason? {
+        if (!isDesktop || alreadyReloaded || hasVerification) return null
+        if (offTargetPage && !hasTarget && !isGallery && elapsedSinceLoadMs >= OFF_TARGET_RELOAD_MS) {
+            return DesktopReloadReason.OFF_TARGET_PAGE
+        }
+        if (!isGallery && !hasTarget && elapsedSinceFinishMs != null &&
+            elapsedSinceFinishMs >= NO_TARGET_AFTER_FINISH_RELOAD_MS
+        ) {
+            return DesktopReloadReason.NO_TARGET_AFTER_FINISH
+        }
+        if (elapsedSinceFinishMs == null && elapsedSinceLoadMs >= NO_FINISH_RELOAD_MS) {
+            return DesktopReloadReason.NO_FINISH
+        }
+        if (!isGallery && hasTarget && elapsedSinceFinishMs != null &&
+            elapsedSinceFinishMs >= PENDING_AFTER_FINISH_RELOAD_MS
+        ) {
+            return DesktopReloadReason.PENDING_AFTER_FINISH
+        }
+        return null
+    }
+
+    internal fun decideDesktopEarlyFailAfterReload(
+        isDesktop: Boolean,
+        alreadyReloaded: Boolean,
+        hasVerification: Boolean,
+        isGallery: Boolean,
+        hasTarget: Boolean,
+        hasLockedTargetId: Boolean,
+        offTargetPage: Boolean,
+        elapsedSinceLoadMs: Long,
+        elapsedSinceFinishMs: Long?,
+    ): String? {
+        if (!isDesktop || !alreadyReloaded || hasVerification || isGallery || hasTarget || !hasLockedTargetId) {
+            return null
+        }
+        if (offTargetPage && elapsedSinceLoadMs >= OFF_TARGET_RELOAD_MS) {
+            return "offTargetAfterReload"
+        }
+        if (elapsedSinceFinishMs != null && elapsedSinceFinishMs >= NO_TARGET_AFTER_RELOAD_FAIL_MS) {
+            return "noTargetAfterReload"
+        }
+        if (elapsedSinceFinishMs == null && elapsedSinceLoadMs >= NO_FINISH_AFTER_RELOAD_FAIL_MS) {
+            return "noFinishAfterReload"
+        }
+        return null
+    }
+
+    internal fun shouldAcceptPageFinished(reloaded: Boolean, reloadNavStarted: Boolean): Boolean =
+        !reloaded || reloadNavStarted
 
     internal data class MediaFormat(
         val urls: List<String>,
@@ -310,7 +456,7 @@ object DouyinWebResolver {
             val now = System.currentTimeMillis()
             val cached = cache[media.canonicalUrl]?.takeIf {
                 media.galleryDetail == null && media.userAgent == DouyinGallery.USER_AGENT &&
-                    it.expiresAt > now && it.media.userAgent == USER_AGENT
+                    it.expiresAt > now && it.media.userAgent != DouyinGallery.USER_AGENT
             } ?: Cached(media, now + CACHE_TTL_MS)
             cache[url] = cached
             cache[media.canonicalUrl] = cached
@@ -463,10 +609,21 @@ object DouyinWebResolver {
             timing?.mark("main")
             suspendCancellableCoroutine { continuation ->
                 val handler = Handler(Looper.getMainLooper())
+                val isDesktopAttempt = agent != DouyinGallery.USER_AGENT
+                val isDesktop = allowFallback && isDesktopAttempt
+                var effectiveAgent = agent
                 var finalUrl = url
                 var finished = false
                 var evaluating = false
                 var verificationSince: Long? = null
+                var loadStartedAt = SystemClock.elapsedRealtime()
+                var pageFinishedAt: Long? = null
+                var hasTarget = false
+                var reloaded = false
+                var reloadNavStarted = false
+                var reloadInFlight = false
+                var pollCount = 0
+                var offTargetFromDiag = false
                 var webView: WebView? = null
 
                 fun cleanup() {
@@ -491,12 +648,17 @@ object DouyinWebResolver {
                     finished = true
                     handler.removeCallbacksAndMessages(null)
                     cleanup()
-                    if (continuation.isActive) continuation.resume(media)
+                    if (continuation.isActive) continuation.resume(media.copy(userAgent = effectiveAgent))
+                }
+
+                fun parseDiagJson(encoded: String?): JSONObject? {
+                    val text = decodeJavascriptString(encoded) ?: return null
+                    return runCatching { JSONObject(text) }.getOrNull()
                 }
 
                 val poll = object : Runnable {
                     override fun run() {
-                        if (finished || !continuation.isActive || evaluating) return
+                        if (finished || !continuation.isActive || evaluating || reloadInFlight) return
                         val expectedUrl = target.url
                         val expectedId = target.id
                         if (expectedId.isBlank()) {
@@ -508,9 +670,13 @@ object DouyinWebResolver {
                         timing?.poll()
                         view.evaluateJavascript(playerDataScript(expectedId)) { encoded ->
                             evaluating = false
-                            if (finished || !continuation.isActive) return@evaluateJavascript
+                            if (finished || !continuation.isActive || reloadInFlight) return@evaluateJavascript
                             val payload = decodeJavascriptString(encoded)
-                            if (payload == "target-pending" || payload == "gallery-pending") timing?.mark("target")
+                            pollCount++
+                            if (payload == "target-pending" || payload == "gallery-pending") {
+                                hasTarget = true
+                                timing?.mark("target")
+                            }
                             if (payload == "gallery-pending" && allowFallback) target.markGallery()
                             if (allowFallback && !target.isGallery && payload == "verification-required") {
                                 timing?.mark("verification")
@@ -518,13 +684,19 @@ object DouyinWebResolver {
                                 val since = verificationSince ?: now
                                 verificationSince = since
                                 if (now - since >= VERIFICATION_GRACE_MS) {
-                                    fail(IllegalStateException("抖音网页需要验证"))
+                                    reloadInFlight = true
+                                    view.evaluateJavascript(pageDiagnosticScript(expectedId)) { diagEncoded ->
+                                        if (finished || !continuation.isActive) return@evaluateJavascript
+                                        timing?.recordDiagnostic("last", parseDiagJson(diagEncoded))
+                                        fail(IllegalStateException("抖音网页需要验证"))
+                                    }
                                     return@evaluateJavascript
                                 }
                             } else {
                                 verificationSince = null
                             }
                             if (payload?.startsWith("{") == true) {
+                                hasTarget = true
                                 timing?.mark("target")
                                 timing?.mark("payload")
                                 runCatching { parsePayload(payload, finalUrl, url, expectedUrl, timing) }
@@ -536,9 +708,75 @@ object DouyinWebResolver {
                                         if (error is DouyinGallery.GalleryException) fail(error)
                                         else handler.postDelayed(this, POLL_INTERVAL_MS)
                                     }
-                            } else {
-                                handler.postDelayed(this, POLL_INTERVAL_MS)
+                                return@evaluateJavascript
                             }
+                            val now = SystemClock.elapsedRealtime()
+                            val elapsedLoad = now - loadStartedAt
+                            val elapsedFinish = pageFinishedAt?.let { now - it }
+                            val offTarget = offTargetFromDiag || isOffTargetUrl(finalUrl, expectedId)
+                            val reloadReason = decideDesktopReload(
+                                isDesktop = isDesktop,
+                                alreadyReloaded = reloaded,
+                                hasVerification = verificationSince != null,
+                                isGallery = target.isGallery,
+                                hasTarget = hasTarget,
+                                offTargetPage = offTarget,
+                                elapsedSinceLoadMs = elapsedLoad,
+                                elapsedSinceFinishMs = elapsedFinish,
+                            )
+                            if (reloadReason != null) {
+                                reloadInFlight = true
+                                reloaded = true
+                                reloadNavStarted = false
+                                timing?.markReload(reloadReason.metric)
+                                view.evaluateJavascript(pageDiagnosticScript(expectedId)) { diagEncoded ->
+                                    if (finished || !continuation.isActive) return@evaluateJavascript
+                                    timing?.recordDiagnostic("preReload", parseDiagJson(diagEncoded))
+                                    pageFinishedAt = null
+                                    hasTarget = false
+                                    offTargetFromDiag = false
+                                    verificationSince = null
+                                    finalUrl = url
+                                    loadStartedAt = SystemClock.elapsedRealtime()
+                                    reloadInFlight = false
+                                    runCatching { view.stopLoading() }
+                                    view.loadUrl(url, acceptLanguageHeaders)
+                                    handler.postDelayed(this, POLL_INTERVAL_MS)
+                                }
+                                return@evaluateJavascript
+                            }
+                            val earlyFailReason = decideDesktopEarlyFailAfterReload(
+                                isDesktop = isDesktop,
+                                alreadyReloaded = reloaded,
+                                hasVerification = verificationSince != null,
+                                isGallery = target.isGallery,
+                                hasTarget = hasTarget,
+                                hasLockedTargetId = expectedId.isNotBlank(),
+                                offTargetPage = offTarget,
+                                elapsedSinceLoadMs = elapsedLoad,
+                                elapsedSinceFinishMs = elapsedFinish,
+                            )
+                            if (earlyFailReason != null) {
+                                reloadInFlight = true
+                                timing?.markEarlyFail(earlyFailReason)
+                                view.evaluateJavascript(pageDiagnosticScript(expectedId)) { diagEncoded ->
+                                    if (finished || !continuation.isActive) return@evaluateJavascript
+                                    timing?.recordDiagnostic("last", parseDiagJson(diagEncoded))
+                                    fail(IllegalStateException("抖音桌面网页重试后仍未返回视频数据"))
+                                }
+                                return@evaluateJavascript
+                            }
+                            if (pollCount % DIAG_POLL_INTERVAL == 0) {
+                                view.evaluateJavascript(pageDiagnosticScript(expectedId)) { diagEncoded ->
+                                    if (finished || !continuation.isActive || reloadInFlight) return@evaluateJavascript
+                                    val stats = parseDiagJson(diagEncoded)
+                                    timing?.recordDiagnostic("last", stats)
+                                    if (stats != null) {
+                                        offTargetFromDiag = stats.optString("page") in offTargetDiagPages
+                                    }
+                                }
+                            }
+                            handler.postDelayed(this, POLL_INTERVAL_MS)
                         }
                     }
                 }
@@ -547,10 +785,23 @@ object DouyinWebResolver {
                     val createdWebView = WebView(SuApp.instance.applicationContext).apply {
                         settings.javaScriptEnabled = true
                         settings.domStorageEnabled = true
-                        settings.userAgentString = agent
+                        effectiveAgent = if (isDesktopAttempt) {
+                            desktopUserAgent(runCatching { settings.userAgentString }.getOrNull())
+                        } else agent
+                        settings.userAgentString = effectiveAgent
+                        if (isDesktopAttempt) applyDesktopUserAgentMetadata(settings, effectiveAgent)
                         settings.useWideViewPort = true
                         settings.loadWithOverviewMode = true
                         settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        runCatching {
+                            val vpWidth = if (isDesktopAttempt) DESKTOP_VIEWPORT_WIDTH else MOBILE_VIEWPORT_WIDTH
+                            val vpHeight = if (isDesktopAttempt) DESKTOP_VIEWPORT_HEIGHT else MOBILE_VIEWPORT_HEIGHT
+                            measure(
+                                View.MeasureSpec.makeMeasureSpec(vpWidth, View.MeasureSpec.EXACTLY),
+                                View.MeasureSpec.makeMeasureSpec(vpHeight, View.MeasureSpec.EXACTLY),
+                            )
+                            layout(0, 0, vpWidth, vpHeight)
+                        }
                         webChromeClient = WebChromeClient()
                         webViewClient = object : WebViewClient() {
                             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -559,8 +810,9 @@ object DouyinWebResolver {
                             }
 
                             override fun onPageStarted(view: WebView, pageUrl: String, favicon: Bitmap?) {
-                                if (finished || !continuation.isActive) return
-                                timing?.mark("pageStart")
+                                if (finished || !continuation.isActive || reloadInFlight) return
+                                if (reloaded) reloadNavStarted = true
+                                timing?.mark(if (reloaded) "reloadPageStart" else "pageStart")
                                 finalUrl = pageUrl
                                 target.observe(pageUrl)
                                 handler.removeCallbacks(poll)
@@ -568,8 +820,10 @@ object DouyinWebResolver {
                             }
 
                             override fun onPageFinished(view: WebView, pageUrl: String) {
-                                if (finished || !continuation.isActive) return
-                                timing?.mark("pageFinish")
+                                if (finished || !continuation.isActive || reloadInFlight) return
+                                if (!shouldAcceptPageFinished(reloaded, reloadNavStarted)) return
+                                pageFinishedAt = SystemClock.elapsedRealtime()
+                                timing?.mark(if (reloaded) "reloadPageFinish" else "pageFinish")
                                 finalUrl = pageUrl
                                 target.observe(pageUrl)
                                 handler.removeCallbacks(poll)
@@ -618,7 +872,8 @@ object DouyinWebResolver {
                     }
                     handler.post(poll)
                     timing?.mark("load")
-                    createdWebView.loadUrl(url, mapOf("Accept-Language" to "zh-CN,zh;q=0.9"))
+                    loadStartedAt = SystemClock.elapsedRealtime()
+                    createdWebView.loadUrl(url, acceptLanguageHeaders)
                 } catch (error: Throwable) {
                     fail(error)
                 }
@@ -743,6 +998,8 @@ object DouyinWebResolver {
           }
           // Hidden verification frames are also present on normal player pages.
           if (!playerInfo && !document.querySelector('video')) {
+            const host = location.hostname || '';
+            if (/verify|captcha/i.test(location.pathname || '') || /verify/i.test(host)) return 'verification-required';
             const frames = document.querySelectorAll('iframe[src*="captcha"],iframe[src*="verify"]');
             for (const frame of frames) {
               const style = getComputedStyle(frame);
@@ -751,6 +1008,112 @@ object DouyinWebResolver {
             }
           }
           return candidates.length ? 'target-pending' : null;
+        })()
+    """.trimIndent()
+
+    internal fun pageDiagnosticScript(expectedId: String): String = """
+        (() => {
+          try {
+            const expectedId = ${JSONObject.quote(expectedId)};
+            const pathname = String(location.pathname || '');
+            const host = String(location.hostname || '');
+            const href = String(location.href || '');
+            const normPath = pathname.replace(/\/+$/, '').toLowerCase();
+            let page = 'other';
+            if (/verify|captcha/i.test(pathname) || /verify/i.test(host)) {
+              page = 'verify';
+            } else if (/login|passport/i.test(pathname)) {
+              page = 'login';
+            } else {
+              const noteMatch = href.match(/\/(?:share\/)?(?:note|slides)\/(\d+)/);
+              const videoMatch = href.match(/\/(?:share\/)?video\/(\d+)|[?&]modal_id=(\d+)/);
+              if (noteMatch) {
+                page = noteMatch[1] === expectedId ? 'note_match' : 'note_other';
+              } else if (videoMatch) {
+                const vid = videoMatch[1] || videoMatch[2];
+                page = vid === expectedId ? 'video_match' : 'video_other';
+              } else if (['', '/discover', '/jingxuan', '/recommend', '/hot', '/follow', '/friend'].includes(normPath)) {
+                page = 'home';
+              }
+            }
+            const readyRaw = String(document.readyState || '');
+            const ready = ['loading', 'interactive', 'complete'].includes(readyRaw) ? readyRaw : 'unknown';
+            const idOf = value => {
+              const id = value?.awemeId || value?.aweme_id || value?.groupId || '';
+              return typeof id === 'string' ? id : (Number.isSafeInteger(id) ? String(id) : '');
+            };
+            const playerInfo = window.player?.config?.awemeInfo;
+            let player = 'none';
+            if (playerInfo) {
+              const pid = idOf(playerInfo);
+              player = !pid ? 'no_id' : (pid === expectedId ? 'match' : 'other');
+            }
+            const scan = root => {
+              if (!root || typeof root !== 'object') return 0;
+              const visited = new Set();
+              let found = false;
+              const visit = (value, depth) => {
+                if (found || !value || typeof value !== 'object' || depth > 8 || visited.size >= 2000 || visited.has(value)) return;
+                visited.add(value);
+                if (idOf(value) === expectedId) { found = true; return; }
+                const vals = Object.values(value);
+                for (let i = 0; i < vals.length; i++) {
+                  if (found) return;
+                  visit(vals[i], depth + 1);
+                }
+              };
+              visit(root, 0);
+              return found ? 2 : 1;
+            };
+            const router = scan(window._ROUTER_DATA);
+            let render = 0;
+            try {
+              const raw = document.getElementById('RENDER_DATA')?.textContent;
+              if (raw) render = scan(JSON.parse(decodeURIComponent(raw)));
+            } catch (_) {
+              render = 1;
+            }
+            let videos = 0;
+            let videoSrc = 0;
+            try {
+              const els = document.querySelectorAll('video') || [];
+              videos = Math.min(9, els.length);
+              for (const el of els) {
+                if (el?.currentSrc || el?.src) { videoSrc = 1; break; }
+              }
+            } catch (_) {}
+            let verify = 'none';
+            if (/verify|captcha/i.test(pathname) || /verify/i.test(host)) {
+              verify = 'route';
+            } else {
+              try {
+                const frames = document.querySelectorAll('iframe[src*="captcha"],iframe[src*="verify"]');
+                if (frames && frames.length) verify = 'iframe';
+                else if (document.querySelector('[class*="captcha"],[id*="captcha"],[class*="verify-bar"],[id*="secsdk"]')) verify = 'dom';
+              } catch (_) {}
+            }
+            let detail = 'none';
+            let detailCount = 0;
+            try {
+              const entries = window.performance?.getEntriesByType?.('resource') || [];
+              let anyDone = false;
+              for (const entry of entries) {
+                const name = String(entry?.name || '');
+                if (!name.includes('/aweme/detail/')) continue;
+                const parsed = new URL(name);
+                if (!/(^|\.)douyin\.com$/i.test(parsed.hostname) || !parsed.pathname.endsWith('/aweme/detail/')) continue;
+                detailCount++;
+                if (Number(entry?.responseEnd || 0) > 0) anyDone = true;
+              }
+              if (detailCount > 0) detail = anyDone ? 'done' : 'pending';
+              detailCount = Math.min(9, detailCount);
+            } catch (_) {}
+            const vw = Math.max(0, Math.min(10000, Math.round(Number(window.innerWidth || 0))));
+            const vh = Math.max(0, Math.min(10000, Math.round(Number(window.innerHeight || 0))));
+            return JSON.stringify({ page, ready, player, router, render, videos, videoSrc, verify, detail, detailCount, vw, vh });
+          } catch (_) {
+            return JSON.stringify({ page: 'other', ready: 'unknown', player: 'unknown', router: 0, render: 0, videos: 0, videoSrc: 0, verify: 'none', detail: 'none', detailCount: 0, vw: 0, vh: 0 });
+          }
         })()
     """.trimIndent()
 }

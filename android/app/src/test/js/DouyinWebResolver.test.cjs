@@ -8,15 +8,17 @@ const { test } = require('node:test');
 const source = fs.readFileSync(path.join(__dirname, '../../main/java/com/su/downloader/engine/DouyinWebResolver.kt'), 'utf8');
 const script = source.split('internal fun playerDataScript(expectedId: String): String = """')[1]
   .split('""".trimIndent()')[0];
+const diagScript = source.split('internal fun pageDiagnosticScript(expectedId: String): String = """')[1]
+  .split('""".trimIndent()')[0];
 const id = '7123456789012345678';
 const image = { displayImage: { urlList: ['https://example.com/1.jpg'] } };
 const video = { bitRateList: [{ playAddr: { urlList: ['https://example.com/video.mp4'] }, width: 1080, height: 1920 }] };
 
-function extract({ info, router, render, pathname = `/video/${id}`, expectedId = id, dom = [], frames = [], performance } = {}) {
+function extract({ info, router, render, pathname = `/video/${id}`, hostname = 'www.douyin.com', expectedId = id, dom = [], frames = [], performance } = {}) {
   const result = vm.runInNewContext(script.replace('${JSONObject.quote(expectedId)}', JSON.stringify(expectedId)), {
     window: { player: { config: { awemeInfo: info } }, _ROUTER_DATA: router, performance },
     URL,
-    location: { href: `https://www.douyin.com${pathname}`, pathname: pathname.split('?')[0] },
+    location: { href: `https://${hostname}${pathname}`, pathname: pathname.split('?')[0], hostname },
     document: {
       title: 'Fixture',
       getElementById: () => render ? { textContent: encodeURIComponent(JSON.stringify(render)) } : null,
@@ -27,6 +29,25 @@ function extract({ info, router, render, pathname = `/video/${id}`, expectedId =
   });
   if (['gallery-pending', 'verification-required', 'target-pending'].includes(result)) return result;
   return result ? JSON.parse(result) : null;
+}
+
+function diagnose({
+  info, router, render, pathname = `/video/${id}`, hostname = 'www.douyin.com',
+  expectedId = id, readyState = 'complete', dom = [], frames = [], captchaEl = null,
+  performance, innerWidth = 1280, innerHeight = 720,
+} = {}) {
+  const result = vm.runInNewContext(diagScript.replace('${JSONObject.quote(expectedId)}', JSON.stringify(expectedId)), {
+    window: { player: { config: { awemeInfo: info } }, _ROUTER_DATA: router, performance, innerWidth, innerHeight },
+    URL,
+    location: { href: `https://${hostname}${pathname}`, pathname: pathname.split('?')[0], hostname },
+    document: {
+      readyState,
+      getElementById: () => render ? { textContent: encodeURIComponent(JSON.stringify(render)) } : null,
+      querySelector: selector => selector.includes('captcha') ? captchaEl : null,
+      querySelectorAll: selector => selector.startsWith('iframe') ? frames : dom,
+    },
+  });
+  return JSON.parse(result);
 }
 
 test('slideshow video is subordinate to original browser images', () => {
@@ -191,4 +212,47 @@ test('per-tier snake-case address cannot be replaced by the default camel-case a
   } } } });
   assert.equal(result.videos[0].urls[0], 'https://example.com/tier-1080.mp4');
   assert.equal(result.videos[0].height, 1920);
+});
+
+test('verification route is reported even without an iframe when no player exists', () => {
+  assert.equal(extract({ pathname: '/verifycenter' }), 'verification-required');
+  assert.equal(extract({ hostname: 'verify.snssdk.com', pathname: '/challenge' }), 'verification-required');
+  assert.equal(extract({ pathname: '/verifycenter', dom: [{}] }), null);
+});
+
+test('pageDiagnosticScript classifies home feed playing another video with viewport', () => {
+  const result = diagnose({
+    pathname: '/jingxuan',
+    info: { awemeId: '7999999999999999999' },
+    router: { unrelated: true },
+    dom: [{ currentSrc: 'https://example.com/other.mp4' }],
+    innerWidth: 1280,
+    innerHeight: 720,
+  });
+  assert.deepEqual(result, {
+    page: 'home', ready: 'complete', player: 'other', router: 1, render: 0,
+    videos: 1, videoSrc: 1, verify: 'none', detail: 'none', detailCount: 0, vw: 1280, vh: 720,
+  });
+});
+
+test('pageDiagnosticScript reports DOM captcha and detail resource status without leaking URLs', () => {
+  const detail = 'https://www.douyin.com/aweme/v1/web/aweme/detail/?aweme_id=' + id + '&token=secret';
+  const result = diagnose({
+    info: { awemeId: id },
+    render: { detail: { aweme_id: id } },
+    captchaEl: {},
+    performance: {
+      getEntriesByType: () => [
+        { name: detail, responseEnd: 0 },
+        { name: detail, responseEnd: 350 },
+        { name: 'https://notdouyin.com/aweme/detail/', responseEnd: 100 },
+      ],
+    },
+  });
+  assert.deepEqual(result, {
+    page: 'video_match', ready: 'complete', player: 'match', router: 0, render: 2,
+    videos: 0, videoSrc: 0, verify: 'dom', detail: 'done', detailCount: 2, vw: 1280, vh: 720,
+  });
+  assert.equal(JSON.stringify(result).includes('secret'), false);
+  assert.equal(JSON.stringify(result).includes(id), false);
 });

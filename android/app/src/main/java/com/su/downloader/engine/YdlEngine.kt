@@ -203,12 +203,12 @@ object YdlEngine {
                 DouyinWebResolver.TargetIdentity(url, normalizeMobileHost = true)
             } else null
             var galleryError: DouyinGallery.GalleryException? = null
-            timing?.begin(if (douyinTarget?.id.isNullOrBlank()) "preflight" else "gallery")
+            timing?.begin(if (douyinTarget?.isGallery == true) "gallery" else "preflight")
             val galleryResult = try {
                 DouyinGallery.tryParse(url, config, cookieSnapshot, douyinTarget?.let { target ->
                     { pageUrl ->
                         target.observe(pageUrl)
-                        timing?.begin("gallery")
+                        if (target.isGallery) timing?.begin("gallery")
                     }
                 })
             } catch (error: DouyinGallery.GalleryException) {

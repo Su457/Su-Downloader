@@ -53,6 +53,11 @@ internal class DouyinParseTiming(
         private val offsets = linkedMapOf<String, Long>()
         private var polls = 0
         private var source = "unknown"
+        private var reloads = 0
+        private var reloadReason: String? = null
+        private var earlyFailReason: String? = null
+        private var preReloadDiag: String? = null
+        private var lastDiag: String? = null
         var outcome = "error"
 
         // Cancellation can finish off the main thread while the last WebView callback is returning.
@@ -64,6 +69,65 @@ internal class DouyinParseTiming(
         @Synchronized
         fun poll() {
             if (++polls == 1) mark("firstPoll")
+        }
+
+        @Synchronized
+        fun markReload(reason: String) {
+            reloads++
+            reloadReason = when (reason) {
+                "noTargetAfterFinish", "noFinish", "pendingAfterFinish", "offTargetPage" -> reason
+                else -> "other"
+            }
+            mark("reload")
+        }
+
+        @Synchronized
+        fun markEarlyFail(reason: String) {
+            earlyFailReason = when (reason) {
+                "offTargetAfterReload", "noTargetAfterReload", "noFinishAfterReload" -> reason
+                else -> "other"
+            }
+            mark("earlyFail")
+        }
+
+        // Only fixed whitelists and bounded numbers. Never store URLs, work IDs, or page text.
+        @Synchronized
+        fun recordDiagnostic(slot: String, stats: JSONObject?) {
+            if (stats == null) return
+            val page = when (val value = stats.optString("page")) {
+                "video_match", "video_other", "note_match", "note_other", "home", "verify", "login", "other" -> value
+                else -> "unknown"
+            }
+            val ready = when (val value = stats.optString("ready")) {
+                "loading", "interactive", "complete" -> value
+                else -> "unknown"
+            }
+            val player = when (val value = stats.optString("player")) {
+                "none", "match", "other", "no_id" -> value
+                else -> "unknown"
+            }
+            val verify = when (val value = stats.optString("verify")) {
+                "none", "iframe", "route", "dom" -> value
+                else -> "none"
+            }
+            val detail = when (val value = stats.optString("detail")) {
+                "none", "pending", "done" -> value
+                else -> "none"
+            }
+            fun bounded(key: String, max: Int): Int {
+                val raw = stats.optLong(key, -1L)
+                return if (raw in 0L..max.toLong()) raw.toInt() else 0
+            }
+            val router = bounded("router", 2)
+            val render = bounded("render", 2)
+            val videos = bounded("videos", 9)
+            val videoSrc = bounded("videoSrc", 1)
+            val detailCount = bounded("detailCount", 9)
+            val vw = bounded("vw", 10_000)
+            val vh = bounded("vh", 10_000)
+            val formatted = "page:$page,ready:$ready,player:$player,router:$router,render:$render," +
+                "videos:$videos,videoSrc:$videoSrc,verify:$verify,detail:$detail:$detailCount,vp:${vw}x${vh}"
+            if (slot == "preReload") preReloadDiag = formatted else lastDiag = formatted
         }
 
         // Page-provided values are untrusted. Accept only fixed labels and bounded numbers.
@@ -84,6 +148,13 @@ internal class DouyinParseTiming(
         fun summary(): String = buildString {
             append("[$route=$outcome warmUp=$warmUp polls=$polls source=$source")
             for ((key, value) in offsets) append(" ${key}AtMs=$value")
+            if (reloads > 0) {
+                append(" reloads=$reloads")
+                reloadReason?.let { append(" reloadReason=$it") }
+            }
+            earlyFailReason?.let { append(" earlyFail=$it") }
+            preReloadDiag?.let { append(" preReloadDiag=$it") }
+            lastDiag?.let { append(" diag=$it") }
             append(']')
         }
     }
