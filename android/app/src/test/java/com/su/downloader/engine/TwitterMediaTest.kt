@@ -104,7 +104,7 @@ class TwitterMediaTest {
     }
 
     @Test
-    fun `unwraps visibility wrapper and retweeted status and ignores animated gif`() {
+    fun `unwraps visibility wrapper and retweeted status and delegates unplayable animated gif`() {
         val innerTweet = JSONObject()
             .put("__typename", "Tweet")
             .put("rest_id", "999")
@@ -159,7 +159,9 @@ class TwitterMediaTest {
         val status = TwitterMedia.parseGraphQlStatus(root, "100")
         assertEquals("999", status.id)
         assertEquals("Original", status.uploader)
-        assertTrue(status.assets.isEmpty())
+        assertEquals(1, status.assets.size)
+        assertEquals("animated_gif", status.assets.single().type)
+        assertEquals(false, status.assets.single().hasPlayableUrl)
         assertNull(TwitterMedia.parsedVideo(status, "https://x.com/u/status/100"))
     }
 
@@ -255,10 +257,194 @@ class TwitterMediaTest {
             JSONObject()
                 .put("id", "43")
                 .put("text", "vid")
-                .put("media", JSONObject().put("videos", JSONArray().put(JSONObject().put("type", "video").put("url", "https://video.twimg.com/v.mp4")))),
+                .put(
+                    "media",
+                    JSONObject().put(
+                        "videos",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("type", "video")
+                                .put("url", "https://video.twimg.com/v.mp4")
+                                .put("thumbnail_url", "https://pbs.twimg.com/thumb/v43.jpg")
+                                .put("width", 1280)
+                                .put("height", 720)
+                                .put("duration", 10.0)
+                                .put("bitrate", 1_600_000L),
+                        ),
+                    ),
+                ),
         )
         val singleVideoStatus = TwitterMedia.parseFxTwitterStatus(singleVideoRoot, "0")
-        assertNull(TwitterMedia.parsedVideo(singleVideoStatus, "https://x.com/u/status/43"))
+        val singleVideoParsed = TwitterMedia.parsedVideo(singleVideoStatus, "https://x.com/u/status/43")
+        assertEquals(MediaKind.VIDEO, singleVideoParsed?.mediaKind)
+        assertEquals(DownloadBackend.YTDLP, singleVideoParsed?.downloadBackend)
+        assertEquals("mp4", singleVideoParsed?.sourceExtension)
+        assertEquals(1, singleVideoParsed?.videoCount)
+        assertEquals(0, singleVideoParsed?.imageCount)
+        assertEquals(720, singleVideoParsed?.bestVideoEdge)
+        assertEquals(10L, singleVideoParsed?.duration)
+        assertEquals(2_000_000L, singleVideoParsed?.estimatedSize)
+    }
+
+    @Test
+    fun `parses graphql single video and animated gif fast paths and falls back when unplayable or empty`() {
+        val singleVideoRoot = JSONObject().put(
+            "data",
+            JSONObject().put(
+                "tweetResult",
+                JSONObject().put(
+                    "result",
+                    JSONObject()
+                        .put("__typename", "Tweet")
+                        .put("rest_id", "501")
+                        .put(
+                            "core",
+                            JSONObject().put(
+                                "user_results",
+                                JSONObject().put(
+                                    "result",
+                                    JSONObject().put("legacy", JSONObject().put("name", "VideoAuthor")),
+                                ),
+                            ),
+                        )
+                        .put(
+                            "legacy",
+                            JSONObject()
+                                .put("id_str", "501")
+                                .put("full_text", "hello video https://t.co/vid")
+                                .put(
+                                    "extended_entities",
+                                    JSONObject().put(
+                                        "media",
+                                        JSONArray().put(
+                                            JSONObject()
+                                                .put("type", "video")
+                                                .put("media_url_https", "https://pbs.twimg.com/thumb/501.jpg")
+                                                .put("original_info", JSONObject().put("width", 1920).put("height", 1080))
+                                                .put(
+                                                    "video_info",
+                                                    JSONObject()
+                                                        .put("duration_millis", 8_000L)
+                                                        .put(
+                                                            "variants",
+                                                            JSONArray()
+                                                                .put(JSONObject().put("url", "https://video.twimg.com/low.mp4").put("bitrate", 800_000L))
+                                                                .put(JSONObject().put("url", "https://video.twimg.com/high.mp4").put("bitrate", 2_000_000L)),
+                                                        ),
+                                                ),
+                                        ),
+                                    ),
+                                ),
+                        ),
+                ),
+            ),
+        )
+        val videoParsed = TwitterMedia.parsedVideo(
+            TwitterMedia.parseGraphQlStatus(singleVideoRoot, "0"),
+            "https://x.com/u/status/501",
+        )
+        assertEquals(MediaKind.VIDEO, videoParsed?.mediaKind)
+        assertEquals(DownloadBackend.YTDLP, videoParsed?.downloadBackend)
+        assertEquals("mp4", videoParsed?.sourceExtension)
+        assertEquals(1, videoParsed?.videoCount)
+        assertEquals(1080, videoParsed?.bestVideoEdge)
+        assertEquals(8L, videoParsed?.duration)
+        assertEquals(2_000_000L, videoParsed?.estimatedSize)
+
+        val gifGraphQlRoot = JSONObject().put(
+            "data",
+            JSONObject().put(
+                "tweetResult",
+                JSONObject().put(
+                    "result",
+                    JSONObject()
+                        .put("__typename", "Tweet")
+                        .put("rest_id", "502")
+                        .put(
+                            "legacy",
+                            JSONObject()
+                                .put("id_str", "502")
+                                .put("full_text", "hello gif")
+                                .put(
+                                    "extended_entities",
+                                    JSONObject().put(
+                                        "media",
+                                        JSONArray().put(
+                                            JSONObject()
+                                                .put("type", "animated_gif")
+                                                .put("media_url_https", "https://pbs.twimg.com/tweet_video_thumb/502.jpg")
+                                                .put("original_info", JSONObject().put("width", 480).put("height", 360))
+                                                .put(
+                                                    "video_info",
+                                                    JSONObject().put(
+                                                        "variants",
+                                                        JSONArray().put(
+                                                            JSONObject()
+                                                                .put("url", "https://video.twimg.com/tweet_video/502.mp4")
+                                                                .put("bitrate", 0L),
+                                                        ),
+                                                    ),
+                                                ),
+                                        ),
+                                    ),
+                                ),
+                        ),
+                ),
+            ),
+        )
+        val gifParsed = TwitterMedia.parsedVideo(
+            TwitterMedia.parseGraphQlStatus(gifGraphQlRoot, "0"),
+            "https://x.com/u/status/502",
+        )
+        assertEquals(MediaKind.ANIMATED_GIF, gifParsed?.mediaKind)
+        assertEquals(DownloadBackend.YTDLP, gifParsed?.downloadBackend)
+        assertEquals("mp4", gifParsed?.sourceExtension)
+        assertEquals(0, gifParsed?.videoCount)
+        assertEquals(360, gifParsed?.bestVideoEdge)
+
+        val fxGifRoot = JSONObject().put(
+            "tweet",
+            JSONObject()
+                .put("id", "503")
+                .put("text", "fx gif")
+                .put(
+                    "media",
+                    JSONObject().put(
+                        "videos",
+                        JSONArray().put(
+                            JSONObject()
+                                .put("type", "gif")
+                                .put("url", "https://video.twimg.com/tweet_video/503.mp4")
+                                .put("thumbnail_url", "https://pbs.twimg.com/tweet_video_thumb/503.jpg")
+                                .put("width", 640)
+                                .put("height", 480),
+                        ),
+                    ),
+                ),
+        )
+        val fxGifParsed = TwitterMedia.parsedVideo(
+            TwitterMedia.parseFxTwitterStatus(fxGifRoot, "0"),
+            "https://x.com/u/status/503",
+        )
+        assertEquals(MediaKind.ANIMATED_GIF, fxGifParsed?.mediaKind)
+        assertEquals(DownloadBackend.YTDLP, fxGifParsed?.downloadBackend)
+        assertEquals("mp4", fxGifParsed?.sourceExtension)
+
+        val unplayableVideo = TwitterMedia.StatusInfo(
+            id = "504",
+            uploader = "Author",
+            text = "no variants",
+            assets = listOf(TwitterMedia.Asset("video", "https://pbs.twimg.com/t.jpg", 1280, 720, 5000L, hasPlayableUrl = false)),
+        )
+        assertNull(TwitterMedia.parsedVideo(unplayableVideo, "https://x.com/u/status/504"))
+
+        val textOnly = TwitterMedia.StatusInfo(
+            id = "505",
+            uploader = "Author",
+            text = "just text",
+            assets = emptyList(),
+        )
+        assertNull(TwitterMedia.parsedVideo(textOnly, "https://x.com/u/status/505"))
     }
 
     @Test

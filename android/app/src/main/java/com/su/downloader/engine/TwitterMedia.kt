@@ -63,6 +63,8 @@ object TwitterMedia {
         val width: Int,
         val height: Int,
         val durationMillis: Long,
+        val maxBitrate: Long = 0L,
+        val hasPlayableUrl: Boolean = false,
     )
 
     internal data class StatusInfo(
@@ -179,7 +181,7 @@ object TwitterMedia {
         }
         val parsed = parsedVideo(status, rawUrl)
         if (parsed == null) {
-            logDebug("tryParse delegating single-video/non-collection $id to yt-dlp")
+            logDebug("tryParse delegating non-direct/unplayable tweet $id to yt-dlp")
             return@withContext null
         }
         parsed
@@ -188,31 +190,64 @@ object TwitterMedia {
     internal fun parsedVideo(status: StatusInfo, originalUrl: String): ParsedVideo? {
         val imageCount = status.assets.count { it.type == "photo" }
         val videoCount = status.assets.count { it.type == "video" }
-        val kind = mediaKindForCounts(imageCount, videoCount) ?: return null
+        val gifCount = status.assets.count { it.type == "animated_gif" }
         val title = buildString {
             if (status.uploader.isNotBlank()) append(status.uploader).append(" - ")
             append(status.text.ifBlank { "X 媒体-${status.id}" })
         }
-        val duration = status.assets.maxOfOrNull { it.durationMillis }?.div(1000L) ?: 0L
-        val bestEdge = status.assets.filter { it.type == "video" }
-            .maxOfOrNull { minOf(it.width, it.height) } ?: 0
-        val thumbnail = status.assets.firstOrNull { it.type == "photo" }?.url
-            ?: status.assets.firstOrNull()?.url.orEmpty()
+        val collectionKind = mediaKindForCounts(imageCount, videoCount)
+        if (collectionKind != null) {
+            val duration = status.assets.maxOfOrNull { it.durationMillis }?.div(1000L) ?: 0L
+            val bestEdge = status.assets.filter { it.type == "video" }
+                .maxOfOrNull { minOf(it.width, it.height) } ?: 0
+            val thumbnail = status.assets.firstOrNull { it.type == "photo" }?.url
+                ?: status.assets.firstOrNull()?.url.orEmpty()
+            return ParsedVideo(
+                id = status.id,
+                title = title,
+                uploader = status.uploader,
+                duration = duration,
+                thumbnail = thumbnail,
+                webpageUrl = originalUrl,
+                site = "Twitter",
+                formats = emptyList(),
+                estimatedSize = 0,
+                bestVideoEdge = bestEdge,
+                mediaKind = collectionKind,
+                downloadBackend = DownloadBackend.TWITTER_MEDIA,
+                imageCount = imageCount,
+                videoCount = videoCount,
+            )
+        }
+        val singleAsset = when {
+            imageCount == 0 && videoCount == 1 && gifCount == 0 ->
+                status.assets.single { it.type == "video" } to MediaKind.VIDEO
+            imageCount == 0 && videoCount == 0 && gifCount == 1 ->
+                status.assets.single { it.type == "animated_gif" } to MediaKind.ANIMATED_GIF
+            else -> return null
+        }
+        val (asset, kind) = singleAsset
+        if (!asset.hasPlayableUrl) return null
+        val bestEdge = minOf(asset.width, asset.height).takeIf { it > 0 } ?: maxOf(asset.width, asset.height)
+        val estimatedSize = if (asset.durationMillis > 0L && asset.maxBitrate > 0L) {
+            (asset.durationMillis.toDouble() * asset.maxBitrate.toDouble() / 8000.0).toLong()
+        } else 0L
         return ParsedVideo(
             id = status.id,
             title = title,
             uploader = status.uploader,
-            duration = duration,
-            thumbnail = thumbnail,
+            duration = asset.durationMillis / 1000L,
+            thumbnail = asset.url,
             webpageUrl = originalUrl,
             site = "Twitter",
             formats = emptyList(),
-            estimatedSize = 0,
+            estimatedSize = estimatedSize,
             bestVideoEdge = bestEdge,
             mediaKind = kind,
-            downloadBackend = DownloadBackend.TWITTER_MEDIA,
-            imageCount = imageCount,
-            videoCount = videoCount,
+            downloadBackend = DownloadBackend.YTDLP,
+            sourceExtension = "mp4",
+            imageCount = 0,
+            videoCount = if (kind == MediaKind.VIDEO) 1 else 0,
         )
     }
 
@@ -284,7 +319,7 @@ object TwitterMedia {
                 for (index in 0 until mediaArray.length()) {
                     val item = mediaArray.optJSONObject(index) ?: continue
                     val type = item.optString("type").lowercase()
-                    if (type !in setOf("photo", "video")) continue
+                    if (type !in setOf("photo", "video", "animated_gif")) continue
                     val url = item.optString("media_url_https")
                     if (url.isBlank()) continue
                     val sizeObj = item.optJSONObject("original_info")
@@ -293,9 +328,32 @@ object TwitterMedia {
                         ?: sizeObj?.optInt("w", 0) ?: 0
                     val height = sizeObj?.optInt("height", 0)?.takeIf { it > 0 }
                         ?: sizeObj?.optInt("h", 0) ?: 0
-                    val durationMillis = item.optJSONObject("video_info")
-                        ?.optLong("duration_millis", 0L) ?: 0L
-                    add(Asset(type = type, url = url, width = width, height = height, durationMillis = durationMillis))
+                    val videoInfo = item.optJSONObject("video_info")
+                    val durationMillis = videoInfo?.optLong("duration_millis", 0L) ?: 0L
+                    var hasPlayableUrl = false
+                    var maxBitrate = 0L
+                    if (type == "video" || type == "animated_gif") {
+                        val variants = videoInfo?.optJSONArray("variants")
+                        if (variants != null) {
+                            for (variantIndex in 0 until variants.length()) {
+                                val variant = variants.optJSONObject(variantIndex) ?: continue
+                                if (variant.optString("url").isNotBlank()) hasPlayableUrl = true
+                                val bitrate = variant.optLong("bitrate", 0L)
+                                if (bitrate > maxBitrate) maxBitrate = bitrate
+                            }
+                        }
+                    }
+                    add(
+                        Asset(
+                            type = type,
+                            url = url,
+                            width = width,
+                            height = height,
+                            durationMillis = durationMillis,
+                            maxBitrate = maxBitrate,
+                            hasPlayableUrl = hasPlayableUrl,
+                        ),
+                    )
                 }
             }
         }
@@ -324,12 +382,28 @@ object TwitterMedia {
 
         val assets = buildList {
             for (item in items) {
-                val type = item.optString("type").lowercase()
-                if (type !in setOf("photo", "video")) continue
-                val url = if (type == "video") {
-                    item.optString("thumbnail_url").ifBlank { item.optString("url") }
+                val rawType = item.optString("type").lowercase()
+                val type = if (rawType == "gif") "animated_gif" else rawType
+                if (type !in setOf("photo", "video", "animated_gif")) continue
+                val isMotion = type == "video" || type == "animated_gif"
+                val mediaUrl = item.optString("url")
+                var variantHasUrl = false
+                var variantMaxBitrate = 0L
+                if (isMotion) {
+                    val variants = item.optJSONArray("variants")
+                    if (variants != null) {
+                        for (variantIndex in 0 until variants.length()) {
+                            val variant = variants.optJSONObject(variantIndex) ?: continue
+                            if (variant.optString("url").isNotBlank()) variantHasUrl = true
+                            val bitrate = variant.optLong("bitrate", 0L)
+                            if (bitrate > variantMaxBitrate) variantMaxBitrate = bitrate
+                        }
+                    }
+                }
+                val url = if (isMotion) {
+                    item.optString("thumbnail_url").ifBlank { mediaUrl }
                 } else {
-                    item.optString("url")
+                    mediaUrl
                 }
                 if (url.isBlank()) continue
                 val width = item.optInt("width", 0)
@@ -338,7 +412,21 @@ object TwitterMedia {
                 val durationMillis = if (!durationSec.isNaN() && durationSec > 0.0) {
                     (durationSec * 1000.0).toLong()
                 } else 0L
-                add(Asset(type = type, url = url, width = width, height = height, durationMillis = durationMillis))
+                val maxBitrate = if (isMotion) {
+                    maxOf(item.optLong("bitrate", 0L), variantMaxBitrate)
+                } else 0L
+                val hasPlayableUrl = isMotion && (mediaUrl.isNotBlank() || variantHasUrl)
+                add(
+                    Asset(
+                        type = type,
+                        url = url,
+                        width = width,
+                        height = height,
+                        durationMillis = durationMillis,
+                        maxBitrate = maxBitrate,
+                        hasPlayableUrl = hasPlayableUrl,
+                    ),
+                )
             }
         }
         return StatusInfo(id = id, uploader = uploader, text = text, assets = assets)
