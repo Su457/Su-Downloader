@@ -48,7 +48,7 @@ class DownloadActions(private val context: Context) {
         DownloadService.finishParsing()
     }
 
-    fun parse(text: String, autoDownload: Boolean) {
+    fun parse(text: String, autoDownload: Boolean, forceDouyinHd: Boolean = false) {
         val cleaned = YdlEngine.extractMediaUrl(text)
         require(cleaned.isNotBlank()) { "请先输入链接" }
         stop()
@@ -68,7 +68,7 @@ class DownloadActions(private val context: Context) {
                 YdlEngine.awaitReady()
                 val config = SuApp.configStore.config.first()
                 val cookies = CookieStore.cookieFile(context).takeIf { it.exists() }
-                val result = YdlEngine.parse(cleaned, config, cookies, pid)
+                val result = YdlEngine.parse(cleaned, config, cookies, pid, forceDouyinHd = forceDouyinHd)
                 if (attempt != generation || processId != pid) return@launch
                 parsing.value = parsing.value.copy(parsed = result)
                 DownloadService.notifyParsingResult(context, true, result.title, autoDownload)

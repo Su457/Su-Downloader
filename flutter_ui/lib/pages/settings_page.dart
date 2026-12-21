@@ -134,6 +134,12 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('persistentProgress', '常驻进度通知', 'bool'),
   ],
   '引擎与高级': [
+    SettingSpec(
+      'douyinParseMode',
+      '抖音视频解析',
+      'choice',
+      choices: [('hd', '高清优先'), ('fast', '极速优先（720p）')],
+    ),
     SettingSpec('autoUpdateYtdlp', '启动时自动更新 yt-dlp', 'bool'),
     SettingSpec('engine', 'yt-dlp 版本与更新', 'engine'),
     SettingSpec('ytDlpArgs', 'yt-dlp 高级参数', 'multiline'),
@@ -240,7 +246,7 @@ class _SettingsPageState extends State<SettingsPage> {
             items: [
               ListItem.open(
                 title: const Text('关于与开源'),
-                trailing: const Text('1.6.0'),
+                trailing: const Text('1.6.3'),
                 widget: const AboutPage(),
               ),
             ],
@@ -344,6 +350,12 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                   if (widget.group == '网络与登录')
                     const SurfaceCard(
                       child: Text('国内站点和相关 CDN 按现有规则直连；Cookie 只保存在本机。'),
+                    ),
+                  if (widget.group == '引擎与高级')
+                    const SurfaceCard(
+                      child: Text(
+                        '抖音「高清优先」走桌面网页获取最高 4K；「极速优先」约 1 秒出结果但通常最高 720p，解析后可在新建面板单次切换高清重解析。抖音图集与实况图不受影响。',
+                      ),
                     ),
                 ],
               ),
@@ -572,7 +584,7 @@ class AboutPage extends StatelessWidget {
       children: [
         const SurfaceCard(
           child: Text(
-            'Su Downloader 1.6.0\nAndroid Flutter 界面\n下载引擎：yt-dlp / FFmpeg',
+            'Su Downloader 1.6.3\nAndroid Flutter 界面\n下载引擎：yt-dlp / FFmpeg',
           ),
         ),
         SurfaceCard(
@@ -591,7 +603,7 @@ class AboutPage extends StatelessWidget {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'Su Downloader',
-                  applicationVersion: '1.6.0',
+                  applicationVersion: '1.6.3',
                 ),
                 child: const Text('查看开源许可证'),
               ),

@@ -81,6 +81,11 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 prefs[ConfigStore.Keys.proxyUrl] = selected
             }
+            "douyinParseMode" -> {
+                val selected = requireNotNull(value as? String) { "设置值必须为文本" }
+                require(selected in setOf("hd", "fast")) { "无效选项" }
+                prefs[ConfigStore.Keys.douyinParseMode] = selected
+            }
             "ytDlpArgs" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 prefs[ConfigStore.Keys.ytDlpArgs] = selected

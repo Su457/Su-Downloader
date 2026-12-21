@@ -467,6 +467,127 @@ class DouyinWebResolverTest {
         assertTrue(DouyinWebResolver.shouldAcceptPageFinished(reloaded = true, reloadNavStarted = true))
     }
 
+    @Test
+    fun `extractRouterDataJson handles nested braces script tags and trailing semicolon`() {
+        val html = """
+            <html><head><script>
+            window._ROUTER_DATA = {"loaderData":{"video":{"desc":"hi </script> \"quoted\" }","nested":{"ok":true}}}};
+            </script></head></html>
+        """.trimIndent()
+        val json = DouyinWebResolver.extractRouterDataJson(html)
+        val parsed = JSONObject(checkNotNull(json))
+        assertEquals(
+            "hi </script> \"quoted\" }",
+            parsed.getJSONObject("loaderData").getJSONObject("video").getString("desc"),
+        )
+        assertNull(DouyinWebResolver.extractRouterDataJson("<html>no router</html>"))
+    }
+
+    @Test
+    fun `parseMobileShareHtml rewrites playwm scales 720p and marks fast result`() {
+        val id = "7667649097540619556"
+        val html = """
+            <script>window._ROUTER_DATA = {"loaderData":{"video_(id)/page":{"videoInfoRes":{"item_list":[{
+              "aweme_id":"$id",
+              "aweme_type":4,
+              "desc":"4K 测试视频",
+              "author":{"nickname":"测试作者"},
+              "video":{
+                "width":3840,
+                "height":2160,
+                "duration":22336,
+                "cover":{"url_list":["https://p26.douyinpic.com/cover.webp"]},
+                "play_addr":{"url_list":["https://aweme.snssdk.com/aweme/v1/playwm/?line=0&ratio=720p&video_id=abc"]}
+              }
+            }]}}}}</script>
+        """.trimIndent()
+        val resolved = DouyinWebResolver.parseMobileShareHtml(
+            html,
+            "https://www.iesdouyin.com/share/video/$id/",
+            "https://v.douyin.com/QAXvJd9HObI/",
+            "https://www.douyin.com/video/$id",
+        )
+        assertEquals(id, resolved.id)
+        assertTrue(resolved.isFastMobile)
+        assertEquals(DouyinGallery.USER_AGENT, resolved.userAgent)
+        assertEquals(
+            "https://aweme.snssdk.com/aweme/v1/play/?line=0&ratio=720p&video_id=abc",
+            resolved.videos.single().urls.single(),
+        )
+        assertEquals(1280, resolved.videos.single().width)
+        assertEquals(720, resolved.videos.single().height)
+        val parsed = resolved.asParsedVideo("https://v.douyin.com/QAXvJd9HObI/")
+        assertEquals(720, parsed.bestVideoEdge)
+        assertTrue(parsed.douyinFastResult)
+    }
+
+    @Test(expected = IllegalStateException::class)
+    fun `parseMobileShareHtml rejects mismatched aweme id`() {
+        val html = """
+            <script>window._ROUTER_DATA = {"loaderData":{"p":{"videoInfoRes":{"item_list":[{
+              "aweme_id":"7999999999999999999","video":{"play_addr":{"url_list":["https://example.com/playwm/?ratio=720p"]}}
+            }]}}}}</script>
+        """.trimIndent()
+        DouyinWebResolver.parseMobileShareHtml(
+            html,
+            "https://www.iesdouyin.com/share/video/7123456789012345678/",
+            shortUrl,
+            videoUrl,
+        )
+    }
+
+    @Test
+    fun `parseMobileShareHtml handles gallery with images and defers empty gallery`() {
+        val id = "7123456789012345678"
+        val withImages = """
+            <script>window._ROUTER_DATA = {"loaderData":{"p":{"videoInfoRes":{"item_list":[{
+              "aweme_id":"$id","aweme_type":68,"desc":"图集",
+              "author":{"nickname":"作者"},
+              "images":[{"url_list":["https://example.com/1.jpg"]}]
+            }]}}}}</script>
+        """.trimIndent()
+        val galleryResolved = DouyinWebResolver.parseMobileShareHtml(
+            withImages,
+            "https://www.iesdouyin.com/share/note/$id/",
+            shortUrl,
+            "https://www.douyin.com/note/$id",
+        )
+        assertFalse(galleryResolved.isFastMobile)
+        assertEquals(MediaKind.GALLERY, galleryResolved.asParsedVideo(shortUrl).mediaKind)
+        assertFalse(galleryResolved.asParsedVideo(shortUrl).douyinFastResult)
+
+        val emptyGallery = """
+            <script>window._ROUTER_DATA = {"loaderData":{"p":{"videoInfoRes":{"item_list":[{
+              "aweme_id":"$id","aweme_type":68,"desc":"图集","images":[]
+            }]}}}}</script>
+        """.trimIndent()
+        val error = runCatching {
+            DouyinWebResolver.parseMobileShareHtml(
+                emptyGallery,
+                "https://www.iesdouyin.com/share/note/$id/",
+                shortUrl,
+                "https://www.douyin.com/note/$id",
+            )
+        }.exceptionOrNull()
+        assertEquals("gallery-hydration-required", error?.message)
+    }
+
+    @Test
+    fun `fast cache entry is skipped for HD lookup and overwritten by HD upgrade`() {
+        val id = "7123456789012345999"
+        val url = "https://www.douyin.com/video/$id"
+        val payload = video.replace("7123456789012345678", id)
+        val fast = DouyinWebResolver.parsePayload(payload.replace("1080", "720"), url, url)
+            .copy(userAgent = DouyinGallery.USER_AGENT, isFastMobile = true)
+        val hd = DouyinWebResolver.parsePayload(payload, url, url)
+        DouyinWebResolver.cacheResolvedMedia(url, fast)
+        assertSame(fast, DouyinWebResolver.cachedMedia(url, allowFastMobile = true))
+        assertNull(DouyinWebResolver.cachedMedia(url, allowFastMobile = false))
+        DouyinWebResolver.cacheResolvedMedia(url, hd)
+        assertSame(hd, DouyinWebResolver.cachedMedia(url, allowFastMobile = false))
+        assertSame(hd, DouyinWebResolver.cachedMedia(url, allowFastMobile = true))
+    }
+
     private fun gallery(images: String): DouyinWebResolver.ResolvedMedia {
         val root = JSONObject(video).put("mediaKind", "gallery").put("detail", JSONObject("""{
             "aweme_id":"7123456789012345678", "desc":"Gallery", "images":[$images]

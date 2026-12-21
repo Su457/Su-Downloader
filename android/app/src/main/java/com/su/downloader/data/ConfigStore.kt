@@ -36,6 +36,7 @@ class ConfigStore(private val context: Context) {
         val proxyEnabled = booleanPreferencesKey("network.proxy_enabled")
         val proxyType = stringPreferencesKey("network.proxy_type")
         val proxyUrl = stringPreferencesKey("network.proxy_url")
+        val douyinParseMode = stringPreferencesKey("engine.douyin_parse_mode")
         val ytDlpArgs = stringPreferencesKey("advanced.yt_dlp_args")
         val themeMode = stringPreferencesKey("appearance.theme_mode")
         val themePreset = intPreferencesKey("appearance.theme_preset")
@@ -70,6 +71,9 @@ class ConfigStore(private val context: Context) {
             proxyEnabled = p[Keys.proxyEnabled] ?: false,
             proxyType = p[Keys.proxyType] ?: "http",
             proxyUrl = p[Keys.proxyUrl] ?: "",
+            douyinParseMode = p[Keys.douyinParseMode]?.takeIf {
+                it in setOf(AppConfig.DOUYIN_PARSE_MODE_HD, AppConfig.DOUYIN_PARSE_MODE_FAST)
+            } ?: AppConfig.DOUYIN_PARSE_MODE_HD,
             ytDlpArgs = p[Keys.ytDlpArgs] ?: "",
             themeMode = p[Keys.themeMode] ?: "dark",
             themePreset = p[Keys.themePreset] ?: 0,

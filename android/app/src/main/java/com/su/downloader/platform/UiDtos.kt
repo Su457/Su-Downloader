@@ -30,6 +30,7 @@ internal fun ParsedVideo.toUi() = mapOf(
     "mediaKind" to mediaKind.name, "downloadBackend" to downloadBackend.name,
     "sourceExtension" to sourceExtension, "imageCount" to imageCount,
     "videoCount" to videoCount, "motionCount" to motionCount, "gifCount" to gifCount,
+    "douyinFastResult" to douyinFastResult,
 )
 internal fun ParseSnapshot.toUi() = mapOf(
     "generation" to generation, "url" to url, "parsing" to parsing,
@@ -77,6 +78,7 @@ internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "proxyEnabled" to proxyEnabled,
     "proxyType" to proxyType,
     "proxyUrl" to proxyUrl,
+    "douyinParseMode" to douyinParseMode,
     "ytDlpArgs" to ytDlpArgs,
     "themeMode" to themeMode,
     "themePreset" to themePreset,

@@ -219,4 +219,82 @@ void main() {
       expect(api.calls.any((c) => c.$1 == 'updateEngine'), isTrue);
     },
   );
+
+  testWidgets('douyin parse mode setting saves fast mode in engine group', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    await openApp(tester, api);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('引擎与高级'));
+    await tester.pumpAndSettle();
+    expect(find.text('抖音视频解析'), findsOneWidget);
+    await tester.tap(find.text('高清优先'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('极速优先（720p）').last);
+    await tester.pumpAndSettle();
+    expect(api.calls.where((c) => c.$1 == 'updateSettings').single.$2, {
+      'key': 'douyinParseMode',
+      'value': 'fast',
+    });
+  });
+
+  testWidgets(
+    'new task sheet shows HD reparse only for fast douyin video results',
+    (tester) async {
+      final api = FakeApi();
+      api.parsing.value = {
+        'url': 'https://v.douyin.com/QAXvJd9HObI/',
+        'generation': 5,
+        'parsing': false,
+        'parsed': {
+          'id': '7667649097540619556',
+          'title': '测试抖音视频',
+          'uploader': '作者',
+          'site': 'Douyin',
+          'duration': 22,
+          'bestVideoEdge': 720,
+          'mediaKind': 'VIDEO',
+          'downloadBackend': 'DOUYIN_WEB',
+          'douyinFastResult': true,
+        },
+      };
+      await openApp(tester, api);
+      await tester.tap(find.text('新建下载').last);
+      await tester.pumpAndSettle();
+      expect(find.text('当前为极速解析，通常最高 720p'), findsOneWidget);
+      expect(find.text('用高清重解析'), findsOneWidget);
+      await tester.tap(find.text('用高清重解析'));
+      await tester.pumpAndSettle();
+      expect(api.calls.where((c) => c.$1 == 'parse').single.$2, {
+        'url': 'https://v.douyin.com/QAXvJd9HObI/',
+        'autoDownload': false,
+        'forceDouyinHd': true,
+      });
+
+      api.parsing.value = {
+        ...api.parsing.value,
+        'parsed': {
+          ...dataOf(api.parsing.value['parsed']),
+          'douyinFastResult': false,
+        },
+      };
+      await tester.pumpAndSettle();
+      expect(find.text('用高清重解析'), findsNothing);
+
+      api.parsing.value = {
+        ...api.parsing.value,
+        'parsed': {
+          ...dataOf(api.parsing.value['parsed']),
+          'mediaKind': 'GALLERY',
+          'downloadBackend': 'DOUYIN_GALLERY',
+          'imageCount': 3,
+          'douyinFastResult': true,
+        },
+      };
+      await tester.pumpAndSettle();
+      expect(find.text('用高清重解析'), findsNothing);
+    },
+  );
 }

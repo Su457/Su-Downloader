@@ -11,8 +11,8 @@ android {
         applicationId = "com.su.downloader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 9
-        versionName = "1.6.0"
+        versionCode = 12
+        versionName = "1.6.3"
         resValue("string", "app_name", "Su Downloader")
         ndk {
             // 真机只需这两种 ARM 架构;去掉 x86/x86_64 可显著减小体积(模拟器无法运行)

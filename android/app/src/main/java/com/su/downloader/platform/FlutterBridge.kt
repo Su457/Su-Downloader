@@ -89,7 +89,11 @@ class FlutterBridge(private val activity: Activity, engine: FlutterEngine) : Eve
             "syncLaunchTheme" -> {
                 LaunchTheme.synchronize(activity, LaunchColors.fromArguments(args)); null
             }
-            "parse" -> app.downloadActions.parse(text("url"), args["autoDownload"] == true).let { null }
+            "parse" -> app.downloadActions.parse(
+                text("url"),
+                args["autoDownload"] == true,
+                args["forceDouyinHd"] == true,
+            ).let { null }
             "replaceUrl" -> app.downloadActions.replaceUrl(text("url")).let { null }
             "cancelParse" -> app.downloadActions.stop().let { null }
             "enqueue" -> app.downloadActions.enqueue(

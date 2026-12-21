@@ -223,6 +223,7 @@ data class ParsedVideo(
     val videoCount: Int = 0,
     val motionCount: Int = 0,
     val gifCount: Int = 0,
+    val douyinFastResult: Boolean = false,
 )
 
 /** 人类可读格式化,与桌面版 core/formatter.py 一致(1024 进制) */

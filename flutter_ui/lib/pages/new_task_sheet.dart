@@ -115,15 +115,19 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     super.dispose();
   }
 
-  Future<void> parse(bool auto) async {
+  Future<void> parse(bool auto, {bool forceDouyinHd = false}) async {
     FocusManager.instance.primaryFocus?.unfocus();
     wasAutomatic = auto;
-    submittedText = link.text;
+    final targetUrl = link.text.trim().isNotEmpty
+        ? link.text
+        : widget.api.parsing.value.text('url');
+    submittedText = targetUrl;
     await perform(
       context,
       () => widget.api.call<Object?>('parse', {
-        'url': link.text,
+        'url': targetUrl,
         'autoDownload': auto,
+        if (forceDouyinHd) 'forceDouyinHd': true,
       }),
     );
   }
@@ -336,34 +340,70 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                         ),
                       if (hasResult) ...[
                         SurfaceCard(
-                          child: Row(
-                            spacing: 12,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              NativeThumbnail(
-                                api: widget.api,
-                                url: info.text('thumbnail'),
+                              Row(
+                                spacing: 12,
+                                children: [
+                                  NativeThumbnail(
+                                    api: widget.api,
+                                    url: info.text('thumbnail'),
+                                  ),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          info.text('title'),
+                                          maxLines: 2,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: AppTextStyle.headline.of(
+                                            context,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 8),
+                                        Text(
+                                          '${info.text('site')} · ${info.text('uploader')}',
+                                        ),
+                                        Text(
+                                          '${mediaSummary(info)}${info.number('estimatedSize') > 0 ? ' · 预估 ${bytes(info.number('estimatedSize'))}' : ''}',
+                                          style: AppTextStyle.footnote.of(
+                                            context,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      info.text('title'),
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: AppTextStyle.headline.of(context),
-                                    ),
-                                    const SizedBox(height: 8),
-                                    Text(
-                                      '${info.text('site')} · ${info.text('uploader')}',
-                                    ),
-                                    Text(
-                                      '${mediaSummary(info)}${info.number('estimatedSize') > 0 ? ' · 预估 ${bytes(info.number('estimatedSize'))}' : ''}',
-                                      style: AppTextStyle.footnote.of(context),
-                                    ),
-                                  ],
+                              if (!collection && info.flag('douyinFastResult'))
+                                Padding(
+                                  padding: const EdgeInsets.only(top: 10),
+                                  child: Row(
+                                    spacing: 8,
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          '当前为极速解析，通常最高 720p',
+                                          style: AppTextStyle.footnote.of(
+                                            context,
+                                          ),
+                                        ),
+                                      ),
+                                      TextButton(
+                                        onPressed: submitting || parsing
+                                            ? null
+                                            : () => parse(
+                                                false,
+                                                forceDouyinHd: true,
+                                              ),
+                                        child: const Text('用高清重解析'),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
                             ],
                           ),
                         ),

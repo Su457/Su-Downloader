@@ -28,6 +28,7 @@ data class AppConfig(
     val proxyType: String = "http",
     val proxyUrl: String = "",
     // advanced
+    val douyinParseMode: String = DOUYIN_PARSE_MODE_HD,
     val ytDlpArgs: String = "",
     // appearance
     val themeMode: String = "dark",
@@ -46,6 +47,12 @@ data class AppConfig(
     val persistentProgress: Boolean = true,
 ) {
     companion object {
+        const val DOUYIN_PARSE_MODE_HD = "hd"
+        const val DOUYIN_PARSE_MODE_FAST = "fast"
+        val DOUYIN_PARSE_MODE_CHOICES = listOf(
+            DOUYIN_PARSE_MODE_HD to "高清优先",
+            DOUYIN_PARSE_MODE_FAST to "极速优先（720p）",
+        )
         val QUALITY_CHOICES = listOf("best", "2160", "1440", "1080", "720", "480")
         val QUALITY_LABELS = mapOf(
             "best" to "自动最佳", "2160" to "2160p (4K)", "1440" to "1440p (2K)",

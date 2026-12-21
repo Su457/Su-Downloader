@@ -47,13 +47,14 @@ object YdlEngine {
     private val parseCacheLock = Any()
     private val parseCache = LinkedHashMap<ParseCacheKey, CachedParse>(16, 0.75f, true)
 
-    private data class ParseCacheKey(
+    internal data class ParseCacheKey(
         val url: String,
         val proxyEnabled: Boolean,
         val proxyType: String,
         val proxyUrl: String,
         val advancedArgs: String,
         val cookieSignature: String,
+        val douyinParseMode: String = "",
     )
 
     private data class CachedParse(
@@ -147,12 +148,13 @@ object YdlEngine {
         config: AppConfig,
         cookieFile: File?,
         processId: String = newParseProcessId(),
+        forceDouyinHd: Boolean = false,
     ): ParsedVideo {
         val startedAt = System.nanoTime()
         val timing = if (DouyinWebResolver.supports(url)) DouyinParseTiming() else null
         var outcome = "error"
         try {
-            val result = parseInternal(url, config, cookieFile, processId, startedAt, timing)
+            val result = parseInternal(url, config, cookieFile, processId, startedAt, timing, forceDouyinHd)
             outcome = "ok"
             return result
         } catch (e: ParseTimeoutException) {
@@ -173,6 +175,7 @@ object YdlEngine {
         processId: String,
         startedAt: Long,
         timing: DouyinParseTiming?,
+        forceDouyinHd: Boolean,
     ): ParsedVideo {
         awaitReady()
         timing?.begin("prepare")
@@ -180,7 +183,8 @@ object YdlEngine {
         val effectiveCookieFile = if (isYouTubeUrl(url) && cookieFile != null &&
             !CookieStore.hasUsableYouTubeAuth(cookieFile)
         ) null else cookieFile
-        val cacheKey = parseCacheKey(url, config, effectiveCookieFile)
+        val effectiveDouyinMode = effectiveDouyinParseMode(url, config, forceDouyinHd)
+        val cacheKey = parseCacheKey(url, config, effectiveCookieFile, effectiveDouyinMode)
         cachedParse(cacheKey)?.let {
             timing?.begin("parseCache")
             Log.d(TAG, "parse cache hit")
@@ -220,7 +224,7 @@ object YdlEngine {
                 Log.d(TAG, "douyin gallery parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return gallery
             }
-            DouyinWebResolver.tryParse(url, config, douyinTarget, timing)?.let { video ->
+            DouyinWebResolver.tryParse(url, config, douyinTarget, timing, forceHd = forceDouyinHd)?.let { video ->
                 galleryError?.let { if (!video.mediaKind.isGallery) throw it }
                 cacheParse(cacheKey, video)
                 Log.d(TAG, "douyin WebView parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
@@ -596,7 +600,17 @@ object YdlEngine {
         return host == "youtube.com" || host.endsWith(".youtube.com") || host == "youtu.be"
     }
 
-    private fun parseCacheKey(url: String, config: AppConfig, cookieFile: File?): ParseCacheKey {
+    internal fun effectiveDouyinParseMode(url: String, config: AppConfig, forceHd: Boolean): String =
+        if (DouyinWebResolver.supports(url)) {
+            if (forceHd) AppConfig.DOUYIN_PARSE_MODE_HD else config.douyinParseMode
+        } else ""
+
+    internal fun parseCacheKey(
+        url: String,
+        config: AppConfig,
+        cookieFile: File?,
+        douyinParseMode: String = "",
+    ): ParseCacheKey {
         fun fileStamp(file: File): String = if (file.exists()) {
             "${file.length()}:${file.lastModified()}"
         } else "-"
@@ -610,6 +624,7 @@ object YdlEngine {
             proxyUrl = config.proxyUrl.trim(),
             advancedArgs = config.ytDlpArgs.trim(),
             cookieSignature = cookieSignature,
+            douyinParseMode = douyinParseMode,
         )
     }
 

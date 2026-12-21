@@ -203,6 +203,22 @@ class YdlEngineRequestTest {
     }
 
     @Test
+    fun `douyin parse mode isolates cache keys and honors force HD`() {
+        val douyinUrl = "https://v.douyin.com/QAXvJd9HObI/"
+        val hdConfig = AppConfig(douyinParseMode = AppConfig.DOUYIN_PARSE_MODE_HD)
+        val fastConfig = AppConfig(douyinParseMode = AppConfig.DOUYIN_PARSE_MODE_FAST)
+
+        assertEquals("hd", YdlEngine.effectiveDouyinParseMode(douyinUrl, hdConfig, forceHd = false))
+        assertEquals("fast", YdlEngine.effectiveDouyinParseMode(douyinUrl, fastConfig, forceHd = false))
+        assertEquals("hd", YdlEngine.effectiveDouyinParseMode(douyinUrl, fastConfig, forceHd = true))
+        assertEquals("", YdlEngine.effectiveDouyinParseMode("https://example.com/v", fastConfig, forceHd = false))
+
+        val fastKey = YdlEngine.parseCacheKey(douyinUrl, fastConfig, null, "fast")
+        val hdKey = YdlEngine.parseCacheKey(douyinUrl, fastConfig, null, "hd")
+        assertFalse(fastKey == hdKey)
+    }
+
+    @Test
     fun `json payload ignores diagnostic lines from advanced options`() {
         val json = "{\"id\":\"42\",\"formats\":[],\"title\":\"demo\"}"
         val output = "diagnostic before\n$json\ncustom print after"

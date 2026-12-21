@@ -27,7 +27,9 @@ import com.su.downloader.data.model.FormatInfo
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import java.io.File
+import java.net.HttpURLConnection
 import java.net.URI
+import java.net.URL
 import kotlin.coroutines.coroutineContext
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
@@ -52,6 +54,8 @@ object DouyinWebResolver {
     private const val TAG = "DouyinWebResolver"
     private const val TIMEOUT_MS = 45_000L
     private const val MOBILE_TIMEOUT_MS = 8_000L
+    private const val FAST_HTTP_CONNECT_TIMEOUT_MS = 10_000
+    private const val FAST_HTTP_READ_TIMEOUT_MS = 15_000
     private const val VERIFICATION_GRACE_MS = 8_000L
     private const val OFF_TARGET_RELOAD_MS = 5_000L
     private const val NO_TARGET_AFTER_FINISH_RELOAD_MS = 8_000L
@@ -69,6 +73,7 @@ object DouyinWebResolver {
     private const val POLL_INTERVAL_MS = 450L
     private val mobileHost = Regex("^https?://m\\.douyin\\.com(?=/)", RegexOption.IGNORE_CASE)
     private val chromeMajorRegex = Regex("""Chrome/(\d+)""")
+    private val playRatioRegex = Regex("""[?&]ratio=(\d+)p(?:&|$)""", RegexOption.IGNORE_CASE)
     private val offTargetFeedPaths = setOf("", "/discover", "/jingxuan", "/recommend", "/hot", "/follow", "/friend")
     private val offTargetDiagPages = setOf("video_other", "note_other", "home")
     private val acceptLanguageHeaders = mapOf("Accept-Language" to "zh-CN,zh;q=0.9")
@@ -226,6 +231,7 @@ object DouyinWebResolver {
         val audios: List<MediaFormat>,
         val galleryDetail: JSONObject? = null,
         val userAgent: String = USER_AGENT,
+        val isFastMobile: Boolean = false,
     ) {
         val canonicalUrl: String
             get() = "https://www.douyin.com/${if (galleryDetail != null) "note" else "video"}/$id"
@@ -268,6 +274,7 @@ object DouyinWebResolver {
                 downloadBackend = DownloadBackend.DOUYIN_WEB,
                 sourceExtension = "mp4",
                 videoCount = 1,
+                douyinFastResult = isFastMobile,
             )
         }
 
@@ -341,7 +348,7 @@ object DouyinWebResolver {
     private val cacheLock = Any()
     private val cache = LinkedHashMap<String, Cached>(8, 0.75f, true)
     fun supports(url: String): Boolean {
-        val host = runCatching { Uri.parse(url).host.orEmpty().lowercase() }.getOrDefault("")
+        val host = runCatching { URI(url).host.orEmpty().lowercase() }.getOrDefault("")
         return host == "douyin.com" || host.endsWith(".douyin.com") ||
             host == "iesdouyin.com" || host.endsWith(".iesdouyin.com")
     }
@@ -351,42 +358,66 @@ object DouyinWebResolver {
         config: AppConfig,
         parseTarget: TargetIdentity? = null,
         timing: DouyinParseTiming? = null,
+        forceHd: Boolean = false,
     ): ParsedVideo? {
         if (!supports(url)) return null
         return try {
-            resolve(url, config, parseTarget, timing).asParsedVideo(url)
+            resolve(url, config, parseTarget, timing, forceHd = forceHd).asParsedVideo(url)
         } catch (error: CancellationException) {
             throw error
         } catch (error: DouyinGallery.GalleryException) {
             throw error
         } catch (error: Exception) {
             coroutineContext.ensureActive()
-            Log.w(TAG, "WebView parse failed; falling back to yt-dlp: ${error.message}")
+            runCatching { Log.w(TAG, "WebView parse failed; falling back to yt-dlp: ${error.message}") }
             null
         }
     }
 
     internal suspend fun resolve(
         url: String,
-        @Suppress("UNUSED_PARAMETER") config: AppConfig,
+        config: AppConfig,
         parseTarget: TargetIdentity? = null,
         timing: DouyinParseTiming? = null,
+        forceHd: Boolean = false,
     ): ResolvedMedia {
         require(supports(url)) { "不是有效的抖音链接" }
-        val target = parseTarget ?: TargetIdentity(url)
-        val cached = parseTarget?.canonicalVideoUrl?.let(::cachedMedia) ?: cachedMedia(url)
+        val target = parseTarget ?: TargetIdentity(url, normalizeMobileHost = true)
+        val fastMode = !forceHd && config.douyinParseMode == AppConfig.DOUYIN_PARSE_MODE_FAST
+        val allowFastCache = fastMode
+        val cached = target.canonicalVideoUrl?.let { cachedMedia(it, allowFastMobile = allowFastCache) }
+            ?: cachedMedia(url, allowFastMobile = allowFastCache)
         if (cached != null && (target.id.isBlank() || cached.id == target.id) &&
             (!target.isGallery || cached.galleryDetail != null)
         ) {
             timing?.begin("webCache")
             return cached
         }
+        if (fastMode && !target.isGallery && target.id.isNotBlank()) {
+            timing?.begin("fastHttp")
+            val fastMedia = try {
+                fetchMobileShareHttp(target.id, url, target.url, config)
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: DouyinGallery.GalleryException) {
+                throw error
+            } catch (error: Exception) {
+                coroutineContext.ensureActive()
+                if (error.message == "gallery-hydration-required") target.markGallery()
+                runCatching { Log.w(TAG, "Fast HTTP parse failed; falling back to WebView: ${error.message}") }
+                null
+            }
+            if (fastMedia != null) {
+                coroutineContext.ensureActive()
+                return cacheResolvedMedia(url, fastMedia)
+            }
+        }
         val media = if (parseTarget == null) {
             withTimeout(TIMEOUT_MS) { loadInWebView(url, target, USER_AGENT, allowFallback = false) }
         } else {
             resolveWithFallback(url, target) { pageUrl, agent ->
                 val mobile = agent == DouyinGallery.USER_AGENT
-                if (mobile) Log.d(TAG, "Trying Douyin mobile share page")
+                if (mobile) runCatching { Log.d(TAG, "Trying Douyin mobile share page") }
                 val attempt = timing?.startWeb(if (mobile) "mobile" else "desktop")
                 try {
                     loadInWebView(pageUrl, target, agent, allowFallback = true, timing = attempt).also {
@@ -434,14 +465,15 @@ object DouyinWebResolver {
 
         val mobileUrl = "https://www.iesdouyin.com/share/video/${target.id}/"
         val mobile = attempt(mobileUrl, DouyinGallery.USER_AGENT, mobileTimeoutMs)
-        return mobile?.copy(userAgent = DouyinGallery.USER_AGENT)
+        return mobile?.copy(userAgent = DouyinGallery.USER_AGENT, isFastMobile = true)
     }
 
-    internal fun cachedMedia(url: String): ResolvedMedia? = synchronized(cacheLock) {
+    internal fun cachedMedia(url: String, allowFastMobile: Boolean = true): ResolvedMedia? = synchronized(cacheLock) {
         val now = System.currentTimeMillis()
         cache.entries.removeAll { it.value.expiresAt <= now }
         cache[url]?.media?.takeIf { media ->
-            extractVideoId(url).let { it.isBlank() || it == media.id }
+            extractVideoId(url).let { it.isBlank() || it == media.id } &&
+                (allowFastMobile || media.galleryDetail != null || !media.isFastMobile)
         }
     }
 
@@ -454,9 +486,10 @@ object DouyinWebResolver {
             // A second share link can resolve while an HD download is still queued.
             // Keep the desktop formats available under the queue's canonical URL.
             val now = System.currentTimeMillis()
+            val incomingFast = media.isFastMobile || media.userAgent == DouyinGallery.USER_AGENT
             val cached = cache[media.canonicalUrl]?.takeIf {
-                media.galleryDetail == null && media.userAgent == DouyinGallery.USER_AGENT &&
-                    it.expiresAt > now && it.media.userAgent != DouyinGallery.USER_AGENT
+                media.galleryDetail == null && incomingFast &&
+                    it.expiresAt > now && !it.media.isFastMobile && it.media.userAgent != DouyinGallery.USER_AGENT
             } ?: Cached(media, now + CACHE_TTL_MS)
             cache[url] = cached
             cache[media.canonicalUrl] = cached
@@ -464,6 +497,256 @@ object DouyinWebResolver {
             if (extractVideoId(media.webpageUrl) == media.id) cache[media.webpageUrl] = cached
             while (cache.size > 12) cache.remove(cache.entries.first().key)
             cached.media
+        }
+    }
+
+    internal fun normalizeNoWatermarkUrl(rawUrl: String): String =
+        rawUrl.replace("/playwm/", "/play/")
+
+    internal fun extractRouterDataJson(html: String): String? {
+        val marker = html.indexOf("window._ROUTER_DATA")
+        if (marker < 0) return null
+        val equalsIndex = html.indexOf('=', marker)
+        if (equalsIndex < 0) return null
+        val start = html.indexOf('{', equalsIndex + 1)
+        if (start < 0) return null
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in start until html.length) {
+            val ch = html[index]
+            if (inString) {
+                if (escaped) {
+                    escaped = false
+                } else if (ch == '\\') {
+                    escaped = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+            } else {
+                when (ch) {
+                    '"' -> inString = true
+                    '{' -> depth++
+                    '}' -> {
+                        depth--
+                        if (depth == 0) return html.substring(start, index + 1)
+                    }
+                }
+            }
+        }
+        return null
+    }
+
+    internal fun parseMobileShareHtml(
+        html: String,
+        finalUrl: String,
+        originalUrl: String,
+        expectedUrl: String = originalUrl,
+    ): ResolvedMedia {
+        val routerJson = extractRouterDataJson(html) ?: error("抖音极速页未包含作品数据")
+        val explicitId = extractVideoId(originalUrl)
+        val finalId = extractVideoId(finalUrl)
+        val expectedId = extractVideoId(expectedUrl).ifBlank { explicitId.ifBlank { finalId } }
+        check(expectedId.isNotBlank()) { "尚未确认分享链接的目标作品" }
+        val root = JSONObject(routerJson)
+        val item = findAwemeItem(root, expectedId) ?: error("抖音极速页未匹配到目标作品")
+        val itemId = awemeIdOf(item)
+        if (listOf(explicitId, finalId, expectedId).any { it.isNotBlank() && it != itemId }) {
+            error("抖音极速页返回了其他视频，已拒绝错误下载")
+        }
+        val imageEntries = DouyinGallery.imageEntries(item)
+        val hasImages = imageEntries != null && imageEntries.length() > 0
+        val awemeType = item.optInt("aweme_type", item.optInt("awemeType"))
+        val isGalleryType = awemeType in setOf(68, 150) ||
+            listOf(originalUrl, finalUrl, expectedUrl).any(::isGalleryUrl)
+        if (hasImages) {
+            val galleryDetail = JSONObject()
+                .put("aweme_id", itemId)
+                .put("desc", item.optString("desc"))
+                .put("author", item.optJSONObject("author") ?: item.optJSONObject("authorInfo") ?: JSONObject())
+                .put("images", imageEntries)
+            val assets = DouyinGallery.extractAssets(galleryDetail)
+            if (assets.isEmpty()) throw IllegalStateException("gallery-hydration-required")
+            return ResolvedMedia(
+                id = itemId,
+                title = galleryDetail.optString("desc"),
+                author = galleryDetail.optJSONObject("author")?.optString("nickname").orEmpty(),
+                durationSeconds = 0,
+                thumbnail = assets.first().imageCandidates.firstOrNull().orEmpty(),
+                webpageUrl = finalUrl.ifBlank { originalUrl },
+                videos = emptyList(),
+                audios = emptyList(),
+                galleryDetail = galleryDetail,
+                userAgent = DouyinGallery.USER_AGENT,
+                isFastMobile = false,
+            )
+        }
+        if (isGalleryType) {
+            throw IllegalStateException("gallery-hydration-required")
+        }
+        val video = item.optJSONObject("video") ?: error("抖音极速页缺少视频数据")
+        val bitRates = video.optJSONArray("bit_rate") ?: video.optJSONArray("bitRateList")
+        val videos = mutableListOf<MediaFormat>()
+        if (bitRates != null) {
+            for (index in 0 until bitRates.length()) {
+                val entry = bitRates.optJSONObject(index) ?: continue
+                val playAddr = entry.optJSONObject("play_addr") ?: entry.optJSONObject("playAddr")
+                val urls = collectHttpUrls(playAddr).map(::normalizeNoWatermarkUrl).distinct()
+                if (urls.isEmpty()) continue
+                val rawW = playAddr?.optInt("width")?.takeIf { it > 0 } ?: entry.optInt("width").takeIf { it > 0 } ?: video.optInt("width")
+                val rawH = playAddr?.optInt("height")?.takeIf { it > 0 } ?: entry.optInt("height").takeIf { it > 0 } ?: video.optInt("height")
+                val (width, height) = scaleDimensionsByRatio(rawW, rawH, urls)
+                videos += MediaFormat(
+                    urls = urls,
+                    width = width,
+                    height = height,
+                    fps = entry.optDouble("fps", 0.0),
+                    bitrate = entry.optLong("bit_rate").takeIf { it > 0L } ?: entry.optLong("bitRate"),
+                    filesize = playAddr?.optLong("data_size")?.takeIf { it > 0L }
+                        ?: playAddr?.optLong("dataSize")?.takeIf { it > 0L }
+                        ?: entry.optLong("data_size"),
+                    isH265 = entry.optInt("is_h265") == 1 || entry.optBoolean("isH265"),
+                    gearName = entry.optString("gear_name").ifBlank { entry.optString("gearName") },
+                    sampleRate = 0,
+                    channels = 0,
+                )
+            }
+        }
+        if (videos.isEmpty()) {
+            val playAddr = video.optJSONObject("play_addr") ?: video.optJSONObject("playAddr")
+            val urls = collectHttpUrls(playAddr).map(::normalizeNoWatermarkUrl).distinct()
+            require(urls.isNotEmpty()) { "抖音极速页没有返回视频地址" }
+            val rawW = playAddr?.optInt("width")?.takeIf { it > 0 } ?: video.optInt("width")
+            val rawH = playAddr?.optInt("height")?.takeIf { it > 0 } ?: video.optInt("height")
+            val (width, height) = scaleDimensionsByRatio(rawW, rawH, urls)
+            val filesize = playAddr?.optLong("data_size")?.takeIf { it > 0L }
+                ?: playAddr?.optLong("dataSize")?.takeIf { it > 0L }
+                ?: video.optLong("data_size")
+            videos += MediaFormat(
+                urls = urls,
+                width = width,
+                height = height,
+                fps = 0.0,
+                bitrate = 0L,
+                filesize = filesize,
+                isH265 = false,
+                gearName = "mobile-fast",
+                sampleRate = 0,
+                channels = 0,
+            )
+        }
+        val thumbnail = buildList {
+            addAll(collectHttpUrls(video.opt("cover")))
+            addAll(collectHttpUrls(video.opt("origin_cover")))
+            addAll(collectHttpUrls(video.opt("originCover")))
+            addAll(collectHttpUrls(video.opt("dynamic_cover")))
+            addAll(collectHttpUrls(video.opt("dynamicCover")))
+        }.firstOrNull().orEmpty()
+        val author = item.optJSONObject("author")?.optString("nickname").orEmpty()
+            .ifBlank { item.optJSONObject("authorInfo")?.optString("nickname").orEmpty() }
+        val title = item.optString("desc").ifBlank { "抖音视频" }
+        val durationSeconds = (video.optDouble("duration", 0.0) / 1000.0).toLong().coerceAtLeast(0L)
+        return ResolvedMedia(
+            id = itemId,
+            title = title,
+            author = author,
+            durationSeconds = durationSeconds,
+            thumbnail = thumbnail,
+            webpageUrl = finalUrl.ifBlank { originalUrl },
+            videos = videos,
+            audios = emptyList(),
+            userAgent = DouyinGallery.USER_AGENT,
+            isFastMobile = true,
+        )
+    }
+
+    private fun scaleDimensionsByRatio(rawW: Int, rawH: Int, urls: List<String>): Pair<Int, Int> {
+        val ratioEdge = urls.firstNotNullOfOrNull {
+            playRatioRegex.find(it)?.groupValues?.getOrNull(1)?.toIntOrNull()
+        }
+        return if (ratioEdge != null && ratioEdge > 0) {
+            if (rawW > 0 && rawH > 0) {
+                val shortEdge = minOf(rawW, rawH)
+                if (shortEdge > ratioEdge) {
+                    ((rawW.toLong() * ratioEdge) / shortEdge).toInt() to
+                        ((rawH.toLong() * ratioEdge) / shortEdge).toInt()
+                } else rawW to rawH
+            } else 0 to ratioEdge
+        } else rawW to rawH
+    }
+
+    private fun collectHttpUrls(value: Any?): List<String> = when (value) {
+        is String -> listOf(value).filter { it.startsWith("http://", true) || it.startsWith("https://", true) }
+        is JSONArray -> buildList {
+            for (index in 0 until value.length()) addAll(collectHttpUrls(value.opt(index)))
+        }
+        is JSONObject -> buildList {
+            listOf("url_list", "urlList", "src", "url").forEach { key ->
+                addAll(collectHttpUrls(value.opt(key)))
+            }
+        }
+        else -> emptyList()
+    }.distinct()
+
+    private fun awemeIdOf(obj: JSONObject): String =
+        obj.optString("aweme_id").ifBlank { obj.optString("awemeId") }.ifBlank { obj.optString("group_id_str") }
+
+    private fun findAwemeItem(root: JSONObject, expectedId: String): JSONObject? {
+        val visited = java.util.Collections.newSetFromMap(java.util.IdentityHashMap<Any, Boolean>())
+        fun search(value: Any?, depth: Int): JSONObject? {
+            if (value == null || depth > 8 || visited.size >= 3000 || !visited.add(value)) return null
+            when (value) {
+                is JSONObject -> {
+                    if (awemeIdOf(value) == expectedId && (
+                            value.has("video") || value.has("images") ||
+                                value.has("imagePostInfo") || value.has("image_post_info") ||
+                                value.has("aweme_type") || value.has("awemeType")
+                            )
+                    ) {
+                        return value
+                    }
+                    val keys = value.keys()
+                    while (keys.hasNext()) {
+                        search(value.opt(keys.next()), depth + 1)?.let { return it }
+                    }
+                }
+                is JSONArray -> {
+                    for (index in 0 until value.length()) {
+                        search(value.opt(index), depth + 1)?.let { return it }
+                    }
+                }
+            }
+            return null
+        }
+        return search(root, 0)
+    }
+
+    private suspend fun fetchMobileShareHttp(
+        videoId: String,
+        originalUrl: String,
+        expectedUrl: String,
+        config: AppConfig,
+    ): ResolvedMedia = withContext(Dispatchers.IO) {
+        val mobileUrl = "https://www.iesdouyin.com/share/video/$videoId/"
+        val connection = URL(mobileUrl)
+            .openConnection(ProxyPolicy.javaProxy(config, mobileUrl, site = "Douyin")) as HttpURLConnection
+        try {
+            connection.instanceFollowRedirects = true
+            connection.connectTimeout = FAST_HTTP_CONNECT_TIMEOUT_MS
+            connection.readTimeout = FAST_HTTP_READ_TIMEOUT_MS
+            connection.setRequestProperty("User-Agent", DouyinGallery.USER_AGENT)
+            connection.setRequestProperty(
+                "Accept",
+                "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+            )
+            connection.setRequestProperty("Accept-Language", "zh-CN,zh;q=0.9")
+            val code = connection.responseCode
+            if (code !in 200..299) error("抖音极速页请求失败（HTTP $code）")
+            val html = connection.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }
+            coroutineContext.ensureActive()
+            parseMobileShareHtml(html, connection.url.toString(), originalUrl, expectedUrl)
+        } finally {
+            connection.disconnect()
         }
     }
 
