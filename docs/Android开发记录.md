@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 2026-12-22 更新。已提交实现核对至 HEAD `aa1671f`（当前分支 `codex/android-flutter-ui`）。
+- 2026-12-22 更新。已提交实现核对至 HEAD `c390c73`（当前分支 `codex/android-flutter-ui`）。
 - 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`；当前仓库版本配置已升至 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
@@ -103,7 +103,7 @@ flutter_ui/
 ### X/Twitter 多媒体与 GIF
 
 - `TwitterMedia` 识别 `x.com`、`twitter.com` 状态链接，支持多图、多视频和图文混合内容。
-- 2026-12-21（`f36a657`）起将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并支持 401/403/429 自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404。同期 `YdlEngine` 补齐 TLS 意外 EOF 与握手超时瞬断重试，并将解析失败摘要提升至警告日志。
+- 2026-12-21（`f36a657`）起将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并支持 401/403/429 自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404。同期 `YdlEngine` 补齐 TLS 意外 EOF 与握手超时瞬断重试，并将解析失败摘要提升至警告日志。2026-12-22（`d658fe1`）进一步在 GraphQL/`fxtwitter` 中识别 `animated_gif` 并提取可用播放地址与最高码率，单视频与单 GIF 有可用流时直接返回 `ParsedVideo`（下载仍走 `DownloadBackend.YTDLP`），省去解析阶段额外启动 `yt-dlp`。
 - 图片由专用下载逻辑保存原图，视频继续通过 yt-dlp 播放列表下载；两类资源统一进入队列进度、暂停/取消、历史和恢复链路。
 - `YdlEngine.mediaKindForYtdlp()` 根据 X 的 `tweet_video` 路径及 GIF 扩展名识别循环动图，避免把普通 X 视频误判为 GIF。
 - 新建任务页固定 GIF 输出和集合任务格式，队列页与历史页显示 GIF、多视频和混合媒体类型及资源数量。
@@ -127,7 +127,7 @@ flutter_ui/
 - 2026-12-19 至 20 日（`17276b4`、`8442813`）完善桌面高清优先、已识别视频的移动分享页备用线路和 yt-dlp 回退，并移除对预览包名的判断。解析入口桌面尝试上限 45 秒、移动分享页上限 8 秒，进入 yt-dlp 回退时至少预留 15 秒；用户取消立即中止后续线路，图集保持专用分流。
 - `QueueManager` 为 `DOUYIN_WEB` 下载任务调用原生解析器，在临时目录生成 `douyin-web-info.json`，再经 `YdlEngine` 构建 yt-dlp 请求；候选 URL 到期时重新解析。普通 yt-dlp、集合下载及后处理仍按各后端执行。
 - 2026-12-17（`17b3439`）为支持静音能力的隐藏解析 WebView 先静音再允许自动播放，旧版 WebView 继续要求播放手势。12 月 20 日（`052a970`、`82956a9`）引入 `WebViewWarmUp` 与 `DouyinParseTiming`，记录预热、缓存、预检、图集、网页尝试和回退耗时。12 月 21 日（`844e481`）进一步优化桌面解析稳定性：明确视频链接跳过无签名前置 `detail` 请求、为离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口并动态对齐真实 Chrome 主版本号 UA 与 `UserAgentMetadata`、增加验证路由识别及偏离目标/未完成状态下的单次受控重载与重载后早退、忽略 `stopLoading` 触发的旧页面 `onPageFinished`，并在 `DouyinParseTiming` 中记录脱敏诊断与重载/早退统计。
-- 2026-12-22（`aa1671f`）新增 `engine.douyin_parse_mode`（`AppConfig.douyinParseMode`，`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）：极速模式先经移动分享页 HTTP 直取并解析 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView）；缓存与 `ParseCacheKey` 按模式双向隔离，并支持新建面板通过 `forceDouyinHd` 单次「用高清重解析」。
+- 2026-12-22（`aa1671f`、`c390c73`）新增 `engine.douyin_parse_mode`（`AppConfig.douyinParseMode`，`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）：`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接交给 `DouyinWebResolver` 解析 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，失败回退 WebView，4s/6s 超时）；缓存与 `ParseCacheKey` 按模式双向隔离，下载阶段复用已缓存的移动回退结果避免重开 WebView，新建面板「用高清重解析」（`forceDouyinHd`）优先复用已解析的规范链接跳过二次短链跳转。
 
 ### 抖音实况照片合成
 
@@ -141,7 +141,7 @@ flutter_ui/
 - Flutter `login_page.dart` 嵌入原生 `LoginPlatformView` WebView，经 `com.su.downloader/login/<ID>` 通道接收登录状态并执行保存、刷新、返回；支持 YouTube、Bilibili、X、抖音、小红书和自定义站点。
 - WebView 启用 JavaScript、DOM Storage、第一方与第三方 Cookie，并针对站点跳转、非 HTTP(S) 深链和主文档加载失败做了处理。
 - 登录界面轮询各内置站点的必要认证 Cookie（`REQUIRED_SITE_AUTH` 已覆盖 YouTube、Bilibili、X、抖音 `sessionid`/`sessionid_ss` 与小红书 `web_session`）。历史记录中 `97f2c3e` 曾提供 `network.auto_acquire_douyin_cookie` 开关以在抖音登录时自动跳转创作服务平台，该开关与自动跳转逻辑已于 2026-12-21 `5b3ecb5` 移除。
-- 2026-12-21（`5b3ecb5`）起抖音与小红书均使用电脑端 Chrome UA 与宽视口，全局放开 WebView 双指缩放（注入脚本放开 viewport 限制），Flutter 登录页使用 `EagerGestureRecognizer` 让拖动与缩放优先交给 WebView。
+- 2026-12-21 至 12-22（`5b3ecb5`、`a6ecc9d`）起抖音与小红书均改用动态对齐本机 WebView Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`（复用 `DouyinWebResolver`），开启混合内容兼容并放开 WebView 双指缩放；抖音登录页注入 `ENABLE_DOUYIN_DESKTOP_VIEWPORT`（1280px 桌面视口并触发 `resize`）与 `Accept-Language` 避免手机窄屏折叠扫码登录区；Flutter 登录页使用 `EagerGestureRecognizer` 让拖动与缩放优先交给 WebView。
 - `WebViewProxyPolicy` 通过 AndroidX WebKit 将应用代理覆盖到登录 WebView，并复用 `ProxyPolicy` 的国内域名绕过规则；代理设置变更后由 Application 侧监听并重新应用，无需重启 App。
 - `CookieStore.saveFromWebView()` 从相关根域和子域收集 Cookie，按 `REQUIRED_SITE_AUTH` 校验必要凭证后，以 Netscape 格式写入应用私有目录中的共享 `cookies/cookies.txt`。自 `97f2c3e` 起，当设备支持 `WebViewFeature.GET_COOKIE_INFO` 时优先通过 `CookieManagerCompat.getCookieInfo()` 导出 `domain`、子域标志、`path`、`Secure`、`HttpOnly`（`#HttpOnly_` 前缀）与真实过期时间，不再统一写入硬编码 2 年有效期；旧版 WebView 兼容回退到 `CookieManager.getCookie()`。`CookieStore.inspectSites()` 区分 `valid`、`expiring`（7 天内到期）、`expired`、`incomplete`、`unverified`、`missing` 状态；过期条目仍保留用于本地诊断，但在 `createYtdlpSnapshot()` 中被过滤。
 - `SiteCookieCleaner` 配合 `webViewLock` 序列化导出与清理，支持按站点精准清除本机与 WebView 对应站点数据（`clearSiteCookies`），不波及兄弟站点；`clearCookies` 仅接受空参数执行全量清除。
@@ -381,13 +381,16 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 ### X 解析修复、凭证管理、失败诊断与抖音极速解析（2026-12-21 至 2026-12-22）
 
-状态：代码与离线全量测试已通过；`aa1671f` 对应的签名 Release APK 构建与真机回归待执行。
+状态：代码与离线全量测试已通过；`c390c73` 对应的签名 Release APK 构建、真机回归与实测耗时待执行。
 
 - `f36a657`：将 `TwitterMedia` 切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底，透传登录态 Cookie、缓存与刷新匿名 `guest_token`、去重 `pbs.twimg.com` `name=orig` 参数；`YdlEngine` 补齐 TLS 意外 EOF 与握手超时瞬断重试及失败摘要警告日志。
 - `5b3ecb5`：补齐抖音与小红书 `REQUIRED_SITE_AUTH` 规则，新增 `CookieStore.inspectSites()` 凭证状态/7 天到期预警与 `SiteCookieCleaner` 按站点精准清理；移除 `autoAcquireDouyinCookie` 开关与自动跳转逻辑；抖音/小红书统一桌面 UA、放开 viewport 缩放与 Flutter `EagerGestureRecognizer` 手势保护；设置页增加凭证预警与 `yt-dlp` 更新结果提示。
 - `5fc7b96`：新增 `ParseDiagnosis` 与受控 `openOriginal` 接口，新建下载面板新增 `_ParseFailureCard` 提供按错误类型定制的快捷入口与可展开技术详情。
 - `aa1671f`：新增 `douyinParseMode`（高清优先 `hd` / 极速优先 720p `fast`），极速模式直取移动分享页 `window._ROUTER_DATA` 并隔离缓存，新建面板支持单次「用高清重解析」；版本升级至 `1.6.3` / `12` 并同步 `pubspec.lock`。
-- 验证（2026-12-22，`aa1671f`）：Android `testDebugUnitTest` 136 项通过（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` 44 项通过；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 0 问题（第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 28 项通过。分批提交 `5b3ecb5`、`5fc7b96` 亦各自通过 Android 与 Flutter 测试（38 项、42 项）。
+- `a6ecc9d`：抖音与小红书登录页改用动态对齐 Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`，开启混合内容兼容，抖音登录页注入 1280px 桌面视口脚本避免折叠扫码登录区。
+- `d658fe1`：`TwitterMedia` 扩展单视频与单 GIF 直出元数据（含码率体积估算），免去解析阶段额外启动 `yt-dlp`。
+- `c390c73`：`DouyinGallery` 短链改为逐跳预检（高清/图集拿到 ID 即停跳，极速模式顺带复用分享页 HTML 消除重复请求），收紧 4s/6s 超时，修复下载阶段未复用移动回退缓存的问题，「用高清重解析」优先复用规范链接。
+- 验证（2026-12-22，`c390c73`）：Android `testDebugUnitTest` 140 项通过（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` 44 项通过；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 0 问题（第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 28 项通过。
 
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
@@ -455,6 +458,10 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-21 23:53 | `5b3ecb5` | 优化安卓登录凭证诊断、按站点精准清理（`SiteCookieCleaner`）与内置登录页交互，移除 `autoAcquireDouyinCookie`。 |
 | 2026-12-21 23:54 | `5fc7b96` | 新增 `ParseDiagnosis` 解析失败分类诊断、`openOriginal` 接口与新建面板 `_ParseFailureCard` 快捷引导卡片。 |
 | 2026-12-22 00:02 | `aa1671f` | 新增抖音视频极速优先（720p）解析模式与单次「用高清重解析」，将版本升级至 `1.6.3` / `12` 并同步 `pubspec.lock`。 |
+| 2026-12-22 00:03 | `fa3b10c` | 更新项目文档与开发记录至 `aa1671f`。 |
+| 2026-12-22 04:04 | `a6ecc9d` | 修复抖音与小红书登录页动态桌面 UA、`UserAgentMetadata` 及抖音 1280px 桌面扫码视口。 |
+| 2026-12-22 04:04 | `d658fe1` | 优化 X 单视频与单 GIF 解析直出元数据，免去解析阶段额外启动 `yt-dlp`。 |
+| 2026-12-22 04:04 | `c390c73` | 优化抖音短链逐跳预检复用、极速模式 HTML 去重请求、下载阶段缓存复用与「用高清重解析」规范链接复用。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

@@ -4,28 +4,28 @@
 
 ## 1.6.3（2026-12-21 至 2026-12-22，本地 Flutter 正式构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `aa1671f` 的已提交变化。
+本节汇总 `d070623`（`844e481` 文档同步）之后至 `c390c73` 的已提交变化。
 
 ### 解析与网络
 
-- **X 图片与图文解析修复（`f36a657`）**：将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并在 401/403/429 时自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数，避免重复参数导致 404。
+- **X 图片与图文解析修复及单视频/GIF 直出（`f36a657`、`d658fe1`）**：将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并在 401/403/429 时自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404；随后扩展单视频与单 GIF 识别（`animated_gif`、`hasPlayableUrl`、`maxBitrate`），有可用播放地址时直接返回元数据并估算体积，免去解析阶段额外启动 `yt-dlp`（下载仍交由 `YTDLP`，无可用地址或纯文本推文继续回退）。
 - **TLS 瞬断重试与摘要日志（`f36a657`）**：`YdlEngine` 补齐 TLS 意外 EOF（`unexpected_eof_while_reading`、`eof occurred in violation of protocol`、`unexpected eof`）及握手超时瞬断重试，并将解析失败摘要提升至警告日志。
-- **抖音极速优先（720p）解析模式（`aa1671f`）**：在设置页「引擎与高级」分组新增 `douyinParseMode`（`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）及说明文案；极速模式直取移动分享页 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView），并与高清缓存双向隔离（`ParseCacheKey` 纳入 `douyinParseMode`）。新建下载面板对极速视频结果展示提示与单次「用高清重解析」（`forceDouyinHd`）入口。
+- **抖音极速优先（720p）解析模式与短链预检复用（`aa1671f`、`c390c73`）**：在设置页「引擎与高级」分组新增 `douyinParseMode`（`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）及说明文案；极速模式直取移动分享页 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView），并与高清缓存双向隔离（`ParseCacheKey` 纳入 `douyinParseMode`）；`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接复用以消除重复分享页请求；下载阶段支持复用已缓存的移动回退结果避免重开 WebView；新建下载面板点击「用高清重解析」（`forceDouyinHd`）时优先复用已解析的规范链接跳过二次短链跳转。
 
 ### 登录凭证与交互
 
 - **凭证状态诊断与按站点精准清理（`5b3ecb5`）**：在 `CookieStore` 补齐抖音（`sessionid`/`sessionid_ss`）与小红书（`web_session`）必要认证规则，统一登录轮询与本地检查；区分 `valid`、`expiring`（7 天内到期）、`expired`、`incomplete`、`unverified`、`missing` 状态；过期条目仅保留用于本地诊断，`createYtdlpSnapshot()` 自动过滤过期与损坏条目；新增 `SiteCookieCleaner` 并以 `webViewLock` 序列化清理与导出，支持通过 `clearSiteCookies` 精准清除单个站点的本机与 WebView 数据而不波及兄弟站点。
-- **内置登录页交互与旧开关清理（`5b3ecb5`）**：移除旧的抖音自动跳转创作服务平台逻辑及 `autoAcquireDouyinCookie` 配置项；抖音与小红书均使用电脑端桌面 UA，统一放开 viewport 双指缩放；Flutter 登录页通过 `EagerGestureRecognizer` 让拖动与双指缩放优先交给 WebView（避免误触发右滑返回），展示各站点状态、到期时间、刷新与单站清除入口；设置页增加凭证过期/即将到期预警与 `yt-dlp` 更新结果提示。
+- **内置登录页交互与旧开关清理（`5b3ecb5`、`a6ecc9d`）**：移除旧的抖音自动跳转创作服务平台逻辑及 `autoAcquireDouyinCookie` 配置项；抖音与小红书均改用动态对齐本机 WebView Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`，开启混合内容兼容并放开 viewport 双指缩放；抖音登录页注入 1280px 桌面视口脚本并附带 `Accept-Language`，避免手机窄屏折叠扫码登录区；Flutter 登录页通过 `EagerGestureRecognizer` 让拖动与双指缩放优先交给 WebView（避免误触发右滑返回），展示各站点状态、到期时间、刷新与单站清除入口；设置页增加凭证过期/即将到期预警与 `yt-dlp` 更新结果提示。
 - **解析失败分类诊断与快捷引导卡片（`5fc7b96`）**：新增 `ParseDiagnosis` 将常见解析错误归类为认证、过期、访问限制、网络、代理、限流、作品已下架、存储权限、空间不足、链接不支持、引擎异常等类型，仅信任内置站点与合法 `http`/`https` 链接；`FlutterBridge` 新增受控 `openOriginal` 接口；新建下载面板将错误区升级为 `_ParseFailureCard`，按类型提供重新登录对应站点、检查代理、存储设置、检查引擎更新、打开原链接等快捷入口与可展开原始技术详情，底部主按钮出错时切换为「重试解析」。
 
 ### 版本与验证记录
 
 - Android（`build.gradle.kts`）与 Flutter（`pubspec.yaml`、`pubspec.lock`、关于页）版本更新为 `1.6.3` / `versionCode = 12`，其中 `pubspec.lock` 同步更新 `cupertino_ui`（`1.1.4` → `1.1.8`）与 `vector_math`（`2.4.3` → `2.4.4`）。
-- 2026-12-22 在 `aa1671f` 上执行完整离线验证：Android `testDebugUnitTest` **136 项通过**（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **44 项通过**；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 **0 问题**（仅第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 **28 项通过**。
-- 分批验证：`5b3ecb5` 与 `5fc7b96` 分别通过各自阶段的 Android `testDebugUnitTest` 与 Flutter 测试（38 项、42 项）。
-- 待补充：对应 `aa1671f` 的签名 Release APK 构建验证、真机覆盖安装/实站点回归及 GitHub Release 资产。
+- 2026-12-22 在 `c390c73` 上执行完整离线验证：Android `testDebugUnitTest` **140 项通过**（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **44 项通过**；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 **0 问题**（仅第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 **28 项通过**。
+- 分批验证：`5b3ecb5`、`5fc7b96` 与 `aa1671f` 均已通过各自阶段的 Android 与 Flutter 离线测试。
+- 待补充：对应 `c390c73` 的签名 Release APK 构建验证、真机覆盖安装/实站点回归、实测耗时数据及 GitHub Release 资产。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 

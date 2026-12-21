@@ -57,7 +57,7 @@ verified checks, see [Flutter migration](../docs/development/android-flutter-mig
 [October feedback fixes](../docs/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`aa1671f` (2026-12-22). The `aa1671f` offline suite passes 44 Flutter tests
-(with zero `flutter analyze --no-pub` issues under `lib/` and `test/`), 136
+`c390c73` (2026-12-22). The `c390c73` offline suite passes 44 Flutter tests
+(with zero `flutter analyze --no-pub` issues under `lib/` and `test/`), 140
 Kotlin unit tests and 28 Douyin JS tests; the October check results apply to
 their respective preview builds.
