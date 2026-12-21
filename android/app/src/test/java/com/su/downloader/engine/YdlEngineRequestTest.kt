@@ -188,6 +188,16 @@ class YdlEngineRequestTest {
             ),
         )
         assertTrue(YdlEngine.looksLikeTransientNetworkError("Connection reset by peer"))
+        assertTrue(
+            YdlEngine.looksLikeTransientNetworkError(
+                "[twitter] 2134663223785947524: Unable to download JSON metadata: [SSL: UNEXPECTED_EOF_WHILE_READING] EOF occurred in violation of protocol (_ssl.c:1010) (caused by SSLError(...))",
+            ),
+        )
+        assertFalse(
+            YdlEngine.looksLikeTransientNetworkError(
+                "SSLError: [SSL: CERTIFICATE_VERIFY_FAILED] certificate verify failed",
+            ),
+        )
         assertFalse(YdlEngine.looksLikeTransientNetworkError("HTTP Error 403: Forbidden"))
         assertFalse(YdlEngine.looksLikeTransientNetworkError("Unsupported URL"))
     }

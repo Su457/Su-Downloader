@@ -194,7 +194,7 @@ object YdlEngine {
             )
         }
         return try {
-            TwitterMedia.tryParse(url, config)?.let { twitterMedia ->
+            TwitterMedia.tryParse(url, config, cookieSnapshot)?.let { twitterMedia ->
                 cacheParse(cacheKey, twitterMedia)
                 Log.d(TAG, "twitter media parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
                 return twitterMedia
@@ -258,7 +258,7 @@ object YdlEngine {
             Log.d(TAG, "parse completed in ${(System.nanoTime() - startedAt) / 1_000_000} ms")
             result
         } catch (error: Exception) {
-            Log.d(TAG, "parse failed after ${(System.nanoTime() - startedAt) / 1_000_000} ms")
+            Log.w(TAG, "parse failed after ${(System.nanoTime() - startedAt) / 1_000_000} ms: ${cleanError(error.message)}")
             throw error
         } finally {
             withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
@@ -329,6 +329,12 @@ object YdlEngine {
             "read timed out",
             "connect timeout",
             "broken pipe",
+            "unexpected_eof_while_reading",
+            "eof occurred in violation of protocol",
+            "unexpected eof",
+            "handshake operation timed out",
+            "tls handshake timeout",
+            "ssl handshake",
         ).any(value::contains)
     }
 
