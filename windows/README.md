@@ -19,7 +19,7 @@ Su Downloader 是一款面向个人长期使用的 Windows 桌面视频/音频�
 - 下载完成后发送系统通知，托盘菜单支持快速显示窗口与退出
 - 内置 yt-dlp 版本检查，运行日志自动写入 `logs/` 目录便于排查问题
 - 支持跟随 Windows、深色和浅色主题；保存设置后立即切换，跟随系统模式会响应系统配色变化
-- Windows 11 支持时启用 Acrylic 系统背景、沉浸式标题栏和原生圆角，不支持时自动使用普通主题背景
+- Windows 11 支持时启用 Acrylic 系统背景、沉浸式标题栏和原生圆角，不支持时自动使用普通主题背景；玻璃下拉弹层及对话框适配原生 DWM 边框，下拉框和数值步进框忽略滚轮防止翻页误改
 
 ## 环境要求
 
@@ -97,10 +97,10 @@ YouTube 出现“Sign in to confirm you're not a bot”时，请在“设置 →
 
 当前版本的 YouTube 解析还需要 JavaScript Challenge 运行时。程序会自动使用系统 `PATH` 中的 Deno、Node.js 或 QuickJS；通过 `requirements.txt` 安装时会同时安装官方 `yt-dlp-ejs` 组件。
 
-抖音说明：视频会优先读取桌面网页播放器提供的独立视频流与音频流，再交给现有 yt-dlp 下载和 FFmpeg 无损合并；解析器兼容播放器把音频地址放在 `playAddr`、`urlList` 或 `playApi` 的情况。网页高清解析失败时自动回退到原有 yt-dlp 路径。公开内容通常可以匿名解析，遇到验证页、受限内容或清晰度缺失时，可在“设置 → 网络与认证”中选择已登录抖音的浏览器或配置 Netscape 格式的 `cookies.txt`。清空链接会取消当前解析并复位预览；图集继续使用内置图集解析器，图集下载不受“下载限速”设置约束，每个图集保存为以文件名命名的文件夹，图片按序号编号存放。
+抖音说明：视频会优先读取桌面网页播放器提供的独立视频流与音频流，再交给现有 yt-dlp 下载和 FFmpeg 无损合并；解析器兼容播放器把音频地址放在 `playAddr`、`urlList` 或 `playApi` 的情况。网页高清解析优先使用匿名上下文，失败时再按需读取已配置的 Cookie 重试（Cookie 尝试最长 30 秒），最终回退到原有 yt-dlp 路径。遇到验证页、受限内容或清晰度缺失时，可在“设置 → 网络与认证”中选择已登录抖音的浏览器或配置 Netscape 格式的 `cookies.txt`。清空链接会取消当前解析并复位预览；图集继续使用内置图集解析器，图集下载不受“下载限速”设置约束，每个图集保存为以文件名命名的文件夹，图片按序号编号存放。
 
 ## 开发记录
 
 Windows 的模块说明、下载流程、Cookie 机制和完整 Git 历史见 [`../docs/Windows开发记录.md`](../docs/Windows开发记录.md)。抖音网页高清实验与生产接入的边界见 [`../experiments/douyin-hd-test/README.md`](../experiments/douyin-hd-test/README.md)。
 
-发布边界：Android `v1.6.0` 的 Pager、历史记录、GIF 压缩和实况合成进度没有移植到 Windows；同次仓库更新只为 Windows 独立增加主题系统，不修改抖音高清解析、下载队列或历史数据格式。
+2026-12-21 核对：Windows 在 `dfb8475` 和 `97f2c3e` 中独立完善主题玻璃下拉/步进控件、DWM 边框适配、匿名优先解析、应用图标加载和滚轮防误改交互。Android 后续的 Flutter 界面、WebView 抖音解析、GIF 目标体积压缩等能力由 Android 自身实现；两端的队列、历史和用户数据保持独立。

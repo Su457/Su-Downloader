@@ -1,12 +1,12 @@
 # 抖音网页高清解析实验
 
-这是一个与 Su Downloader 生产代码隔离的最小可运行 Demo。它只验证抖音桌面网页播放器暴露的高清媒体资源，本目录不被 `windows/`、`android/` 或其他生产模块导入。Windows 后来基于实验结论建立了独立生产实现，但没有把本实验包直接接入生产运行路径。
+这是一个与 Su Downloader 生产代码隔离的最小可运行 Demo。它只验证抖音桌面网页播放器暴露的高清媒体资源，本目录不被 `windows/`、`android/` 或其他生产模块导入。Windows 后来基于实验结论建立独立 Playwright 生产实现，Android 也于 2026-10-25 独立接入 WebView 网页高清解析；两个生产实现均不直接依赖实验包。
 
 请只下载你有权保存的内容，并遵守平台条款、版权规定及所在地法律。
 
-## 当前项目结构分析
+## 实验建立时的项目结构分析（2026-08-25）
 
-只读分析得到的生产项目现状：
+实验建立时的只读分析：
 
 - Windows：Python 3.10+、PySide6、SQLite；使用虚拟环境和 `pip install -r windows/requirements.txt`，直接运行 `windows/main.py`，目前没有 EXE/安装器构建。
 - Android：Kotlin、Jetpack Compose、Gradle；使用 `android/build.bat assembleDebug` 或 `assembleRelease`，目标 JVM 17。
@@ -165,8 +165,8 @@ python -m unittest discover -s test -v
 1. 通用 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 路径继续存在，抖音网页高清是站点专用增强而不是全局替代。
 2. 网页解析失败、没有更高画质或遇到验证页时回退 yt-dlp，避免影响其他平台。
 3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
-4. Android 尚未接入该 Playwright 网页高清能力。Android 不适合直接移植桌面 Playwright，未来如需实现，应单独评估 WebView 播放器数据或受控服务方案。
+4. Android 自 `97f2c3e` 起使用原生 `DouyinWebResolver` / `DOUYIN_WEB` 独立接入 WebView 播放器数据；10 月至 12 月陆续完善目标作品校验、桌面优先与移动分享页/yt-dlp 回退、隐藏 WebView 静音、空闲内核预热、分阶段耗时观测及桌面解析稳定性与脱敏诊断（至 `844e481`）。当前 Flutter 界面通过 Kotlin 桥接使用该原生能力。
 
-Android `v1.6.0` 调整 Pager、历史记录、GIF 压缩和实况合成进度；同次 Windows 更新只完善独立主题系统。两者都没有修改本实验，也没有改变 Windows 抖音高清生产解析器。
+2026-08-30 的 Android `v1.6.0` 新增 Pager、历史交互、GIF 压缩和实况合成进度。Windows 随后在 `dfb8475` 将生产解析的 Cookie 顺序调整为匿名优先、失败后按需 Cookie 重试。各端最新实现见 [架构说明](../../docs/架构说明.md)，本实验代码仍保持独立。
 
 站点数据、签名 URL、浏览器行为和风控会变化；实验样例与 Windows 生产接入都不能保证任意抖音链接始终提供指定画质或帧率。

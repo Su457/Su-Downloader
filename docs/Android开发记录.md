@@ -2,7 +2,8 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支和 2026-08-30 发布工作区整理；最新正式版本为 `v1.6.0`（`versionCode = 9`）。
+- 2026-12-21 更新。已提交实现核对至 HEAD `844e481`（当前分支 `codex/android-flutter-ui`，与 `gemini/douyin-parse-stability` 指向同一提交）。
+- 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`、版本 `1.6.0` / `9`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
 - `v1.5.0` 的小红书集合媒体、统一代理分流、WebView/Coil/更新器代理覆盖和 vivo/iQOO 实况兼容仍为当前架构基础，发布提交为 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`。
@@ -13,23 +14,23 @@
 
 | 项目 | 当前实现 |
 | --- | --- |
-| 开发语言 | Kotlin |
-| UI | Jetpack Compose、Material 3、Navigation Compose |
-| Android 配置 | compileSdk 36、targetSdk 36、minSdk 24 |
+| 开发语言 | Kotlin（原生）、Dart（Flutter） |
+| UI | Flutter `3.47.6` / Dart `3.13.5`，FlClash `v0.9.2` 公共组件（GPL-3.0，含主题、导航、分段控件与液态玻璃着色器）及 `dynamic_color` `2.1.0` |
+| Android 配置 | `compileSdk = 36`、`targetSdk = 36`、`minSdk = 24` |
 | JVM | Java/JVM 17 目标 |
 | 状态与异步 | Kotlin Coroutines、Flow |
 | 本地配置 | AndroidX DataStore Preferences |
 | 历史记录 | Android SQLite |
-| 图片加载 | Coil Compose |
+| 图片加载 | 原生 Coil `2.7.0`，经 `FlutterBridge` 提供缩略图 |
 | WebView 网络控制 | AndroidX WebKit `1.17.0` |
 | Motion Photo | AndroidX Media3 Muxer `1.9.3` |
 | 下载引擎 | youtubedl-android `0.18.1`，内部调用 yt-dlp |
 | 媒体处理 | youtubedl-android FFmpeg `0.18.1` |
 | Python 运行环境 | 随 youtubedl-android 原生负载内嵌，不要求手机另装 Python |
 | JS 运行时 | Android README 记录为随包内置 QuickJS，用于 yt-dlp/YouTube JS 挑战 |
-| 架构 | 当前 Gradle 配置只保留 `arm64-v8a` |
+| ABI | Release 仅保留 `arm64-v8a`；Debug 额外支持 `x86_64` 模拟器 |
 
-Gradle 插件版本为 Android Application `9.3.0`、Kotlin Android 与 Compose 插件 `2.4.10`；Compose 依赖通过 BOM `2025.12.01` 管理。
+Gradle 插件为 Android Application `9.3.0`、Kotlin Android `2.4.10`；Android 模块通过 `flutter_ui/.android/include_flutter.groovy` 引入 Flutter 模块，依赖 `project(":flutter")`。
 
 ## 目录与模块
 
@@ -41,28 +42,39 @@ android/
 │       ├── AndroidManifest.xml          # 权限、Activity、前台服务、FileProvider
 │       └── java/com/su/downloader/
 │           ├── SuApp.kt                 # 应用初始化、队列恢复、通知渠道、引擎就绪
-│           ├── MainActivity.kt          # 单 Activity Compose 入口与导航
+│           ├── MainActivity.kt          # FlutterActivity 入口、桥接与启动主题
 │           ├── data/                    # 配置、Cookie、SQLite 历史、待恢复任务、数据模型
 │           ├── engine/                  # yt-dlp、抖音/X/小红书多资源、代理分流、GIF/Motion Photo、队列与进度
 │           ├── service/                 # 下载前台服务与通知
-│           └── ui/                      # 新建任务、队列、历史、设置、登录等界面
-├── build.bat                            # 加载便携环境后调用 Gradle
-├── 封装.bat                             # 构建签名 release 并复制到 dist
+│           └── platform/                # FlutterBridge、DownloadActions、UiDtos、SettingsAdapter、LoginPlatformView、LaunchTheme、HistoryFilePlan、MediaFiles
+├── build.bat                            # 加载便携环境并准备 Flutter 依赖后调用 Gradle
+├── 封装.bat                             # 构建签名 release 并按元数据版本复制到 dist
+├── gradlew / gradlew.bat / gradle/      # Gradle Wrapper（9.7.1）与 Flutter 仓库初始化脚本
 ├── settings.gradle.kts / build.gradle.kts
-├── tools/                               # 本地便携工具链；已被 Git 忽略
+├── tools/                               # 本地便携工具链（JDK/SDK/Gradle/Flutter）；已被 Git 忽略
 ├── keystore/                            # 签名材料；已被 Git 忽略
 └── dist/                                # APK 交付物；已被 Git 忽略
+flutter_ui/
+├── lib/main.dart                        # Flutter 应用、三页导航、首帧延后与启动主题衔接
+├── lib/native_api.dart                  # MethodChannel / EventChannel 客户端
+├── lib/pages/                           # 下载、历史、新建任务、设置、外观、登录
+├── lib/flclash_theme/                   # 主题色板、预设与迷你页面预览
+├── lib/app_widgets.dart / app_theme.dart / media_options.dart / ui_localizations.dart
+├── packages/flclash_ui/                 # FlClash v0.9.2 公共组件（GPL-3.0）与本地适配
+├── packages/dynamic_color/              # dynamic_color 2.1.0（仅适配 AGP 9.3 / compileSdk 36）
+├── tool/android_bridge_smoke.py         # 独立模拟器真实通道冒烟脚本
+└── test/                                # Flutter 界面、反馈回归与启动主题测试
 ```
 
 ## 核心功能
 
-### Kotlin 与 Jetpack Compose
+### Flutter 与 Kotlin 原生桥接
 
-- `MainActivity.kt` 承载单 Activity Compose 应用、底部导航和页面切换。
-- `v1.6.0` 将下载、历史、设置三页放入 `HorizontalPager`，底部导航直接驱动 Pager；三页分别由 `rememberLazyListState()`/`rememberScrollState()` 持有滚动位置，相邻页面预加载，登录页继续使用独立 Navigation 路由。
-- `ui/` 下包含新建任务、下载队列、历史记录、设置和内置登录界面；公共组件与主题分别位于 `ui/components/`、`ui/theme/`。
-- `ConfigStore.kt` 使用 DataStore 保存应用配置，`HistoryDb.kt` 使用 SQLite 保存历史记录。
-- 历史页在 `v1.6.0` 增加顶部下拉聚焦搜索、单卡片互斥左滑、滚动/切页自动收起和统一确认弹窗；搜索词与筛选条件使用 `rememberSaveable` 保留。
+- 2026-10-26 的 `822cf46` 引入 Flutter 界面，随后 `ce74bdc` 正式删除原 `android/.../ui/` 下全部 16 个旧 Jetpack Compose 页面与 5 个相关单测，将 `MainActivity` 切换为 `FlutterActivity`；旧 Compose Pager 为 2026-08-30 `v1.6.0` 的历史实现。当前主界面由 `main.dart` 中的 `_Home` 保持下载、历史、设置三个子页，通过 `NavigationDock` 切换并支持淡入或滑动过渡。
+- `MainActivity` 注册 `FlutterBridge`；Dart 侧 `NativeApi` 通过 `com.su.downloader/ui` 命令通道与 `com.su.downloader/ui_events` 事件通道向原生请求操作并订阅完整状态快照。状态转换即时推送，纯进度更新以 100 ms 合并；界面重连时自动重新同步快照。
+- 原生 `SuApp` 持有配置、队列、历史和 `DownloadActions`；界面销毁仅解除桥接订阅，下载和持久化仍由原生管理。`DownloadActions` 按解析代次创建任务，取消、替换链接或重新解析时旧结果不能覆盖当前任务；`HistoryFilePlan` 与 `MediaFiles` 负责按记录 ID 安全解析和执行媒体打开、缩略图读取及文件删除。
+- 下载和历史统一复用长按菜单（空间允许时优先在卡片下方弹出）；历史封面用于打开文件、正文查看历史详情，删除按记录 ID 解析本地路径并明确区分“仅删除记录”与“删除记录与文件”。历史分类使用 `PageView` 与可滚动分段控件及果冻式指示条同步，保留各类别滚动位置与搜索条件。
+- 外观系统基于 FlClash `v0.9.2`（GPL-3.0）公共组件、液态玻璃着色器与本地适配的 `dynamic_color` `2.1.0`，支持主题模式、纯黑（AMOLED）、8 套默认色与最多 32 个自定义颜色（`themeColors` / `themeSeed`）、4 种色彩风格（`vivid`/`tinted`/`soft`/`monochrome`）、3 档玻璃材质（`none`/`standard`/`ultra`）、导航动画、`0.85`–`1.4` 连续字号缩放与迷你页面预览；新增配置键由 `ConfigStore` 持久化且兼容旧键。专项实施、回退与已确认验证见 [Flutter 迁移记录](development/android-flutter-migration.md) 和 [预览版反馈修复](development/android-flutter-feedback-20261026.md)。
 
 ### yt-dlp Android 集成
 
@@ -104,8 +116,16 @@ android/
 - 单个资源失败时刷新作品页取得新签名地址并重试一次；仍失败时保留已成功资源。集合下载最多 3 路并发，失败的 `.part` 文件会清理，部分成功结果记录失败资源数量。
 - 智能实况输出复用现有 `MotionPhotoComposer` 与 `VivoLivePhotoComposer`：vivo/iQOO 生成同名 JPG + MP4，其他兼容设备生成标准 Motion Photo；也可单独保存静态或动态资源。
 - `v1.6.0` 在后处理前统计可配对实况数量，每完成一组即向队列回报 `合成实况 x/y`；单组失败仍保留原始图片和动态视频并继续后续组合。
-- 任务模型、队列、暂停/取消、待恢复快照、历史记录、结果清理和 Compose 媒体标签已接入新后端。
+- 任务模型、队列、暂停/取消、待恢复快照、历史记录、结果清理和（当时 Compose 界面的）媒体标签已接入新后端。
 - 以上能力随 `v1.5.0` 发布；追溯提交为 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`。
+
+### 抖音网页高清解析
+
+- 2026-10-25 的 `97f2c3e` 引入 `DouyinWebResolver` 和 `DOUYIN_WEB` 下载后端。原生解析优先复用缓存（TTL 10 分钟）并检查短链跳转结果与作品类型；图集走 `DouyinGallery`，视频通过隐藏 WebView 读取桌面网页播放器数据，提取视频与音频格式。
+- 2026-10-27 的 `7f0c309` 收紧目标作品 ID、网页路径校验、规范链接（`canonicalUrl`）和缓存别名约束，禁止把首页/推荐页或错配作品缓存为目标结果。
+- 2026-12-19 至 20 日（`17276b4`、`8442813`）完善桌面高清优先、已识别视频的移动分享页备用线路和 yt-dlp 回退，并移除对预览包名的判断。解析入口桌面尝试上限 45 秒、移动分享页上限 8 秒，进入 yt-dlp 回退时至少预留 15 秒；用户取消立即中止后续线路，图集保持专用分流。
+- `QueueManager` 为 `DOUYIN_WEB` 下载任务调用原生解析器，在临时目录生成 `douyin-web-info.json`，再经 `YdlEngine` 构建 yt-dlp 请求；候选 URL 到期时重新解析。普通 yt-dlp、集合下载及后处理仍按各后端执行。
+- 2026-12-17（`17b3439`）为支持静音能力的隐藏解析 WebView 先静音再允许自动播放，旧版 WebView 继续要求播放手势。12 月 20 日（`052a970`、`82956a9`）引入 `WebViewWarmUp` 与 `DouyinParseTiming`，记录预热、缓存、预检、图集、网页尝试和回退耗时。12 月 21 日（`844e481`）进一步优化桌面解析稳定性：明确视频链接跳过无签名前置 `detail` 请求、为离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口并动态对齐真实 Chrome 主版本号 UA 与 `UserAgentMetadata`、增加验证路由识别及偏离目标/未完成状态下的单次受控重载与重载后早退、忽略 `stopLoading` 触发的旧页面 `onPageFinished`，并在 `DouyinParseTiming` 中记录脱敏诊断与重载/早退统计。
 
 ### 抖音实况照片合成
 
@@ -116,19 +136,19 @@ android/
 
 ### WebView 登录与 Cookie 保存
 
-- `LoginScreen.kt` 使用 Compose `AndroidView` 创建登录 WebView，支持 YouTube、Bilibili、X、抖音、小红书和自定义站点。
+- Flutter `login_page.dart` 嵌入原生 `LoginPlatformView` WebView，经 `com.su.downloader/login/<ID>` 通道接收登录状态并执行保存、刷新、返回；支持 YouTube、Bilibili、X、抖音、小红书和自定义站点。
 - WebView 启用 JavaScript、DOM Storage、第一方与第三方 Cookie，并针对站点跳转、非 HTTP(S) 深链和主文档加载失败做了处理。
-- 登录界面会轮询关键认证 Cookie；抖音会从首页自动跳转创作服务平台尝试保存 Cookie，失败时显示手动操作指引。
+- 登录界面会轮询关键认证 Cookie；抖音默认在 `network.auto_acquire_douyin_cookie`（`AppConfig.autoAcquireDouyinCookie`，2026-10-25 `97f2c3e` 新增，可在设置页开关）开启时从首页自动跳转创作服务平台尝试保存 Cookie，失败或关闭时提供手动操作指引。
 - `v1.5.0` 为小红书使用电脑端 Chrome UA、宽视口、页面缩放和桌面作品页入口，其他站点继续保持移动端 WebView 模式。
 - `WebViewProxyPolicy` 通过 AndroidX WebKit 将应用代理覆盖到登录 WebView，并复用 `ProxyPolicy` 的国内域名绕过规则；代理设置变更后由 Application 侧监听并重新应用，无需重启 App。
-- `CookieStore.saveFromWebView()` 从相关根域和子域收集 Cookie，校验 YouTube、Bilibili、X 的关键凭证后，以 Netscape 格式写入应用私有目录中的共享 `cookies/cookies.txt`。
+- `CookieStore.saveFromWebView()` 从相关根域和子域收集 Cookie，校验 YouTube、Bilibili、X 的关键凭证后，以 Netscape 格式写入应用私有目录中的共享 `cookies/cookies.txt`。自 `97f2c3e` 起，当设备支持 `WebViewFeature.GET_COOKIE_INFO` 时优先通过 `CookieManagerCompat.getCookieInfo()` 导出 `domain`、子域标志、`path`、`Secure`、`HttpOnly`（`#HttpOnly_` 前缀）与真实过期时间，不再统一写入硬编码 2 年有效期；旧版 WebView 兼容回退到 `CookieManager.getCookie()`。
 - 写入使用 `AtomicFile`，保存目标站点时保留其他站点条目；旧版按站点拆分的 Cookie 会在应用启动时迁移到共享文件。
 - 下载前会为当前任务生成临时 Cookie 快照，传给 yt-dlp；任务结束后删除快照，避免下载过程中共享 Cookie 文件被改写。
 
 ### 下载队列与任务恢复
 
 - `QueueManager.kt` 管理并发槽位、排队、开始、暂停、继续、取消、重试、删除和状态更新。
-- `DownloadBackend` 将内容展示类型与实际下载实现分离；`v1.5.0` 包含 `YTDLP`、`DOUYIN_GALLERY`、`TWITTER_MEDIA`、`XIAOHONGSHU_MEDIA`。队列依据后端选择停止、清理、下载与结果统计策略。
+- `DownloadBackend` 将内容展示类型与实际下载实现分离；`v1.5.0` 包含 `YTDLP`、`DOUYIN_GALLERY`、`TWITTER_MEDIA`、`XIAOHONGSHU_MEDIA`，2026-10-25（`97f2c3e`）增加 `DOUYIN_WEB`。队列依据后端选择停止、清理、下载与结果统计策略。
 - 暂停通过结束当前 yt-dlp 进程并保留部分文件实现；继续时依赖 yt-dlp 的 `--continue` 断点续传。
 - `ProgressAggregator.kt` 聚合字幕、视频流、音频流及后处理阶段的进度。
 - `PendingTasks.kt` 把未完成任务原子写入应用私有目录的 `pending_tasks.json`；快照保存下载后端、资源数量，以及 `v1.6.0` 新增的 GIF 压缩开关/目标字节，并兼容缺少这些字段的旧任务。
@@ -152,9 +172,9 @@ build.bat assembleDebug
 build.bat assembleRelease
 ```
 
-`build.bat` 先调用 `env.bat` 注入便携 JDK、Android SDK 与 Gradle 环境，再转发参数给 Gradle。Android README 记录的便携工具链为 JDK 21、Android SDK、Gradle 9.7.1。
+`build.bat` 先调用 `env.bat` 注入便携工具链（JDK 21、Android SDK、Gradle `9.7.1`、Flutter `3.47.6`），自动准备 Flutter 模块锁定依赖，并通过 `gradle/flutter-repositories.init.gradle` 配置镜像后转发参数给 Gradle（仓库同时包含 `gradlew` / `gradlew.bat` Wrapper）。
 
-`封装.bat` 执行签名的 `assembleRelease`，成功后把 `app/build/outputs/apk/release/app-release.apk` 复制为 `dist/SuDownloader-v1.6.0.apk`。release 签名配置存在于 Gradle 文件；密钥目录被 `.gitignore` 排除。签名口令属于敏感配置，不在本长期记录中重复保存。
+`封装.bat` 执行签名的 `:app:assembleRelease`，从 `app/build/outputs/apk/release/output-metadata.json` 读取版本名，将 `app-release.apk` 复制为 `dist/SuDownloader-Flutter-v<版本名>.apk`。当前版本配置为 `1.6.0` / `9`，正式包 `applicationId` 为 `com.su.downloader.preview`、显示名称 `Su Downloader`，沿用原 Flutter 预览版签名和数据。旧 Compose GitHub `v1.6.0` APK 使用 `com.su.downloader`；两者可以共存，数据相互独立。更新已安装的 Flutter 版本时直接覆盖安装即可。签名材料与产物均位于 Git 忽略目录。
 
 ## 已完成优化与计划
 
@@ -164,7 +184,7 @@ build.bat assembleRelease
 
 时间：2026-08-24（随 `v1.2.0` 发布）。
 
-当前 `android/app/build.gradle.kts` 的 `ndk.abiFilters` 只保留 `arm64-v8a`，移除 `armeabi-v7a`、x86 和 x86_64 原生负载。`v1.2.0` APK 已验证仅包含 `arm64-v8a`。
+Release 构建的 `ndk.abiFilters` 仅保留 `arm64-v8a`；`v1.2.0` APK 已验证仅包含 `arm64-v8a`。Flutter 迁移后 Debug 构建额外包含 `x86_64`，用于独立模拟器测试。
 
 ### APK 体积分析
 
@@ -322,13 +342,57 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。
 
-### WebView 生命周期优化计划
+### Flutter 改版与启动主题（2026-10-25 至 2026-10-27）
 
-状态：计划中。
+状态：代码已提交，已有预览包及专项离线/模拟器验证。
 
-时间：历史记录（时间未知）。
+- `97f2c3e` 保存 Compose 液态玻璃、抖音网页解析（`DOUYIN_WEB`）、Cookie 完整属性导出与 `autoAcquireDouyinCookie` 开关基线，并补齐 Gradle Wrapper；`257ee57` 记录回退 APK、哈希、工具链和 FlClash `v0.9.2` 参考基线。
+- `822cf46` 接入 Flutter 模块、FlClash 公共组件（GPL-3.0）、`dynamic_color` `2.1.0` 本地适配与原生桥接；`ce74bdc` 正式删除原 `ui/` 下全部旧 Compose 界面与测试，将 `MainActivity` 切换为 `FlutterActivity`，补充外观页色板/预览、自定义色表、连续字号缩放与独立模拟器桥接冒烟脚本 `android_bridge_smoke.py`，形成独立安装的预览版基线。
+- `d97c250`、`e92cde3`、`8ab625b` 完成 12 项反馈修复，涵盖下载面板链接归一化回填与实况/混合媒体选项、分组设置与统一主题、历史详情与共享长按菜单及交互回归。
+- `48d5e93` 记录 12 项反馈及验证范围（Flutter 23 项、Android 78 项测试通过，预览/Debug 构建通过；模拟器单次解析、本地 MP4 下载、历史查询与仅删记录已验证，完整删除矩阵受模拟器宿主异常退出影响）。
+- `8522afd` 解决冷启动颜色闪变（其前序抖音解析收紧提交 `7f0c309` 同时作为启动修复前回退点 `backup/android-pre-startup-theme-20261027`）：延迟首帧以等待原生配置和动态取色，将派生主题色缓存到独立 SharedPreferences 并同步到原生过渡窗口与系统栏。专项记录确认 Flutter 31 项、Kotlin 91 项、预览构建/vital lint 与浅色/深色/纯黑三种首帧模拟渲染通过；手机冷/热启动仍待真机回归。
 
-目标是在登录页退出或 Compose 节点释放时停止加载、解除回调并销毁 WebView，减少页面缓存和原生资源持续占用。当前登录功能已存在，但该专项优化没有对应 Git 提交。
+详见 [Flutter 迁移记录](development/android-flutter-migration.md)、[反馈修复记录](development/android-flutter-feedback-20261026.md)、[启动主题记录](development/android-startup-theme-20261027.md)。
+
+### Flutter 正式打包与交互修复（2026-12-17 至 2026-12-20）
+
+状态：实现已提交，版本仍为 `1.6.0` / `9`。
+
+- `627e337` 恢复单行链接输入与右侧粘贴文字按钮，输入为空时自动检测剪贴板并提示一键填入提取出的链接。
+- `8442813` 移除独立 `preview` 构建类型，签名 Release 沿用原预览版 `com.su.downloader.preview` 包名与签名；`封装.bat` 改为从 `output-metadata.json` 读取版本名称并输出 `SuDownloader-Flutter-v<版本名>.apk`。
+- `c6f574f` 为历史页加入分类左右滑动切换、分段选择联动、窄屏选中项自动滚入视野与随拖动拉伸回弹的果冻式指示条，同时保留搜索内容与各分类的滚动位置。
+- 相关提交补充了 Flutter 界面、Kotlin 请求及解析回归测试；本地现存两份签名 APK 与部分 Kotlin 单元测试报告详见下节核验，新的 GitHub Release 资产及真机升级验证仍待补录。
+
+### 抖音解析收紧、静音、回退、观测与稳定性优化（2026-10-27 至 2026-12-21）
+
+状态：实现已提交，真实作品兼容、稳定性与提速幅度仍需真机实测。
+
+- `7f0c309`（2026-10-27）强化目标作品 ID 与网页路径校验，统一输出规范链接（`canonicalUrl`），禁止缓存首页/推荐页或与目标作品 ID 不一致的资源。
+- `17b3439`（2026-12-17）对支持静音能力的隐藏解析 WebView 先静音再允许自动播放，旧版 WebView 保持手势播放要求。
+- `17276b4`（2026-12-19）修复桌面网页超时、加载失败或持续验证后未切换备用线路的问题，复用短链跳转结果并校验作品 ID，保留移动分享页（上限 8 秒）与 yt-dlp（至少预留 15 秒）备用路径，保持用户取消与图集分流行为。
+- `8442813`（2026-12-20）移除抖音解析对预览包名的条件判断，使所有当前构建共用同一回退策略。
+- `052a970`（2026-12-20）在 Flutter 首帧显示后注册 `WebViewWarmUp`，前台主线程空闲时每进程异步预热 WebView 内核一次，切后台时撤销待执行预热，不提前打开抖音页面。
+- `82956a9`（2026-12-20）新增 `DouyinParseTiming`，在 Logcat 的 `DouyinTiming` 汇总中记录总耗时、各阶段耗时、桌面/移动尝试、前台会话连续性、预热状态、浏览器导航与播放器数据里程碑及结果；汇总仅接收固定标签与有界数值，不含 URL、作品 ID 或页面文本。
+- `844e481`（2026-12-21）优化桌面网页解析稳定性并补充失败现场诊断：明确的视频链接跳过无签名前置 `detail` 接口请求（`DouyinGallery.shouldFetchDetail` / `tryParse` 仅对 `NOTE` 请求 `detail`），降低 HTTP 403 与桌面页降级风险；为离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口，桌面 UA 与 `UserAgentMetadata` 动态对齐真实 WebView Chrome 主版本号并保持动态桌面 UA 高清缓存优先级；补充验证路由识别、偏离目标或卡在未完成状态时的受控单次自动重载（`offTargetPage` 5s、`noTargetAfterFinish` 8s、`pendingAfterFinish` 10s、`noFinish` 12s）与重载后早退（`offTargetAfterReload` 5s、`noTargetAfterReload` 10s、`noFinishAfterReload` 15s），忽略 `stopLoading` 触发的旧页面 `onPageFinished`；在 `DouyinParseTiming` 中记录固定白名单与有界数值的脱敏诊断（`preReloadDiag`、`diag`）以及 `reloads`、`reloadReason`、`earlyFailReason`。同步更新 `DouyinGalleryTest`、`DouyinParseTimingTest`、`DouyinWebResolverTest` 与 `android/app/src/test/js/DouyinWebResolver.test.cjs`。
+- 对应 Kotlin、JavaScript 单元测试覆盖超时、取消、作品匹配、计时、重载与脱敏诊断；本地现存四组 Kotlin 测试报告统计见下节。
+
+### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
+
+核验时间为 2026-12-21，仅使用现存产物与测试报告，没有重新构建或运行测试。
+
+| 本地 APK | 文件最后修改时间（Asia/Shanghai） | 字节 | SHA-256 |
+| --- | --- | ---: | --- |
+| `android/dist/SuDownloader-Flutter-v1.6.0.apk` | 2026-12-20 09:52:26 | 63,603,550 | `CEEBD9992B90EFA223ABA4102976458416A0AA9EFE8183AF00642B541F0E3F54` |
+| `android/app/build/outputs/apk/release/app-release.apk` | 2026-12-21 17:54:34 | 63,613,374 | `B62F12B9C187FBC074505B26A002378192DBE6706C4CF23AECA463B3F2CD5B26` |
+
+- 两份 APK 均用 `aapt dump badging` 与 `apksigner verify --verbose --print-certs` 核验：应用 ID `com.su.downloader.preview`，名称 `Su Downloader`，版本 `1.6.0` / `9`，`minSdk = 24`、`targetSdk = 36`、`arm64-v8a`；APK Signature Scheme v2 通过，签名者 1 个，证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`，与已记录预览签名一致。
+- `dist/` 内交付包（2026-12-20，早于 `844e481`）和 Gradle 构建输出（2026-12-21 重建）是不同产物；如需将新构建同步到 `dist/` 需运行 `android/封装.bat`。两者均为 Git 忽略文件，本地文件时间、签名和哈希无法单独证明对应的源码提交；不能用较新的 Gradle 结果替换旧交付包的校验值。
+- `android/app/build/test-results/testDebugUnitTest` 中保存了 `2026-12-21 17:52:56`（Asia/Shanghai）的 4 组 XML 报告：`DouyinGalleryTest` 7 项、`DouyinParseTimingTest` 6 项、`DouyinWebResolverTest` 33 项、`YdlEngineRequestTest` 22 项，共 68 项测试，0 失败、0 错误、0 跳过。
+- 这些报告可以确认该次部分 Kotlin 测试的结果，但无法仅凭本地报告单独绑定到具体提交。12 月完整 Flutter/Kotlin/JS/Lint 全量组合、真实手机回归和新的发布资产仍需对应记录。
+
+### WebView 生命周期与后续稳定性优化
+
+现状：`LoginPlatformView.dispose()` 会取消协程、解除通道处理器、停止加载并销毁 WebView；隐藏解析 WebView 的清理也会停止加载并销毁实例。12 月新增内核预热、阶段计时及桌面解析稳定性与脱敏诊断（`844e481`）。上述改动已提交，真实设备与线上站点的稳定性表现，以及重复登录、解析、取消后的长期内存及缓存增长仍需专项测量。
 
 ## Git 历史
 
@@ -355,6 +419,24 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-08-26 11:37 | `e81f51e4bffe846bb9769cc5cd0d064883a9f39d` | 发布 Android v1.4.0；更新版本配置、README、设置页和封装脚本，并完成签名 Release 构建。 |
 | 2026-08-27 | `915e8ffb1a2d81a7db591174938d9b4c99af6c26` | 发布 Android v1.5.0；接入小红书集合媒体、统一代理、WebView/Coil/更新器代理覆盖、vivo/iQOO 实况方向兼容与 UI 调整，并完成干净 Release 验证。 |
 | 2026-08-30 | `c2e7cab2bad049cfc823459ed2954ca028036df0` | 发布 Android v1.6.0；统一三页 Pager、保留滚动状态、完善历史交互、增加 GIF 目标体积压缩与实况合成进度，并修复 API 24 兼容阻断。 |
+| 2026-10-25 12:55 | `97f2c3e` | 接入 Android 抖音网页解析与 `DOUYIN_WEB` 后端、Compose 液态玻璃交互、WebView Cookie 完整属性导出、`autoAcquireDouyinCookie` 开关与 Gradle Wrapper。 |
+| 2026-10-25 23:50 | `257ee57` | 保存 Flutter 改版基线和回退记录。 |
+| 2026-10-26 00:42 | `822cf46` | 接入 FlClash `v0.9.2` Flutter UI、`dynamic_color` `2.1.0` 本地适配与原生下载桥接预览。 |
+| 2026-10-26 13:04 | `ce74bdc` | 正式移除旧 Jetpack Compose `ui/` 界面并将 `MainActivity` 转为 `FlutterActivity`，补充外观色板/预览、自定义色表、连续字号与模拟器冒烟脚本，保存独立预览基线。 |
+| 2026-10-26 13:25 | `d97c250` | 修复下载面板链接同步与实况/混合媒体选项。 |
+| 2026-10-26 13:50 | `e92cde3` | 统一分组设置、主题及输入面板间距与键盘避让。 |
+| 2026-10-26 13:59 | `8ab625b` | 统一下载与历史长按菜单并补齐历史详情与交互回归。 |
+| 2026-10-26 14:00 | `48d5e93` | 记录 12 项反馈修复及验证范围。 |
+| 2026-10-27 18:32 | `7f0c309` | 补充抖音目标作品 ID、网页路径校验、规范链接及缓存别名约束。 |
+| 2026-10-27 18:47 | `8522afd` | 修复 Flutter 首帧与原生启动过渡窗口主题衔接。 |
+| 2026-12-17 19:45 | `627e337` | 恢复单行链接输入、粘贴按钮与剪贴板链接建议。 |
+| 2026-12-17 19:48 | `17b3439` | 修复隐藏抖音解析 WebView 后台发声问题。 |
+| 2026-12-19 19:29 | `17276b4` | 修复桌面网页解析超时/失败或持续验证后未切换移动分享页与 yt-dlp 备用线路的问题。 |
+| 2026-12-20 10:40 | `8442813` | 统一 Flutter 正式版打包（沿用预览包名与签名）并移除抖音解析包名判断。 |
+| 2026-12-20 10:40 | `c6f574f` | 历史分类支持左右滑动切换、分段控件联动、果冻式指示条及滚动/搜索状态保留。 |
+| 2026-12-20 10:40 | `052a970` | Flutter 首帧显示后在前台主线程空闲时预热 Android WebView 内核。 |
+| 2026-12-20 13:04 | `82956a9` | 新增 `DouyinParseTiming` 记录抖音解析各阶段耗时、WebView 预热状态与前台会话连续性。 |
+| 2026-12-21 17:54 | `844e481` | 优化安卓抖音桌面网页解析稳定性（视频跳过前置 `detail` 请求、视口与动态 Chrome 主版本 UA/元数据、验证路由识别、受控单次重载与早退、忽略旧 `onPageFinished`）并补充脱敏诊断与重载统计。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -365,17 +447,17 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - 提交：`7eca8e999191fef0345412908bf8b5c784309601`
 - 时间：2026-08-25 06:03:54（Asia/Shanghai）
 - 位置：`experiments/douyin-hd-test/`
-- 状态：Android 尚未集成；Windows 已在独立生产模块中接入，未直接导入实验包。
+- 状态：实验保持独立。Windows 使用 Playwright 生产实现；Android 自 `97f2c3e` 起使用独立的 WebView 生产实现。
 
 该 Python Demo 使用 Playwright 启动 Chrome、Edge 或 Chromium，从抖音桌面网页播放器的 `bitRateList` 读取候选媒体流，按分辨率、帧率、H.265 和码率选择资源，并使用 FFprobe 校验、HTTP 下载及 FFmpeg stream copy 拆流/合并。实验 README 记录样例已取得并验证 3840×2160、60fps、HEVC/HVC1 视频与 AAC/MP4A 音频，但不代表所有抖音链接都提供 4K/60fps。
 
-本实验及 Windows 后续接入均没有修改 `android/` 生产下载路径。实验 README 明确指出 Android 不适合直接移植 Playwright；若未来接入，需要另行评估 WebView 播放器数据或受控服务方案。Windows 接入提交为 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55`。
+本实验及最初 Windows 接入在 2026-08-25 未修改 Android 下载路径。Android 后续采用原生 WebView 读取播放器数据并接入队列；两端生产实现分别维护。Windows 接入提交为 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55`，Android 接入为 `97f2c3e`。
 
 ## 无法确认的历史信息
 
-- WebView 生命周期优化仍只有计划，没有可用的已完成提交。
+- 登录和隐藏解析 WebView 已有释放路径；暂缺重复使用场景的长期内存、缓存测量结果。
 - `android/dist/`、`android/tools/` 与 `android/keystore/` 被 Git 忽略，无法仅凭 Git 还原每次 APK 构建、工具链变更与签名操作。
-- 抖音高清解析虽然已在独立实验和 Windows 生产模块中实现，仍不能记录为 Android 正式功能。
+- Android 抖音网页解析已接入当前 Flutter 构建，真实站点可用性及任意作品的最高画质、帧率与成功率仍依赖站点和设备；12 月已有部分本地测试与产物校验记录，完整发布验证仍待确认。
 - `v1.4.0` APK、工具链和签名材料位于 Git 忽略目录；本文记录了本次本地构建校验结果，但 Git 本身不保存或复现该二进制产物。
 - `v1.3.0` 的 APK 当前不在 `android/dist/`，无法补写可信体积。
 - `v1.6.0` 已完成离线单元测试、Debug/Release Lint、R8、资源优化、签名构建和 APK 静态校验；页面手势、GIF 压缩效果和实况合成进度仍需持续真机验证。

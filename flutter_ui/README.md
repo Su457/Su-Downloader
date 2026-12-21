@@ -34,3 +34,23 @@ app (`com.su.downloader`) keeps its own data.
 The debug VM exposes `ext.su.bridge` behind the compile-time `kDebugMode`
 constant; AOT release builds remove it. `tool/android_bridge_smoke.py`
 uses it to exercise the real native channels on an isolated emulator only.
+
+## UI and development history
+
+The three destinations (downloads, history, settings) stay mounted under
+`NavigationDock` with configurable fade/slide transition animations. Appearance
+settings cover theme mode, AMOLED pure-black, up to 32 saved custom theme
+colors, 4 color styles, Material You dynamic color, 3 glass modes, `0.85`–`1.4`
+text scaling and mini screen previews. History uses its own `PageView` and
+scrolling segmented control with a stretchy indicator, preserving search state
+and each category's scroll position. Download and history cards share the
+long-press menu; the new-task sheet restores a single-line URL field with a
+paste button and optional clipboard link suggestion when empty.
+
+For the implementation timeline, legacy Compose removal, rollback packages and
+verified checks, see [Flutter migration](../docs/development/android-flutter-migration.md),
+[October feedback fixes](../docs/development/android-flutter-feedback-20261026.md)
+and [startup theme fix](../docs/development/android-startup-theme-20261027.md).
+[Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
+`844e481` (2026-12-21). The December commits include regression tests; the
+October check results apply to their respective preview builds.

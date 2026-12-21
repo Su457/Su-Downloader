@@ -2,7 +2,7 @@
 
 ## 记录基线
 
-- 本文基于当前仓库 `main` 分支、Windows 抖音高清接入提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 以及后续增强提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 整理。
+- 2026-12-21 更新。以当前源码和提交历史至 `844e481` 为依据；Windows 最新代码提交为 2026-10-25 的 `97f2c3e`，此后提交集中于 Android/Flutter。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
 - 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交为 `712c1f7520e4abedda20e645298ba030c01d4087`。
@@ -121,7 +121,7 @@ windows/
 
 ## GUI
 
-- PySide6 `QApplication` 使用 Fusion 样式和自定义 `APP_STYLE`。
+- PySide6 `QApplication` 使用 Fusion 样式，`MainWindow` 根据主题生成 `QPalette` 与 QSS；`main.py` 尝试加载 `assets/su_downloader_icon.ico` 作为应用窗口图标（该图标文件当前未纳入 Git 仓库）。
 - `MainWindow` 创建 `ConfigManager`、`HistoryDatabase` 和 `QueueManager`，装配下载页、历史页、设置页和系统托盘。
 - 下载页负责解析、任务参数和任务列表；历史页支持搜索、删除与重新下载；设置页覆盖下载、字幕、网络认证和高级参数。
 - 下载页在输入被清空时立即复位预览并请求取消后台解析；若完成信号已进入 Qt 事件队列，也会在写回 UI 前检查取消状态，防止旧标题和封面重新出现。
@@ -129,6 +129,9 @@ windows/
 - 2026-08-30 的主题更新由 `MainWindow` 读取 `appearance.theme_mode`，应用对应 `QPalette`/QSS；设置保存后立即刷新，`system` 模式还监听 Qt `colorSchemeChanged`。
 - `styles.py` 用深/浅两套令牌统一窗口、侧栏、卡片、输入框、按钮、表格、滚动条、提示和任务状态颜色；任务卡不再用局部硬编码颜色，封面占位也改为主题对象属性。
 - `GlassCard` 增加柔和阴影。Windows 11 支持时 `theme.py` 通过 DWM 请求 Acrylic、沉浸式深色标题栏和原生圆角；调用失败或系统不支持时回退普通窗口背景。
+
+- `GlassComboBox` 使用透明圆角弹层和选项绘制代理，去除额外边框及阴影保留区，保留原生 `Qt.Popup` 的键盘、焦点和点击外部关闭行为。`GlassSpinBox` 绘制主题化箭头。
+- 主窗口事件过滤器在 `QDialog` 显示时同步原生 DWM 边框与深浅色标题栏；下拉弹层关闭额外的 DWM 矩形边框；下拉框（`GlassComboBox`）与数值步进框（`GlassSpinBox`）均忽略滚轮事件，让父级滚动区域继续滚动，避免页面滚动时误改选项。
 
 ## 数据库与历史记录
 
@@ -154,11 +157,11 @@ Windows 端没有内置 WebView 登录，认证来源为设置中的浏览器配
 SettingsPage
   → ConfigManager 保存 cookies_from_browser 或 cookie_file
   → 普通解析/下载：转换为 yt-dlp 的 cookiesfrombrowser/cookiefile
-  → 抖音网页高清解析：转换为 Playwright 浏览器上下文 Cookie
-  → 两条路径按站点读取 Cookie
+  → 抖音网页高清解析：先使用匿名 Playwright 上下文，失败后按需加载 Cookie
+  → 普通 yt-dlp 按站点认证设置处理
 ```
 
-抖音网页播放器在带 Cookie 的上下文中超时后，解析器会重试匿名上下文。普通 yt-dlp 解析遇到源码识别的 Cookie 会话错误时，`VideoParser` 也会移除 Cookie 后匿名重试，并在结果中写入 `cookie_fallback`；后续下载会沿用匿名回退。
+自 `dfb8475` 起抖音网页播放器先使用匿名浏览器上下文；失败后才按需读取已配置的 Cookie，如果有可用 Cookie，则以独立上下文重试（Cookie 尝试最长 30 秒）。匿名成功时无需读取 Cookie。普通 yt-dlp 遇到特定 Cookie 会话错误时，`VideoParser` 会移除 Cookie 后匿名重试，并在结果中写入 `cookie_fallback`；后续下载沿用匿名回退。
 
 ## 从独立实验到 Windows 接入
 
@@ -185,6 +188,16 @@ SettingsPage
 
 追溯：`712c1f7520e4abedda20e645298ba030c01d4087`。
 
+## Windows 玻璃界面与抖音回退完善（2026-08-30 至 2026-10-25）
+
+状态：实现已提交，并增加回归测试代码。
+
+- `dfb8475`（2026-08-30）将抖音网页高清解析调整为匿名优先，匿名失败后才读取 Cookie（重试最长 30 秒），成功时不加载 Cookie；失败时仍可回退通用 yt-dlp。
+- `dfb8475` 同时新增自定义玻璃下拉列表（`GlassComboBox` / `GlassComboPopupView`）与步进框（`GlassSpinBox`），实现悬停/选择状态、透明圆角、阴影边距清理以及主窗口、对话框与弹层的 DWM 边框适配（`apply_windows_dialog_frame`、`suppress_windows_popup_frame`），并更新下载、历史、设置界面。
+- `97f2c3e`（2026-10-25）在 `main.py` 中尝试为 `QApplication` 加载 `assets/su_downloader_icon.ico`（图标文件当前未纳入仓库）；`GlassComboBox` 与 `GlassSpinBox` 忽略滚轮事件，页面滚动时不会误改下拉选项或数值。
+- `test_douyin_resolver.py` 增加匿名超时后 Cookie 重试、匿名成功不加载 Cookie 的测试；`test_combo_box.py` 覆盖弹层标志、键盘回车和 Esc、悬停及点击外部关闭、滚轮不改值；`test_theme.py` 覆盖主窗口、对话框与弹层的原生边框设置。历史记录未提供这两个后续提交的完整测试运行总数与人工视觉验收。
+- 队列、历史、恢复与配置机制仍由 Windows 独立实现。后续 Android Flutter 迁移及 WebView 解析不依赖本端的 Playwright 实现。
+
 ## Git 历史
 
 | 时间（Asia/Shanghai） | Commit | 已确认内容 |
@@ -194,7 +207,9 @@ SettingsPage
 | 2026-08-23 18:03 | `8ed9ebd9105af848323ecd740270cc0627798947` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
 | 2026-08-25 06:57 | `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
 | 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 增强 Windows 抖音解析：增加解析取消、FFprobe 子进程终止、音频 URL/大小字段兼容、清空输入和退出时取消，并补充相关测试。 |
-| 2026-08-30 | `712c1f7520e4abedda20e645298ba030c01d4087` | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
+| 2026-08-30 00:22 | `712c1f7520e4abedda20e645298ba030c01d4087` | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
+| 2026-08-30 16:14 | `dfb8475` | Windows 玻璃下拉/步进控件、DWM 边框适配、抖音网页匿名优先解析及对应回归测试。 |
+| 2026-10-25 12:55 | `97f2c3e` | 尝试加载 Windows 应用图标；下拉框和数值步进框忽略滚轮防误改。 |
 
 多平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 
@@ -207,3 +222,4 @@ SettingsPage
 - `22168df7cf07e712e9fcad079a9ae69e7b763d19` 可以确认增加了测试代码，但现有 Git 记录没有保存该提交当时完整测试命令和运行输出，因此本文不把“新增测试”扩写成未经证实的完整测试通过记录。
 - Android `v1.6.0` 的 GIF 目标体积、Compose Pager 和实况合成进度不能记录为 Windows 已支持功能；两端仍是独立实现。
 - Windows 主题已通过离线逻辑测试和 Python 编译检查，但系统主题事件、DWM Acrylic、标题栏、圆角、高对比度和不同 DPI 的真实显示效果尚无可确认的人工验收记录。
+- 2026-08-30 后新增的玻璃控件、DWM 边框与匿名优先解析有提交及测试代码；未找到当时的完整测试输出，不能沿用旧 76 项测试结果作为新版本验证结论。

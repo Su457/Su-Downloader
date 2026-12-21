@@ -1,6 +1,46 @@
 # Su Downloader Android 变更记录
 
-本文件记录 Android 客户端的用户可见变化。当前正式版本为 `v1.6.0`（`versionCode = 9`）。
+本文件记录 Android 客户端的用户可见变化。当前仓库版本配置仍为 `1.6.0`（`versionCode = 9`），Flutter 正式构建沿用原预览应用身份（`com.su.downloader.preview`）。最近可追溯的 GitHub 发布为 2026-08-30 的旧 Compose `v1.6.0`（`com.su.downloader`）。
+
+## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
+
+本节汇总旧 Compose `v1.6.0` 发布之后至 `844e481` 的已提交变化，Flutter 本地正式包仍使用 `1.6.0` / `9`。
+
+### 界面与交互
+
+- 迁移至 Flutter 界面，采用固定上游基线的 FlClash `v0.9.2` 公共组件与液态玻璃着色器；`ce74bdc` 正式移除旧 Jetpack Compose 界面源码并将 `MainActivity` 切换为 `FlutterActivity`，下载引擎、队列、历史、配置与认证仍完全由 Kotlin 原生层托管。
+- 外观与主题系统大幅扩展：支持跟随系统/浅色/深色与纯黑（AMOLED）模式、预设与自定义主题色板（最多保存 32 个颜色）、4 种色彩风格（`vivid`/`tinted`/`soft`/`monochrome`）、Material You 动态取色（Android 12+）、3 档玻璃材质（无/标准/极效）、导航切换动画（淡入/滑动）、`0.85`–`1.4` 连续字号缩放以及外观页迷你预览。
+- 下载、历史和设置三个主页面保持常驻，通过底部 `NavigationDock` 切换；设置改用分组列表与浮动单选菜单，文本/数字输入采用按内容收缩的编辑面板并统一键盘避让。
+- 下载与历史卡片统一复用长按菜单（空间允许时优先在卡片下方展开）；历史封面点击播放/打开媒体、正文点击查看历史详情（链接、路径、时间、大小、状态、错误及画质/格式），删除明确区分“仅删除记录”和“删除记录与文件”。
+- 优化新建下载面板交互：分享文案在解析开始后自动回填为归一化纯链接；下载内容、清晰度与格式改用浮动选择菜单并将音频与格式分开呈现；清晰展示图片/视频/实况/GIF 数量并恢复实况“智能下载（推荐）”与“全部原始内容”区分；未知文件大小不再显示为 `0 B`。
+- 恢复单行链接输入框及右侧粘贴按钮；面板打开且输入为空时自动检测剪贴板，提示一键填入提取出的链接。
+- 历史分类支持左右滑动切换，与横向滚动分段控件和果冻式拉伸回弹指示条实时联动，窄屏下选中项自动滚入视野，同时保留搜索词与各分类各自的滚动位置。
+- 修复冷启动首帧主题闪变：启动时暂缓 Flutter 首帧以等待原生配置与动态取色（带超时兜底），并将派生页面背景色同步到独立启动主题缓存供原生过渡窗口使用。
+
+### 抖音解析、登录与性能
+
+- 新增原生隐藏 WebView 桌面网页播放器高清解析（`DouyinWebResolver`）与 `DOUYIN_WEB` 下载后端，下载端通过临时 `douyin-web-info.json` 复用 yt-dlp，图集继续保留 `DouyinGallery` 专用路径。
+- 强化作品目标校验与缓存约束：严格校验目标作品 ID 与规范链接，禁止缓存首页/推荐页或错配作品的资源，防止下载到非目标视频。
+- 解决抖音解析期间后台发声问题：支持静音能力的隐藏 WebView 先开启静音再允许自动播放，旧版 WebView 继续要求播放手势。
+- 修复桌面解析超时、加载失败或持续验证后未切换备用线路的问题：复用短链跳转结果并校验作品 ID，桌面尝试上限 45 秒，失败后对已识别视频尝试移动分享页（上限 8 秒），最终进入 yt-dlp 回退时至少预留 15 秒；用户取消立即中止后续线路，图集保持专用分流。
+- 2026-12-21（`844e481`）进一步优化桌面网页解析稳定性并补充失败现场诊断：明确的视频链接跳过无签名前置 `detail` 接口请求以减少 HTTP 403 与桌面页降级风险；离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口，桌面 UA 与 `UserAgentMetadata` 动态对齐真实 WebView Chrome 主版本号并保持动态桌面 UA 高清缓存优先级；补充验证路由识别、偏离目标或卡在未完成状态时的受控单次自动重载与重载后早退逻辑，忽略 `stopLoading` 触发的旧页面 `onPageFinished`；在 `DouyinTiming` 汇总中记录脱敏诊断与重载/早退统计。
+- Flutter 首帧显示后，在前台主线程空闲时通过 `WebViewWarmUp` 异步预热 WebView 内核（每进程仅尝试一次，切后台时取消待执行预热，不提前打开抖音网页），并由 `DouyinParseTiming` 记录全流程各阶段耗时、预热状态与前台会话连续性（不含 URL、作品 ID 或页面文本）。
+- 升级内置 WebView 登录与 Cookie 导出：Flutter `LoginPage` 嵌入原生 `LoginPlatformView`；支持 `GET_COOKIE_INFO` 的设备通过 `CookieManagerCompat.getCookieInfo()` 导出含 `HttpOnly`（`#HttpOnly_`）、`Secure`、路径与真实过期时间的 Netscape `cookies.txt`（旧设备兼容回退）；设置页新增“抖音自动获取 Cookie”开关（默认开启）。
+
+### 本地正式包与数据
+
+- 2026-12-20（`8442813`）移除独立 `preview` 构建类型，将 Flutter 正式构建统一为签名 Release：桌面名称显示 `Su Downloader`，沿用 `com.su.downloader.preview` 包名与原预览签名，直接覆盖安装即可保留原 Flutter 预览版数据。
+- `android/封装.bat` 从构建元数据读取版本号，输出 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。
+- 原 GitHub `v1.6.0` Compose 安装包使用 `com.su.downloader`，可与 Flutter 版共存，应用数据相互独立。
+
+### 验证记录
+
+- 2026-10-26 反馈修复：Flutter 23 项、Android 78 项测试通过，预览/Debug 构建通过；独立模拟器验证单次解析、本地 MP4 下载、历史查询和仅删记录。详见 [反馈记录](../docs/development/android-flutter-feedback-20261026.md)。
+- 2026-10-27 启动主题修复：Flutter 31 项、Kotlin 91 项测试通过，预览构建、vital lint 与浅色/深色/纯黑三种首帧模拟渲染通过。详见 [启动主题记录](../docs/development/android-startup-theme-20261027.md)。
+- 2026-12-21 现存四组 Kotlin 单元测试报告共 68 项（`DouyinGalleryTest` 7、`DouyinParseTimingTest` 6、`DouyinWebResolverTest` 33、`YdlEngineRequestTest` 22），0 失败、0 错误、0 跳过。同日只读核验两份本地 Flutter 签名 APK（12 月 20 日 `dist/` 产物与 12 月 21 日 Gradle Release 输出），v2 签名和包信息均通过；文件、哈希、报告统计及源码绑定限制见 [Android 开发记录](../docs/Android开发记录.md)。
+- 12 月完整 Flutter/Kotlin/JS/Lint 全量组合、真机覆盖升级/实站点回归及新的 GitHub Release 资产仍待补充记录。
+
+追溯：`97f2c3e`、`257ee57`、`822cf46`、`ce74bdc`、`d97c250`、`e92cde3`、`8ab625b`、`48d5e93`、`7f0c309`、`8522afd`、`627e337`、`17b3439`、`17276b4`、`8442813`、`c6f574f`、`052a970`、`82956a9`、`844e481`。完整开发记录与本地核验见 [Android 开发记录](../docs/Android开发记录.md)。
 
 ## 1.6.0（2026-08-30）
 

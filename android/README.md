@@ -14,20 +14,21 @@
 ## 功能(与桌面版对齐)
 
 - 下载队列:并发槽位(默认 2,可调 1–10)、暂停/继续(断点续传)/取消/重试/删除
-- 新建任务:粘贴链接 → 解析封面/标题/作者/时长/预估大小 → 选内容(仅视频/视频+字幕/仅音频/MP3)、
+- 新建任务:粘贴链接或一键填入剪贴板建议 → 解析封面/标题/作者/时长/预估大小 → 选内容(仅视频/视频+字幕/仅音频/MP3)、
   画质(自动最佳、2160p–480p)、格式(MP4/MKV/WEBM/MP3/FLAC)
+- 抖音视频:隐藏静音 WebView 桌面网页高清优先(自动适配视口与 Chrome UA/元数据,异常或偏离目标时受控单次重载),已识别视频支持移动分享页和 yt-dlp 备用线路,严格校验作品 ID;实际画质取决于原资源与站点返回
 - 抖音图集:支持普通图集、GIF、实况图与混合图集；实况图可智能生成标准 Motion Photo 或 vivo/iQOO 相册格式；vivo/iQOO 输出会校正封面 EXIF、视频像素方向和 Display Matrix
 - X/Twitter 多媒体:支持多图、多视频、图文混合及循环动图，MP4 动图可转换为标准 GIF
 - GIF 输出控制:MP4 循环动图可按 5/10/20 MB 或自定义目标逐档压缩，并显示预估范围、压缩档和未达目标提示；原始 GIF 保持原文件
 - 小红书图文:支持单图、多图、实况图和静态/实况混合图集；优先保存无水印原图，单个资源失败时自动刷新地址重试并继续保存其余内容；视频笔记继续使用 yt-dlp 下载；实况内容可智能生成标准 Motion Photo 或 vivo/iQOO 相册格式
-- 历史记录:SQLite 存储(表结构与桌面版完全一致)、搜索、类型/状态筛选、失败重试、清空已结束
-- 页面交互:下载/历史/设置使用横向 Pager 与底部导航联动，保留各页滚动位置；历史支持下拉聚焦搜索、互斥左滑操作和明确的记录/文件删除确认
+- 历史记录:原生 SQLite 存储、搜索、类型/状态筛选、历史详情、失败重试、清空已结束
+- 页面交互:Flutter 底部 NavigationDock 切换下载/历史/设置，保留各页状态；历史分类支持左右滑动、分段指示条联动、搜索及滚动位置保留，使用长按菜单和明确的记录/文件删除确认
 - 设置:并发/重试/限速/站点自动分类/文件冲突策略(自动重命名·覆盖·跳过)/默认画质格式、
   代理(HTTP/HTTPS/SOCKS4/5)、yt-dlp 高级参数
 - **智能代理分流**:Bilibili、抖音、小红书等国内页面与 CDN 默认直连；海外站点、在线封面、登录 WebView 和 yt-dlp 在线更新在代理开启时按统一规则分流
-- **内置登录**:WebView 登录 YouTube/Bilibili/X/抖音/小红书及自定义站点并保存 cookies.txt；小红书使用电脑端网页模式，其他站点保持移动端模式
+- **内置登录**:Flutter 嵌入原生 WebView 登录 YouTube/Bilibili/X/抖音/小红书及自定义站点,支持导出含 `HttpOnly`/`Secure`/路径与真实过期时间的 `cookies.txt`(旧版 WebView 自动兼容回退);小红书使用电脑端网页模式,抖音提供自动获取 Cookie 开关,其他站点保持移动端模式
 - **前台服务**:常驻进度通知(暂停/取消按钮)、解析结果通知,息屏继续下载,重启后恢复未完成任务
-- **主题调色**:8 套预设主题色 + Material You 动态取色(Android 12+)+ 深色/浅色/跟随系统
+- **外观与主题**:跟随系统/浅色/深色与纯黑(AMOLED)模式、8 套默认色与最多 32 个自定义主题色、4 种色彩风格(`vivid`/`tinted`/`soft`/`monochrome`)、Material You 动态取色(Android 12+)、3 档玻璃材质(无/标准/极效)、淡入/滑动导航动画与 `0.85`–`1.4` 连续字号缩放
 - yt-dlp 在线升级(设置 → 引擎 → 检查更新)
 
 ## 存储
@@ -74,7 +75,7 @@ android/
 │       ├── engine/              # yt-dlp、抖音/X/小红书多资源、代理分流、GIF/Motion Photo 与下载队列
 │       ├── service/             # 前台服务与通知
 │       └── platform/            # 连接 ../flutter_ui/lib 与原生功能
-├── tools/                       # JDK / Android SDK / Gradle(便携)
+├── tools/                       # JDK / Android SDK / Gradle / Flutter(便携)
 ├── keystore/                    # 签名密钥
 └── dist/SuDownloader-Flutter-v<版本号>.apk   # 交付物
 ```
@@ -91,4 +92,4 @@ android/
 
 ## 变更记录
 
-当前开发内容、修复项目和真机验证状态见 [`CHANGELOG.md`](CHANGELOG.md)；`v1.6.0` 的完整发布说明见 [`../docs/releases/v1.6.0.md`](../docs/releases/v1.6.0.md)，上一版 `v1.5.0` 记录继续保留在 [`../docs/releases/v1.5.0.md`](../docs/releases/v1.5.0.md)。
+当前开发内容、修复项目和真机验证状态见 [CHANGELOG.md](CHANGELOG.md)、[Android 开发记录](../docs/Android开发记录.md) 与 [Flutter 迁移记录](../docs/development/android-flutter-migration.md)；`v1.6.0` 的完整发布说明见 [`../docs/releases/v1.6.0.md`](../docs/releases/v1.6.0.md)，上一版 `v1.5.0` 记录继续保留在 [`../docs/releases/v1.5.0.md`](../docs/releases/v1.5.0.md)。
