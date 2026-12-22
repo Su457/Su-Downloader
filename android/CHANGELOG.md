@@ -2,13 +2,14 @@
 
 本文件记录 Android 客户端的用户可见变化。当前仓库版本配置为 `1.6.3`（`versionCode = 12`），Flutter 正式构建沿用原预览应用身份（`com.su.downloader.preview`）。最近可追溯的 GitHub 发布为 2026-08-30 的旧 Compose `v1.6.0`（`com.su.downloader`）。
 
-## 1.6.3（2026-12-21 至 2026-12-22，本地 Flutter 正式构建配置）
+## 1.6.3（2026-12-21 至 2026-12-23，本地 Flutter 正式构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `6634ca4` 的已提交变化。
+本节汇总 `d070623`（`844e481` 文档同步）之后至 `67740b4` 的已提交变化。
 
 ### 解析与网络
 
 - **X 图片与图文解析修复及单视频/GIF 直出（`f36a657`、`d658fe1`）**：将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并在 401/403/429 时自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404；随后扩展单视频与单 GIF 识别（`animated_gif`、`hasPlayableUrl`、`maxBitrate`），有可用播放地址时直接返回元数据并估算体积，免去解析阶段额外启动 `yt-dlp`（下载仍交由 `YTDLP`，无可用地址或纯文本推文继续回退）。
+- **X 多 GIF 与混排下载（`67740b4`）**：修复多 GIF 被归为多视频、图片与 GIF 混排时漏项的问题。混合内容可选“仅图片”“仅 GIF”或“仅视频”。动图逐个转成 GIF，可按单个文件设置压缩目标；筛选后仍按推文原顺序编号。
 - **TLS 瞬断重试与摘要日志（`f36a657`）**：`YdlEngine` 补齐 TLS 意外 EOF（`unexpected_eof_while_reading`、`eof occurred in violation of protocol`、`unexpected eof`）及握手超时瞬断重试，并将解析失败摘要提升至警告日志。
 - **抖音极速优先（720p）解析模式与短链预检复用（`aa1671f`、`c390c73`）**：在设置页「引擎与高级」分组新增 `douyinParseMode`（`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）及说明文案；极速模式直取移动分享页 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView），并与高清缓存双向隔离（`ParseCacheKey` 纳入 `douyinParseMode`）；`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接复用以消除重复分享页请求；下载阶段支持复用已缓存的移动回退结果避免重开 WebView；新建下载面板点击「用高清重解析」（`forceDouyinHd`）时优先复用已解析的规范链接跳过二次短链跳转。
 - **代理隔离、冷启动 WebView 污染修复与抖音静默验证空壳提前重载（`6634ca4`）**：将 `WebViewProxyPolicy` 改为按需租约制（仅外网登录页启用 WebView 代理，国内解析与登录等待直连就绪）；`ProxyPolicy` 补齐国内字节系/抖音 CDN 与 SDK 直连后缀（不影响海外与 TikTok），并将 `withUpdateProxy` 改为作用域 `ProxySelector` 以根治启动时 `yt-dlp` 更新写入全局代理属性污染 Chromium WebView 的问题；`DouyinWebResolver` 新增静默验证空壳双采样检测与满 5s 提前重载（`silentVerifyShell`，保留 12s `noFinish` 兜底与防误杀），补充跳偏页 `off-target` 即时识别与重载重置 `pollCount`；`DouyinTiming` 与 `WebViewWarmUp` 完成日志提升为 `Log.i`。
@@ -25,9 +26,10 @@
 - 2026-12-22 在 `c390c73` 上执行完整离线验证：Android `testDebugUnitTest` **140 项通过**（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **44 项通过**；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 **0 问题**（仅第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 **28 项通过**。
 - 分批验证：`5b3ecb5`、`5fc7b96` 与 `aa1671f` 均已通过各自阶段的 Android 与 Flutter 离线测试。
 - 2026-12-22 在 `6634ca4` 上执行离线验证与真机抖音实测：Android `testDebugUnitTest` **153 项通过**（0 失败）、`lintDebug` **0 错误 0 警告**、Douyin JS 单测 **28 项通过**；签名 Release APK 覆盖安装至测试机（`com.su.downloader.preview`，保留用户数据，`base.apk` SHA-256 `ad2ae2f5...`），在应用内代理持续开启下抖音冷/热高清解析均通过（`ready:loading, render:0` 与 `yt-dlp` 更新报错归零）。
+- `67740b4` 的离线验证：Android `testDebugUnitTest` **158 项通过**，Flutter `flutter test --no-pub` **46 项通过**，`dart analyze lib test` 未发现问题。本地无声 MP4 样例验证了两项动图转 GIF、普通视频保留 MP4。
 - 待补充：X / YouTube / TikTok 等外网站点真机回归与 GitHub Release 资产。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 

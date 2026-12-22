@@ -4,7 +4,7 @@
 
 ## 记录基线
 
-- 2026-12-22 更新。已提交实现核对至代码提交 `6634ca4`（当前分支 `codex/android-flutter-ui`）。
+- 2026-12-23 更新。已提交实现核对至代码提交 `67740b4`（当前分支 `codex/android-flutter-ui`）。
 - 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`；当前仓库版本配置已升至 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
@@ -104,11 +104,11 @@ flutter_ui/
 
 ### X/Twitter 多媒体与 GIF
 
-- `TwitterMedia` 识别 `x.com`、`twitter.com` 状态链接，支持多图、多视频和图文混合内容。
+- `TwitterMedia` 识别 `x.com`、`twitter.com` 状态链接，支持多图、多 GIF、多视频及三类媒体混排。
 - 2026-12-21（`f36a657`）起将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并支持 401/403/429 自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404。同期 `YdlEngine` 补齐 TLS 意外 EOF 与握手超时瞬断重试，并将解析失败摘要提升至警告日志。2026-12-22（`d658fe1`）进一步在 GraphQL/`fxtwitter` 中识别 `animated_gif` 并提取可用播放地址与最高码率，单视频与单 GIF 有可用流时直接返回 `ParsedVideo`（下载仍走 `DownloadBackend.YTDLP`），省去解析阶段额外启动 `yt-dlp`。
-- 图片由专用下载逻辑保存原图，视频继续通过 yt-dlp 播放列表下载；两类资源统一进入队列进度、暂停/取消、历史和恢复链路。
+- 2026-12-23（`67740b4`）起，集合按媒体清单逐项下载。图片保存原图，动态资源按各自的播放地址交给 yt-dlp，`GifConverter` 将动图逐个转为 GIF。待恢复任务与历史选项新增 `twitter_keys`，不持久化临时播放地址；无此字段的旧任务重新获取清单。
 - `YdlEngine.mediaKindForYtdlp()` 根据 X 的 `tweet_video` 路径及 GIF 扩展名识别循环动图，避免把普通 X 视频误判为 GIF。
-- 新建任务页固定 GIF 输出和集合任务格式，队列页与历史页显示 GIF、多视频和混合媒体类型及资源数量。
+- 新建任务页分别显示图片、视频与 GIF 数量。X 混排任务支持 `GIF_ONLY`；`MOTION_ONLY` 仅选普通视频。筛选后保留原始序号，历史详情按所选内容显示格式。
 - `v1.6.0` 对非原始 GIF 显示源大小、预计输出范围和压缩档；任务可固化压缩开关与目标字节。原始 GIF 不重新编码，结果扫描已补充 `.gif` 扩展名。
 
 ### 小红书图文与实况媒体（v1.5.0）
@@ -397,6 +397,12 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - `6634ca4`：`WebViewProxyPolicy` 改为按需租约制并修复并发同步竞态；`ProxyPolicy` 补齐国内字节系直连后缀并将 `withUpdateProxy` 改为作用域 `ProxySelector` 修复冷启动代理污染；`DouyinWebResolver` 新增静默验证空壳双采样提前重载（`silentVerifyShell`）与跳偏页即时识别；`DouyinTiming` 与 `WebViewWarmUp` 日志提升至 `Log.i`。
 - 验证（2026-12-22，`6634ca4`）：Android `testDebugUnitTest` 153 项通过（0 失败）、`lintDebug` 0 错误 0 警告、Douyin JS 单测 28 项通过；签名 Release APK 覆盖安装至测试机（`com.su.downloader.preview`，保留用户数据，`base.apk` SHA-256 `ad2ae2f5...` 与本地产物一致），应用内代理持续开启下抖音冷/热高清实测通过，冷启动代理卡死与 `yt-dlp` 更新报错归零。
 
+### X 多 GIF 与混合媒体下载（2026-12-23）
+
+- `67740b4`：修复多 GIF 被归为视频、混排时按视频数截断资源的问题。主接口信息不足时按标识补齐所选项，不按备用接口的返回位置替换。匹配失败、标识重复或输出校验失败时不报告完成。
+- 离线验证：Android `testDebugUnitTest` 158 项通过（0 失败、0 错误、0 跳过），Flutter `flutter test --no-pub` 46 项通过。`dart analyze lib test` 无问题；全模块分析仍有第三方 `packages/dynamic_color/` 的 12 条既有弃用提示。
+- 本地验证：在隔离临时目录通过本机 HTTP 服务提供无声 MP4，用桌面 yt-dlp 和 FFmpeg 按“GIF、视频、GIF”顺序验证下载与转换参数，得到两个 GIF 和一个 MP4。用户反馈可用，未记录具体真机样本、覆盖组合或 APK 校验值。
+
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
 核验时间为 2026-12-21，仅使用现存产物与测试报告，没有重新构建或运行测试。
@@ -468,6 +474,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-22 04:04 | `d658fe1` | 优化 X 单视频与单 GIF 解析直出元数据，免去解析阶段额外启动 `yt-dlp`。 |
 | 2026-12-22 04:04 | `c390c73` | 优化抖音短链逐跳预检复用、极速模式 HTML 去重请求、下载阶段缓存复用与「用高清重解析」规范链接复用。 |
 | 2026-12-22 22:19 | `6634ca4` | `WebViewProxyPolicy` 改为按需租约制，`ProxyPolicy` 补齐国内字节系直连并改用作用域 `ProxySelector` 修复冷启动污染，`DouyinWebResolver` 新增静默验证空壳双采样提前重载与 `Log.i` 耗时日志。 |
+| 2026-12-23 00:22 | `67740b4` | 修复 X 多 GIF 误识别及混排漏下载，按清单逐项匹配、转换和校验，同步更新 Flutter 筛选、任务恢复与历史格式。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

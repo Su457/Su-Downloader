@@ -12,7 +12,9 @@ Su Downloader 是 Windows 和 Android 上的视频、音频与图集下载管理
 
 **Android 升级前请确认应用身份。** Flutter 签名 Release 沿用预览版的 `com.su.downloader.preview`，旧 Compose 版使用 `com.su.downloader`。两者可同名共存，数据独立。要保留原 Flutter 数据，请用签名相同、版本兼容的安装包覆盖安装，勿先卸载或清除数据。
 
-[Android 构建配置](android/app/build.gradle.kts) 和 [Flutter 包配置](flutter_ui/pubspec.yaml) 在代码基线 `6634ca4` 对应 `1.6.3`（版本码 `12`）。本地配置不能证明已有对应发布包。旧 Compose 版可查阅 [v1.6.0 发布说明](docs/releases/v1.6.0.md)、[GitHub 安装包](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) 和 [v1.5.0 发布说明](docs/releases/v1.5.0.md)。
+[Android 构建配置](android/app/build.gradle.kts) 和 [Flutter 包配置](flutter_ui/pubspec.yaml) 在代码基线 `67740b4` 对应 `1.6.3`（版本码 `12`）。本地配置不能证明已有对应发布包。旧 Compose 版可查阅 [v1.6.0 发布说明](docs/releases/v1.6.0.md)、[GitHub 安装包](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) 和 [v1.5.0 发布说明](docs/releases/v1.5.0.md)。
+
+Android 版已修复 X 多 GIF 被识别为视频、混排推文漏下载的问题。可按类型筛选并将动图保存为 GIF，见 [Android 下载指南](android/README.md#各类媒体的处理方式)。
 
 ## 快速开始
 

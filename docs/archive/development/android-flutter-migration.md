@@ -11,7 +11,7 @@ UI reference: FlClash v0.9.2, commit `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7`.
 
 ## Implementation and delivery timeline
 
-Updated 2026-12-22 against the committed code at `6634ca4`.
+Updated 2026-12-23 against the committed code at `67740b4`.
 
 | Date | Commit | Implementation |
 | --- | --- | --- |
@@ -34,6 +34,7 @@ Updated 2026-12-22 against the committed code at `6634ca4`.
 | 2026-12-22 | `d658fe1` | Extended `TwitterMedia` GraphQL/`fxtwitter` parsing to return direct metadata for single videos and single GIFs (still downloaded via `YTDLP`), avoiding an extra `yt-dlp` parse process. |
 | 2026-12-22 | `c390c73` | Switched Douyin short-link resolution to manual hop-by-hop preflight (early stop for HD/gallery, bounded HTML capture and reuse for fast mode with 4s/6s timeouts), reused cached mobile fallback during download resolve, and passed canonical URLs on one-shot HD re-parse. |
 | 2026-12-22 | `6634ca4` | Converted `WebViewProxyPolicy` to a lease-based controller (enabling WebView proxy only for overseas login), added domestic ByteDance CDN/SDK bypass suffixes and switched `ProxyPolicy.withUpdateProxy` to a scoped `ProxySelector` to eliminate cold-start Chromium proxy poisoning, added double-sampled early reload (`silentVerifyShell`) for Douyin desktop silent-verify shells, and upgraded `DouyinTiming`/`WebViewWarmUp` logs to `Log.i`. |
+| 2026-12-23 | `67740b4` | Separated GIF and video counts in X collections. The new-task sheet supports `GIF_ONLY` and per-file compression. Kotlin matches selected items by media identity and preserves their original numbering across retries. |
 
 ## Current integration
 
@@ -100,3 +101,7 @@ reports refer to the build variants available at those commits.
   enabled. Overseas real-site regression (X, YouTube, TikTok) and GitHub Release
   assets remain open; GitHub v1.6.0 continues to document the historic Compose
   release.
+- For `67740b4` (2026-12-23), 158 Android unit tests and 46 Flutter tests passed.
+  The Flutter widget test confirms that selecting GIFs hides video quality and
+  sends `GIF_ONLY` to the host. `dart analyze lib test` reported no issues.
+  Local yt-dlp and FFmpeg checks used synthetic input, not a live X tweet.

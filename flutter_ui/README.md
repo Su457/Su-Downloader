@@ -28,6 +28,7 @@ The [build script](../android/build.bat) loads the portable environment, runs `f
 On startup or reconnection, Dart subscribes to events and requests a snapshot. It ignores older revisions so a late reply cannot overwrite newer state. The [history page](lib/pages/history_page.dart) watches `historyRevision` and fetches matching records separately.
 
 - **Parsing.** The [new-task sheet](lib/pages/new_task_sheet.dart) passes the current parse generation with `enqueue`. Dart clears draft options when the generation changes. [DownloadActions](../android/app/src/main/java/com/su/downloader/platform/DownloadActions.kt) rejects stale or duplicate submissions.
+- **X collections.** For `TWITTER_MEDIA`, [media options](lib/media_options.dart) count GIFs separately from photos and videos. `GIF_ONLY` selects animated GIFs and `MOTION_ONLY` selects ordinary videos. The GIF size target applies to each file. Other gallery backends can already include GIFs in `imageCount`; do not add `gifCount` to their totals.
 - **Task and file actions.** Queue actions use `taskId`. History actions use the numeric record ID. For deletion, `withFiles` is a separate user choice. Kotlin looks up the stored path and checks for active use before deleting files. Clearing finished history preserves the media.
 - **Login.** The [login page](lib/pages/login_page.dart) embeds an Android WebView. A per-view channel, `com.su.downloader/login/<id>`, handles status, save, reload and back. The UI receives credential summaries. Keep raw cookies out of Dart, test output and logs. Use `clearSiteCookies` for one site and reserve `clearCookies` for a confirmed global clear.
 
@@ -66,7 +67,7 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `6634ca4` (2026-12-22).
+> Snapshot of the implementation and test results at `67740b4` (2026-12-23).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations. Appearance
@@ -88,9 +89,6 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`6634ca4` (2026-12-22). At `6634ca4`, Android offline checks pass 153 Kotlin
-unit tests, `lintDebug` with zero errors/warnings and 28 Douyin JS tests;
-Flutter-side checks were last run at `c390c73` (with `flutter_ui/` unchanged
-since) and passed 44 Flutter tests with zero `flutter analyze --no-pub` issues
-under `lib/` and `test/`. The October check results apply to their respective
-preview builds.
+`67740b4` (2026-12-23). For that change, 158 Android unit tests and 46 Flutter
+tests passed. `dart analyze lib test` reported no issues. Earlier lint, Douyin JS
+and device checks apply to the revisions listed in the migration record.
