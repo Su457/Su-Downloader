@@ -1,4 +1,6 @@
-# Windows 开发记录
+# Windows 开发记录（归档）
+
+> 本文保留截至 2026-12-22 的实现和验证快照。现行说明见 [Windows 指南](../../windows/README.md)和[架构说明](../架构说明.md)。
 
 ## 记录基线
 
@@ -106,11 +108,13 @@ windows/
   → 用户选择类型、画质、格式、字幕、目录与冲突策略
   → 创建 DownloadTask
   → QueueManager.add_task()
-  → 并发槽位可用时创建 DownloadWorker/QThread
-  → build_ydl_options()
-  → 网页高清源：yt_dlp.YoutubeDL.process_ie_result(download=True)
-    普通/回退源：yt_dlp.YoutubeDL.extract_info(download=True)
-  → FFmpeg 后处理（按任务需要）
+  → 并发槽位可用时创建 QThread，并按任务类型分发
+      ├─ 图集 → GalleryDownloadWorker → 保存图集目录，直接进入结果处理
+      └─ 其他任务 → DownloadWorker
+          → build_ydl_options()
+          → 网页高清源：yt_dlp.YoutubeDL.process_ie_result(download=True)
+            普通/回退源：yt_dlp.YoutubeDL.extract_info(download=True)
+          → FFmpeg 后处理（按任务需要）
   → 更新 SQLite 历史与 UI/系统通知
 ```
 

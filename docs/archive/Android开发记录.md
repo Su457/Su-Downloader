@@ -1,8 +1,10 @@
-# Android 开发记录
+# Android 开发记录（归档）
+
+> 本文保留截至 2026-12-22 的开发和验证快照。现行说明见 [Android 指南](../../android/README.md)和[架构说明](../架构说明.md)。
 
 ## 记录基线
 
-- 2026-12-22 更新。已提交实现核对至 HEAD `c390c73`（当前分支 `codex/android-flutter-ui`）。
+- 2026-12-22 更新。已提交实现核对至代码提交 `c390c73`（当前分支 `codex/android-flutter-ui`）。
 - 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`；当前仓库版本配置已升至 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
@@ -74,7 +76,7 @@ flutter_ui/
 - `MainActivity` 注册 `FlutterBridge`；Dart 侧 `NativeApi` 通过 `com.su.downloader/ui` 命令通道与 `com.su.downloader/ui_events` 事件通道向原生请求操作并订阅完整状态快照。状态转换即时推送，纯进度更新以 100 ms 合并；界面重连时自动重新同步快照。
 - 原生 `SuApp` 持有配置、队列、历史和 `DownloadActions`；界面销毁仅解除桥接订阅，下载和持久化仍由原生管理。`DownloadActions` 按解析代次创建任务，取消、替换链接或重新解析时旧结果不能覆盖当前任务；`HistoryFilePlan` 与 `MediaFiles` 负责按记录 ID 安全解析和执行媒体打开、缩略图读取及文件删除。
 - 下载和历史统一复用长按菜单（空间允许时优先在卡片下方弹出）；历史封面用于打开文件、正文查看历史详情，删除按记录 ID 解析本地路径并明确区分“仅删除记录”与“删除记录与文件”。历史分类使用 `PageView` 与可滚动分段控件及果冻式指示条同步，保留各类别滚动位置与搜索条件。
-- 外观系统基于 FlClash `v0.9.2`（GPL-3.0）公共组件、液态玻璃着色器与本地适配的 `dynamic_color` `2.1.0`，支持主题模式、纯黑（AMOLED）、8 套默认色与最多 32 个自定义颜色（`themeColors` / `themeSeed`）、4 种色彩风格（`vivid`/`tinted`/`soft`/`monochrome`）、3 档玻璃材质（`none`/`standard`/`ultra`）、导航动画、`0.85`–`1.4` 连续字号缩放与迷你页面预览；新增配置键由 `ConfigStore` 持久化且兼容旧键。专项实施、回退与已确认验证见 [Flutter 迁移记录](development/android-flutter-migration.md) 和 [预览版反馈修复](development/android-flutter-feedback-20261026.md)。
+- 外观系统基于 FlClash `v0.9.2`（GPL-3.0）公共组件、液态玻璃着色器与本地适配的 `dynamic_color` `2.1.0`，支持主题模式、纯黑（AMOLED）、8 套默认色与最多 32 个自定义颜色（`themeColors` / `themeSeed`）、4 种色彩风格（`vivid`/`tinted`/`soft`/`monochrome`）、3 档玻璃材质（`none`/`standard`/`ultra`）、导航动画、`0.85`–`1.4` 连续字号缩放与迷你页面预览；新增配置键由 `ConfigStore` 持久化且兼容旧键。专项实施、回退与已确认验证见 [Flutter 迁移记录](../decisions/android-flutter-migration.md) 和 [预览版反馈修复](development/android-flutter-feedback-20261026.md)。
 
 ### yt-dlp Android 集成
 
@@ -355,7 +357,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - `48d5e93` 记录 12 项反馈及验证范围（Flutter 23 项、Android 78 项测试通过，预览/Debug 构建通过；模拟器单次解析、本地 MP4 下载、历史查询与仅删记录已验证，完整删除矩阵受模拟器宿主异常退出影响）。
 - `8522afd` 解决冷启动颜色闪变（其前序抖音解析收紧提交 `7f0c309` 同时作为启动修复前回退点 `backup/android-pre-startup-theme-20261027`）：延迟首帧以等待原生配置和动态取色，将派生主题色缓存到独立 SharedPreferences 并同步到原生过渡窗口与系统栏。专项记录确认 Flutter 31 项、Kotlin 91 项、预览构建/vital lint 与浅色/深色/纯黑三种首帧模拟渲染通过；手机冷/热启动仍待真机回归。
 
-详见 [Flutter 迁移记录](development/android-flutter-migration.md)、[反馈修复记录](development/android-flutter-feedback-20261026.md)、[启动主题记录](development/android-startup-theme-20261027.md)。
+详见 [Flutter 迁移记录](../decisions/android-flutter-migration.md)、[反馈修复记录](development/android-flutter-feedback-20261026.md)、[启动主题记录](development/android-startup-theme-20261027.md)。
 
 ### Flutter 正式打包与交互修复（2026-12-17 至 2026-12-20）
 

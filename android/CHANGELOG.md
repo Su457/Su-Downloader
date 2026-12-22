@@ -1,299 +1,39 @@
 # Su Downloader Android 变更记录
 
-本文件记录 Android 客户端的用户可见变化。当前仓库版本配置为 `1.6.3`（`versionCode = 12`），Flutter 正式构建沿用原预览应用身份（`com.su.downloader.preview`）。最近可追溯的 GitHub 发布为 2026-08-30 的旧 Compose `v1.6.0`（`com.su.downloader`）。
+这里按版本记录用户可见变化。安装与升级见 [Android 指南](README.md)，技术细节与验证结果见[优化记录](../docs/优化记录.md)和 [Android 开发归档](../docs/archive/Android开发记录.md)。
 
-## 1.6.3（2026-12-21 至 2026-12-22，本地 Flutter 正式构建配置）
+## 1.6.3（2026-12-21 至 2026-12-22，本地 Flutter 构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `c390c73` 的已提交变化。
+- 抖音新增极速优先（720p），保留默认高清优先。短链和下载可复用已有解析结果，极速结果可用规范链接单次高清重解析。
+- 修复 X 图片、图文混合及部分原图地址解析失败的问题。单视频和单动图可直接取得元数据，减少重复解析。补充网络瞬断重试。
+- 登录页可检查凭证状态和到期风险，支持按站点清除凭据。移除旧的抖音自动跳转开关，改善抖音扫码区、小红书桌面页面和双指缩放体验。
+- 新建任务面板按失败原因提供登录、网络、存储等操作指引和可展开的技术详情。
 
-### 解析与网络
+截至 `c390c73` 的记录包含离线验证。对应签名包构建、真机覆盖升级、实际站点回归、耗时改善和发布资产仍待确认。
 
-- **X 图片与图文解析修复及单视频/GIF 直出（`f36a657`、`d658fe1`）**：将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并在 401/403/429 时自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404；随后扩展单视频与单 GIF 识别（`animated_gif`、`hasPlayableUrl`、`maxBitrate`），有可用播放地址时直接返回元数据并估算体积，免去解析阶段额外启动 `yt-dlp`（下载仍交由 `YTDLP`，无可用地址或纯文本推文继续回退）。
-- **TLS 瞬断重试与摘要日志（`f36a657`）**：`YdlEngine` 补齐 TLS 意外 EOF（`unexpected_eof_while_reading`、`eof occurred in violation of protocol`、`unexpected eof`）及握手超时瞬断重试，并将解析失败摘要提升至警告日志。
-- **抖音极速优先（720p）解析模式与短链预检复用（`aa1671f`、`c390c73`）**：在设置页「引擎与高级」分组新增 `douyinParseMode`（`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）及说明文案；极速模式直取移动分享页 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView），并与高清缓存双向隔离（`ParseCacheKey` 纳入 `douyinParseMode`）；`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接复用以消除重复分享页请求；下载阶段支持复用已缓存的移动回退结果避免重开 WebView；新建下载面板点击「用高清重解析」（`forceDouyinHd`）时优先复用已解析的规范链接跳过二次短链跳转。
+## Flutter 迁移期（2026-10-25 至 2026-12-21）
 
-### 登录凭证与交互
+- 界面迁移到 Flutter，下载、历史和设置页保留各自状态。新增主题色、纯黑模式、动态取色、玻璃效果和连续字号调整，修复启动主题闪变。
+- 新建任务支持粘贴和剪贴板建议，历史分类可滑动并保留搜索与滚动位置。下载和历史共用长按菜单，删除时明确区分记录和文件。
+- 抖音支持网页高清解析、移动分享页和 yt-dlp 回退。加强作品校验、隐藏网页静音和异常恢复。改进 WebView 登录凭证保存。
+- Flutter 签名 Release 沿用预览版的安装身份，数据与旧 Compose 版独立。详见[迁移决策](../docs/decisions/android-flutter-migration.md)。
 
-- **凭证状态诊断与按站点精准清理（`5b3ecb5`）**：在 `CookieStore` 补齐抖音（`sessionid`/`sessionid_ss`）与小红书（`web_session`）必要认证规则，统一登录轮询与本地检查；区分 `valid`、`expiring`（7 天内到期）、`expired`、`incomplete`、`unverified`、`missing` 状态；过期条目仅保留用于本地诊断，`createYtdlpSnapshot()` 自动过滤过期与损坏条目；新增 `SiteCookieCleaner` 并以 `webViewLock` 序列化清理与导出，支持通过 `clearSiteCookies` 精准清除单个站点的本机与 WebView 数据而不波及兄弟站点。
-- **内置登录页交互与旧开关清理（`5b3ecb5`、`a6ecc9d`）**：移除旧的抖音自动跳转创作服务平台逻辑及 `autoAcquireDouyinCookie` 配置项；抖音与小红书均改用动态对齐本机 WebView Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`，开启混合内容兼容并放开 viewport 双指缩放；抖音登录页注入 1280px 桌面视口脚本并附带 `Accept-Language`，避免手机窄屏折叠扫码登录区；Flutter 登录页通过 `EagerGestureRecognizer` 让拖动与双指缩放优先交给 WebView（避免误触发右滑返回），展示各站点状态、到期时间、刷新与单站清除入口；设置页增加凭证过期/即将到期预警与 `yt-dlp` 更新结果提示。
-- **解析失败分类诊断与快捷引导卡片（`5fc7b96`）**：新增 `ParseDiagnosis` 将常见解析错误归类为认证、过期、访问限制、网络、代理、限流、作品已下架、存储权限、空间不足、链接不支持、引擎异常等类型，仅信任内置站点与合法 `http`/`https` 链接；`FlutterBridge` 新增受控 `openOriginal` 接口；新建下载面板将错误区升级为 `_ParseFailureCard`，按类型提供重新登录对应站点、检查代理、存储设置、检查引擎更新、打开原链接等快捷入口与可展开原始技术详情，底部主按钮出错时切换为「重试解析」。
+## 1.6.0（2026-08-30，Compose）
 
-### 版本与验证记录
+新增三页滑动导航、历史搜索与单卡片操作、GIF 目标体积压缩和实况合成进度。修复历史重试丢失 GIF 设置和旧系统兼容问题。详见 [v1.6.0 发布说明](../docs/releases/v1.6.0.md)。
 
-- Android（`build.gradle.kts`）与 Flutter（`pubspec.yaml`、`pubspec.lock`、关于页）版本更新为 `1.6.3` / `versionCode = 12`，其中 `pubspec.lock` 同步更新 `cupertino_ui`（`1.1.4` → `1.1.8`）与 `vector_math`（`2.4.3` → `2.4.4`）。
-- 2026-12-22 在 `c390c73` 上执行完整离线验证：Android `testDebugUnitTest` **140 项通过**（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **44 项通过**；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 **0 问题**（仅第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 **28 项通过**。
-- 分批验证：`5b3ecb5`、`5fc7b96` 与 `aa1671f` 均已通过各自阶段的 Android 与 Flutter 离线测试。
-- 待补充：对应 `c390c73` 的签名 Release APK 构建验证、真机覆盖安装/实站点回归、实测耗时数据及 GitHub Release 资产。
+## 1.5.0（2026-08-27，Compose）
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`。
+新增小红书图文与实况集合下载，统一代理分流，完善登录和媒体标识，修复 vivo/iQOO 实况照片方向及封面兼容问题。详见 [v1.5.0 发布说明](../docs/releases/v1.5.0.md)。
 
-## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
+## 早期版本
 
-本节汇总旧 Compose `v1.6.0` 发布之后至 `844e481` 的已提交变化，Flutter 本地正式包仍使用 `1.6.0` / `9`。
-
-### 界面与交互
-
-- 迁移至 Flutter 界面，采用固定上游基线的 FlClash `v0.9.2` 公共组件与液态玻璃着色器；`ce74bdc` 正式移除旧 Jetpack Compose 界面源码并将 `MainActivity` 切换为 `FlutterActivity`，下载引擎、队列、历史、配置与认证仍完全由 Kotlin 原生层托管。
-- 外观与主题系统大幅扩展：支持跟随系统/浅色/深色与纯黑（AMOLED）模式、预设与自定义主题色板（最多保存 32 个颜色）、4 种色彩风格（`vivid`/`tinted`/`soft`/`monochrome`）、Material You 动态取色（Android 12+）、3 档玻璃材质（无/标准/极效）、导航切换动画（淡入/滑动）、`0.85`–`1.4` 连续字号缩放以及外观页迷你预览。
-- 下载、历史和设置三个主页面保持常驻，通过底部 `NavigationDock` 切换；设置改用分组列表与浮动单选菜单，文本/数字输入采用按内容收缩的编辑面板并统一键盘避让。
-- 下载与历史卡片统一复用长按菜单（空间允许时优先在卡片下方展开）；历史封面点击播放/打开媒体、正文点击查看历史详情（链接、路径、时间、大小、状态、错误及画质/格式），删除明确区分“仅删除记录”和“删除记录与文件”。
-- 优化新建下载面板交互：分享文案在解析开始后自动回填为归一化纯链接；下载内容、清晰度与格式改用浮动选择菜单并将音频与格式分开呈现；清晰展示图片/视频/实况/GIF 数量并恢复实况“智能下载（推荐）”与“全部原始内容”区分；未知文件大小不再显示为 `0 B`。
-- 恢复单行链接输入框及右侧粘贴按钮；面板打开且输入为空时自动检测剪贴板，提示一键填入提取出的链接。
-- 历史分类支持左右滑动切换，与横向滚动分段控件和果冻式拉伸回弹指示条实时联动，窄屏下选中项自动滚入视野，同时保留搜索词与各分类各自的滚动位置。
-- 修复冷启动首帧主题闪变：启动时暂缓 Flutter 首帧以等待原生配置与动态取色（带超时兜底），并将派生页面背景色同步到独立启动主题缓存供原生过渡窗口使用。
-
-### 抖音解析、登录与性能
-
-- 新增原生隐藏 WebView 桌面网页播放器高清解析（`DouyinWebResolver`）与 `DOUYIN_WEB` 下载后端，下载端通过临时 `douyin-web-info.json` 复用 yt-dlp，图集继续保留 `DouyinGallery` 专用路径。
-- 强化作品目标校验与缓存约束：严格校验目标作品 ID 与规范链接，禁止缓存首页/推荐页或错配作品的资源，防止下载到非目标视频。
-- 解决抖音解析期间后台发声问题：支持静音能力的隐藏 WebView 先开启静音再允许自动播放，旧版 WebView 继续要求播放手势。
-- 修复桌面解析超时、加载失败或持续验证后未切换备用线路的问题：复用短链跳转结果并校验作品 ID，桌面尝试上限 45 秒，失败后对已识别视频尝试移动分享页（上限 8 秒），最终进入 yt-dlp 回退时至少预留 15 秒；用户取消立即中止后续线路，图集保持专用分流。
-- 2026-12-21（`844e481`）进一步优化桌面网页解析稳定性并补充失败现场诊断：明确的视频链接跳过无签名前置 `detail` 接口请求以减少 HTTP 403 与桌面页降级风险；离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口，桌面 UA 与 `UserAgentMetadata` 动态对齐真实 WebView Chrome 主版本号并保持动态桌面 UA 高清缓存优先级；补充验证路由识别、偏离目标或卡在未完成状态时的受控单次自动重载与重载后早退逻辑，忽略 `stopLoading` 触发的旧页面 `onPageFinished`；在 `DouyinTiming` 汇总中记录脱敏诊断与重载/早退统计。
-- Flutter 首帧显示后，在前台主线程空闲时通过 `WebViewWarmUp` 异步预热 WebView 内核（每进程仅尝试一次，切后台时取消待执行预热，不提前打开抖音网页），并由 `DouyinParseTiming` 记录全流程各阶段耗时、预热状态与前台会话连续性（不含 URL、作品 ID 或页面文本）。
-- 升级内置 WebView 登录与 Cookie 导出：Flutter `LoginPage` 嵌入原生 `LoginPlatformView`；支持 `GET_COOKIE_INFO` 的设备通过 `CookieManagerCompat.getCookieInfo()` 导出含 `HttpOnly`（`#HttpOnly_`）、`Secure`、路径与真实过期时间的 Netscape `cookies.txt`（旧设备兼容回退）；设置页当时新增“抖音自动获取 Cookie”开关（已于 2026-12-21 `5b3ecb5` 移除并改为统一的登录凭证诊断与按站点管理）。
-
-### 本地正式包与数据
-
-- 2026-12-20（`8442813`）移除独立 `preview` 构建类型，将 Flutter 正式构建统一为签名 Release：桌面名称显示 `Su Downloader`，沿用 `com.su.downloader.preview` 包名与原预览签名，直接覆盖安装即可保留原 Flutter 预览版数据。
-- `android/封装.bat` 从构建元数据读取版本号，输出 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。
-- 原 GitHub `v1.6.0` Compose 安装包使用 `com.su.downloader`，可与 Flutter 版共存，应用数据相互独立。
-
-### 验证记录
-
-- 2026-10-26 反馈修复：Flutter 23 项、Android 78 项测试通过，预览/Debug 构建通过；独立模拟器验证单次解析、本地 MP4 下载、历史查询和仅删记录。详见 [反馈记录](../docs/development/android-flutter-feedback-20261026.md)。
-- 2026-10-27 启动主题修复：Flutter 31 项、Kotlin 91 项测试通过，预览构建、vital lint 与浅色/深色/纯黑三种首帧模拟渲染通过。详见 [启动主题记录](../docs/development/android-startup-theme-20261027.md)。
-- 2026-12-21 现存四组 Kotlin 单元测试报告共 68 项（`DouyinGalleryTest` 7、`DouyinParseTimingTest` 6、`DouyinWebResolverTest` 33、`YdlEngineRequestTest` 22），0 失败、0 错误、0 跳过。同日只读核验两份本地 Flutter 签名 APK（12 月 20 日 `dist/` 产物与 12 月 21 日 Gradle Release 输出），v2 签名和包信息均通过；文件、哈希、报告统计及源码绑定限制见 [Android 开发记录](../docs/Android开发记录.md)。
-- 12 月完整 Flutter/Kotlin/JS/Lint 全量组合、真机覆盖升级/实站点回归及新的 GitHub Release 资产仍待补充记录。
-
-追溯：`97f2c3e`、`257ee57`、`822cf46`、`ce74bdc`、`d97c250`、`e92cde3`、`8ab625b`、`48d5e93`、`7f0c309`、`8522afd`、`627e337`、`17b3439`、`17276b4`、`8442813`、`c6f574f`、`052a970`、`82956a9`、`844e481`。完整开发记录与本地核验见 [Android 开发记录](../docs/Android开发记录.md)。
-
-## 1.6.0（2026-08-30）
-
-### 新增
-
-- 下载、历史和设置三页改用 Jetpack Compose `HorizontalPager`；手势滑页和底部导航使用同一 Pager 状态，选中项始终同步。
-- 三页分别保留 `LazyListState`/`ScrollState`，横向切换后恢复原滚动位置；相邻页面保持预加载。
-- 历史页新增顶部下拉聚焦搜索：列表已在顶部时继续下拉并松手，会定位搜索框、请求焦点并唤起键盘。
-- 历史卡片左滑操作改为单卡互斥；列表滚动、横向切页、点击卡片或外部区域时自动收起。
-- MP4 循环动图新增 GIF 目标体积压缩，可选 5 MB、10 MB、20 MB 或 1～200 MB 自定义目标。
-- GIF 任务新增源格式/大小、预计输出区间、当前压缩档和最终未达目标提示。
-- 抖音、小红书实况照片后处理新增 `合成实况 x/y` 阶段进度。
-
-### 完善
-
-- 移除旧的顶层自定义横向指针手势和三页导航栈跳转，统一交由 Pager 处理页面拖动和动画。
-- 历史搜索词和筛选条件使用可保存 Compose 状态，页面重组后继续保留。
-- 清空历史和删除单条记录改用统一自定义确认弹窗；明确区分“仅删除记录”和“删除记录与文件”，并提示同名字幕会随文件删除。
-- GIF 标准转换继续使用最高 1080px、20 fps、256 色；压缩模式依据目标从 1080p/20 fps 逐步降低到 320p/10 fps。
-- GIF 压缩最多尝试两档，首档超过目标时再执行下一档，并保留有效结果中体积更小的文件；异常或取消时清理所有隐藏 `.part.gif` 候选。
-- GIF 转换阶段显示目标体积；无法达到目标时仍保留有效 GIF，并在完成状态明确说明。
-- 实况合成失败继续保留原始图片和动态视频，单组失败不阻断后续组合。
-
-### 修复
-
-- 修复顶层切页手势与历史记录卡片左滑手势竞争的问题。
-- 修复横向切换页面后队列、历史和设置滚动位置丢失的问题。
-- 修复多个历史卡片操作区可能同时保持展开的问题。
-- 修复 GIF 压缩开关和目标大小未写入待恢复任务及历史记录，导致重启/重新下载后配置丢失的问题。
-- 修复重新下载 GIF 历史任务时格式可能回落到 MP4 的问题。
-- 修复来源本身为 GIF 时，下载已成功但 `YdlEngine.findResultFile()` 未把 `.gif` 识别为媒体结果的问题。
-- 修复发布首轮 Lint 发现的最低系统兼容问题：新 GIF 子进程清理调用 API 26 的 `Process.isAlive()`/`destroyForcibly()`，与 `minSdk 24` 冲突；现恢复使用 API 24 可用的 `Process.destroy()`。
-
-### 内部更改
-
-- `DownloadTask` 新增 `gifCompressionEnabled`、`gifTargetBytes`；`PendingTasks` 与 `HistoryDb` 同步持久化，旧记录默认关闭压缩并使用 10 MB 目标。
-- `GifCompression` 集中管理目标字节换算、压缩档选择、最多两次尝试和输出区间估算。
-- `DouyinGallery`、`XiaohongshuMedia` 增加实况合成进度回调，`QueueManager` 统一转换为 `PROCESSING` 状态和阶段文案。
-- Android 版本更新为 `versionName = 1.6.0`、`versionCode = 9`，签名交付文件名更新为 `SuDownloader-v1.6.0.apk`。
-- 同次仓库更新还独立完善 Windows 深色/浅色/跟随系统主题，但 Windows 与 Android 仍不共享运行时代码；`experiments/douyin-hd-test/` 未修改。
-
-### 发布验证
-
-- 首轮执行 `clean testDebugUnitTest lintDebug lintRelease assembleRelease`：单元测试及 Release 打包完成，但 Debug/Release Lint 报告 GIF 子进程清理包含 2 个 `NewApi` 错误；完成 API 24 兼容修复后从 `clean` 重新完整验证。
-- 最终干净验证：`BUILD SUCCESSFUL in 1m 43s`，86 个任务中 84 个执行、2 个为最新状态。
-- `testDebugUnitTest`：61 项测试，0 失败、0 错误、0 跳过，共 10 个测试套件。
-- `lintDebug` 与 `lintRelease`：均通过；每个变体 0 错误、25 个非阻断警告、1 个提示。
-- Kotlin Debug/Release 编译、R8、资源优化、签名与 APK 打包均通过。
-- 已知非阻断构建提示：AGP 旧 Variant API/旧 Kotlin 集成配置后续将弃用；部分内置原生库无法剥离调试符号。
-- APK：`SuDownloader-v1.6.0.apk`，55,760,414 字节（53.18 MiB）。
-- 包信息：`com.su.downloader`，`versionCode = 9`，`versionName = 1.6.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
-- 签名：APK Signature Scheme v2 校验通过，签名者 1 个；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
-- APK SHA-256：`832524FF96E80234ABACB17ADB7E8A31CC6A3952D2AC222AC0EDC25CFDEC4473`。
-- GitHub Release：已发布 `SuDownloader-v1.6.0.apk`；远端资产状态为 `uploaded`，大小 55,760,414 字节，远端 digest 与本地 SHA-256 一致。
-- 待真机回归：Pager 页面手势及状态保留、历史页下拉搜索和互斥左滑、不同长度 GIF 的压缩效果、多组实况合成阶段进度。
-
-追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
-
-## 1.5.0（2026-08-27）
-
-### 新增
-
-- 新增小红书专用图文下载后端，识别 `xiaohongshu.com`、`xhslink.com` 和 `xhslink.cn` 链接。
-- 支持小红书单张图片、多张图片、纯实况图以及静态图与实况图混合图集。
-- 支持分别选择静态图片、动态视频或智能实况；智能模式在 vivo/iQOO 设备生成相册兼容的图片与视频组合，在其他兼容设备生成标准 Motion Photo。
-- 小红书普通视频笔记继续交由 yt-dlp，保留现有画质、编码和格式选择能力。
-- 新增小红书 Cookie 登录入口及解析失败提示；无需登录即可访问的作品仍可直接解析。
-- 新增统一代理分流策略，覆盖 yt-dlp 解析与下载、抖音/X/小红书直连资源、Coil 在线封面、登录 WebView 和 yt-dlp 在线更新。
-- 新增代理地址格式和端口校验；支持 HTTP、HTTPS、SOCKS、SOCKS4 与 SOCKS5。
-- 新增媒体缩略图文字标记：`图片`、`图集`、`实况图`、`多视频`、`混合`、`GIF`。
-
-### 修复
-
-- 修复小红书实况照片静态封面和部分普通图集图片保存后带中央“小红书”水印的问题。
-- 根据图片 `traceId` 构造多个原图 CDN 候选，并支持 `spectrum/…` 类型标识。
-- 修复 `notes_pre_post/…` 类型图片在重构无水印地址时丢失路径前缀、导致普通图集和实况封面下载返回 HTTP 404 的问题。
-- 修复 `notes_uhdr/…` 与 `note_pre_post_uhdr/…` 类型原图在重构地址时丢失命名空间、导致实况仅保存 MP4 或整部作品下载失败的问题。
-- 增加网页图片地址去除水印处理模板后的下载兜底，保留平台返回的完整签名目录，兼容无法通过 `traceId` 重构的图片。
-- 补充识别 `original`、`origin_img`、`url_multi_level`、`url_size_large` 等小红书原图字段，并优先使用平台返回的有效原图/大图地址，减少无效 CDN 轮询和 HTTP 404。
-- 小红书单个资源失败时会刷新作品页获取新地址并重试一次；重试后仍失败时继续下载图集中的其他资源，不再让整组已可用内容全部失败。
-- 小红书图集资源改为最多 3 路并行下载，并清理失败下载留下的 `.part` 临时文件；部分成功时在任务结果中显示失败资源数量。
-- 修复部分小红书图集解析成功后没有任务封面的问题；封面展示与无水印原图下载改用独立候选地址。
-- 小红书任务卡封面恢复为优先显示无水印原图，网页预览图仅在原图地址不可用时兜底。
-- 修复任务卡直接加载大尺寸原图或 HEIC 后封面空白的问题；改为加载同源无水印 CDN 生成的 720px JPEG 缩略图。
-- 修复 vivo 实况方向处理误重编码真正 JPEG 封面的问题；真正 JPEG 仍按原始字节保留。对于被小红书错误标记并保存为 `.jpg` 的 HEIC，现按文件头识别并转换成 vivo 可配对的真正 JPEG，同时迁移主要拍摄参数。
-- vivo 实况方向判断增加图片/视频实际显示比例和中间关键帧内容比对，可区分 0°/180° 与顺/逆 90°；视频在必要时居中裁切到照片比例，并归一为原生相机常见的“横向编码 + Display Matrix”布局。
-- 修复部分设备返回硬件位图时关键帧像素读取失败、导致抖音和小红书实况统一回退为原图与 `_live.mp4` 的问题；关键帧比对失败时现安全回退到尺寸/方向元数据，HEIC 解码失败时回退系统 `BitmapFactory`，不再中断实况合成。
-- 排除带 `WM`、`wlteh`、`watermark` 等水印特征的网页展示图；无水印原图不可用时不再静默回退到带水印版本。
-- 修复开启代理后国内站点页面、图片或视频 CDN 也被强制代理的问题；已识别的国内站点和 `.cn` 域名默认直连。
-- 修复代理配置无效时部分网络请求静默回退直连的问题，降低代理绕过风险。
-- 修复 yt-dlp 在线更新未使用应用代理且失败原因不明确的问题。
-- 修复队列与历史记录中多媒体标签信息过于简略，无法区分图集、实况、多视频和混合内容的问题。
-- 修复抖音实况合成失败日志缺少 Android `Log` 引用和模块标签、导致 Debug/Release Kotlin 编译失败的问题。
-
-### 界面与交互调整
-
-- 底部导航改为覆盖在页面底部显示，不再由 `Scaffold` 为导航条额外保留整块页面高度。
-- 下载页新增任务按钮上移，避免与底部导航重叠。
-- 缩小下载任务卡片的纵向内边距、元素间距和底部操作按钮高度，使卡片更紧凑。
-- 新建任务输入从“视频链接”调整为“作品链接”，提示图片、实况和视频均可解析。
-- 设置页代理说明改为“国内站点直连，其他站点使用代理”，并显示代理输入错误提示。
-- 设置页将“yt-dlp 版本”简化为“版本”，在线更新失败时显示具体错误。
-- 小红书内置登录单独使用电脑端 Chrome UA、宽视口和页面缩放，并从桌面版作品页进入；其他站点继续使用移动端模式。
-
-### 内部更改
-
-- 新增 `DownloadBackend.XIAOHONGSHU_MEDIA`，接入队列进度、取消、恢复、清理和历史记录链路。
-- 抖音与 X 的直接网络请求改用统一的 `ProxyPolicy`，移除各自重复的代理解析代码。
-- Application 持续监听代理设置，使 WebView 与在线封面加载无需重启即可应用新分流规则。
-- 引入 AndroidX WebKit 以支持应用内登录 WebView 的代理覆盖与国内域名绕过。
-- 增加代理策略和 yt-dlp 请求参数相关的本地测试代码。
-- Android 版本更新为 `versionName = 1.5.0`、`versionCode = 8`，签名交付文件名更新为 `SuDownloader-v1.5.0.apk`。
-
-### 发布验证
-
-- 首轮验证发现 `DouyinGallery` 的实况合成失败日志缺少 `Log` 导入和 `TAG`，导致 Debug/Release Kotlin 编译失败；完成最小修复后重新执行全部发布验证。
-- `testDebugUnitTest`：57 项测试，0 失败、0 错误、0 跳过。
-- `lintDebug` 与 `lintRelease`：均通过并生成 HTML/SARIF 报告；每个变体报告 25 项非阻断提示、0 个阻断错误。
-- 干净构建命令：`clean testDebugUnitTest lintDebug lintRelease assembleRelease`；通过 Kotlin 编译、R8、资源优化和签名打包，最终结果为 `BUILD SUCCESSFUL`。
-- APK：`SuDownloader-v1.5.0.apk`，55,723,326 字节（53.14 MiB）。
-- 包信息：`com.su.downloader`，`versionCode = 8`，`versionName = 1.5.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
-- 签名：APK Signature Scheme v2 校验通过，签名者数量为 1；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
-- APK SHA-256：`FDF1E0440CEF26C9C2D8CD36D711C02FD5AC5750202AD0BBE2DA3E7823EE2976`。
-- GitHub Release：已发布 `SuDownloader-v1.5.0.apk` 资产；远端大小与 SHA-256 均和本地签名交付物一致。
-- 已在 vivo V2408A 真机定位实况仅保存 MP4 的原因：`notes_uhdr` 与 `note_pre_post_uhdr` 原图命名空间被丢失；补全后的原图 CDN 地址已验证返回 `HTTP 200 image/jpeg`。
-- 用户已确认修复后小红书实况下载测试成功，静态图与动态视频能够正常取得，不再只留下 `_live.mp4`。
-- 真机下载目录已确认普通图集、多图图集及多组实况图片/视频可以写入公共 `Download/Su Downloader/小红书` 目录。
-- 待继续验证：任务卡无水印封面、带 EXIF 旋转的实况动态方向、小红书电脑端 WebView 登录与 Cookie 保存、静态/动态内容单独选择、国内直连、海外代理、在线封面及 yt-dlp 在线更新。
-
-追溯：发布提交 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`；标签 `v1.5.0`。
-
-## 1.4.0（2026-08-26）
-
-### 新增
-
-- 新增 X/Twitter 多图片、多视频及图文混合解析与集合下载，图片使用原图下载路径，视频继续复用 yt-dlp。
-- 新增通用循环动图识别；X 等平台以 MP4 提供的循环动图可使用内置 FFmpeg 转换为标准 GIF。
-- 抖音实况图新增标准单文件 Motion Photo 合成；vivo/iQOO 设备可生成相册兼容的同名 JPG + MP4 配对文件。
-- 下载后端与媒体展示类型分离，正式加入 `YTDLP`、`DOUYIN_GALLERY`、`TWITTER_MEDIA` 三种后端路由。
-
-### 完善
-
-- 队列、待恢复任务、历史记录和 Compose 界面同步支持 GIF、多视频、混合媒体、后端类型及图片/视频数量。
-- 实况照片合成失败时保留原始图片和动态视频，并记录回退结果，避免把未完成的合成显示为成功。
-- 发布版本更新为 `versionName = 1.4.0`、`versionCode = 7`。
-
-### 已记录验证
-
-- 50 项 Android 本地单元测试和 `lintDebug` 已重新执行，记录结果为 `BUILD SUCCESSFUL`。
-- 签名 Release 构建、R8、资源优化和 Release Lint 已通过。
-- 已验证发布 APK 仅包含 `arm64-v8a`，APK Signature Scheme v2 校验通过。
-
-追溯：功能提交 `6f623ce6b5999588384b84b491cf5feaccc3f7c3`；发布提交及标签 `e81f51e4bffe846bb9769cc5cd0d064883a9f39d`（`v1.4.0`）。
-
-## 1.3.0（2026-08-25）
-
-### 新增
-
-- 新增 Android 抖音图集专用解析与下载后端，支持普通图集、GIF、实况图和静态/动态混合图集。
-- 图集任务支持下载全部内容、仅原图或仅动态视频，并按作品建立独立结果目录。
-- 新建任务、队列和历史记录增加媒体类型、图片数量及结果目录展示。
-
-### 完善
-
-- 多资源任务接入既有队列、进度、暂停/取消、前台通知、待完成任务恢复和历史记录链路。
-- 同一功能提交同步增强了 Windows 抖音图集/视频分流和网页高清解析的取消能力；两个平台仍保持独立实现。
-- 发布版本更新为 `versionName = 1.3.0`、`versionCode = 6`。
-
-追溯：功能提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19`；发布提交及标签 `d38d4e569629489c014444baeb80c421ace4e39d`（`v1.3.0`）。
-
-## 1.2.1（2026-08-25）
-
-### 新增与优化
-
-- 链接提取优先识别 `xiaohongshu.com` 和 `xhslink.com`，并将下载目录映射为“小红书”；本版本尚未包含后续的小红书专用图文下载后端。
-- 抖音 WebView 登录从已加载首页发起到创作服务平台的站内跳转，并自动尝试保存 Cookie；超时后保留页面并提供手动指引。
-- 将“解析”和“解析并自动下载”意图固化到单次解析 Attempt，旧解析被替换时同步失效，降低自动下载状态串扰。
-- 增加小红书目录映射、链接提取和 yt-dlp 请求相关测试。
-
-追溯：发布提交 `00b966e4e3d36de708c21cd776ebc25ccd364064`。Git 中没有可确认的 `v1.2.1` 标签。
-
-## 1.2.0（2026-08-24）
-
-### 构建与体积
-
-- Release 构建只保留 `arm64-v8a` ABI，移除其他架构原生负载。
-- 启用 R8 代码压缩和资源收缩，并为应用入口、youtubedl-android、FFmpeg 与 Commons Compress 补充保留规则。
-- 已记录完成单元测试、Lint、R8 打包、签名和单 ABI 检查。
-
-### 稳定性
-
-- 优化 yt-dlp 解析请求和前台解析通知流程。
-- 前台服务增加解析活动处理，使解析与下载期间的后台生命周期更稳定。
-- 发布版本更新为 `versionName = 1.2.0`、`versionCode = 4`。
-
-追溯：发布提交及标签 `3bab2b0d5254f7e4df9589414114de93c6384331`（`v1.2.0`）。
-
-## 1.1.1（2026-08-24）
-
-- 优化主界面滑动导航和页面切换体验。
-- 调整历史记录、设置页面和相关 Compose 界面。
-- 发布版本更新为 `versionName = 1.1.1`、`versionCode = 3`。
-
-追溯：发布提交及标签 `833200ecdc8b5c6dddf91ce49b8142534901f0af`（`v1.1.1`）。
-
-## 1.1.0（2026-08-23）
-
-### 稳定性
-
-- 修复解析通知与后台下载稳定性，扩展前台服务对解析和下载活动的管理。
-- 完善 Cookie 保存、yt-dlp 请求及相关错误处理，并补充 Cookie、下载服务和请求测试。
-
-### 界面
-
-- 调整新建任务、下载队列和设置页面的交互及展示。
-- 发布版本更新为 `versionName = 1.1.0`、`versionCode = 2`。
-
-追溯：稳定性提交 `5366b9c1cf956f266d56ea50d59ce6c1ff4fb1d1`；发布提交及标签 `1c494f9d384a8c7fef3133165cfc7a612b32e54a`（`v1.1.0`）。
-
-## 1.0（2026-08-23）
-
-- 增强 Android 链接解析、Cookie 处理和内置登录稳定性。
-- 完善 yt-dlp 请求构建、新建任务解析流程及错误反馈。
-- 增加 CookieStore 和 YdlEngine 请求相关测试。
-
-追溯：提交及标签 `c40493762479db8f872f930ffd49e97e71c274c6`（`v1.0`）。
-
-## 历史边界
-
-- Git 可追溯历史始于 2026-08-22；`v1.0` 之前的初版开发由多个提交逐步形成，不在本文件中虚构为未存在的正式版本。
-- `android/dist/`、工具链与签名材料被 Git 忽略，旧 APK 的生成时间、精确构建环境和每次覆盖过程不能只根据提交历史还原。
+| 版本 | 日期 | 主要变化 |
+| --- | --- | --- |
+| 1.4.0 | 2026-08-26 | X 多媒体下载、循环动图转 GIF、标准 Motion Photo 与 vivo/iQOO 配对，合成失败保留原始素材 |
+| 1.3.0 | 2026-08-25 | 抖音图集、动图和实况图，支持选择资源类型、队列恢复及目录展示 |
+| 1.2.1 | 2026-08-25 | 优先识别小红书链接，改善抖音登录，避免旧解析意图触发自动下载 |
+| 1.2.0 | 2026-08-24 | Release 收敛到 ARM64，启用代码和资源压缩，改善前台解析稳定性 |
+| 1.1.1 | 2026-08-24 | 改善滑动导航、历史和设置交互 |
+| 1.1.0 | 2026-08-23 | 修复解析通知、后台下载和凭证保存问题 |
+| 1.0 | 2026-08-23 | 完善链接解析、内置登录、新建任务和错误反馈 |
