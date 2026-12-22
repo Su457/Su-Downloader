@@ -8,6 +8,7 @@
 | --- | --- |
 | [Android 开发记录](Android开发记录.md) | Kotlin 引擎、Compose 到 Flutter 的演进、媒体兼容、历史 APK 校验和离线验证 |
 | [Windows 开发记录](Windows开发记录.md) | 线程与队列、抖音解析、主题适配及历史验证范围 |
+| [Android Flutter 迁移记录](development/android-flutter-migration.md) | 迁移基线、逐次提交、回退包、构建验证和未覆盖的设备场景 |
 | [2026-10-26 预览版反馈](development/android-flutter-feedback-20261026.md) | 交互变更、回退基线和未完成的模拟器删除验证 |
 | [2026-10-27 启动主题](development/android-startup-theme-20261027.md) | 首帧闪变成因、缓存方案、模拟渲染与真机验证的区别 |
 

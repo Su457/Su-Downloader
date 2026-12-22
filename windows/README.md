@@ -45,3 +45,7 @@ python -m venv .venv
 ```
 
 线程、恢复与认证流程见[架构说明](../docs/架构说明.md)。历史设计与验证见 [Windows 开发归档](../docs/archive/Windows开发记录.md)。
+
+## 开发记录
+
+2026-12-21 核对：Windows 在 `dfb8475` 和 `97f2c3e` 中独立完善主题玻璃下拉/步进控件、DWM 边框适配、匿名优先解析、应用图标加载和滚轮防误改交互。Android 后续的 Flutter 界面、WebView 抖音解析、GIF 目标体积压缩等能力由 Android 自身实现；两端的队列、历史和用户数据保持独立。

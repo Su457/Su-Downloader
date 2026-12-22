@@ -16,6 +16,8 @@ Flutter 预览版与 Compose 版曾可并存。为保留预览用户的配置、
 
 ## 历史证据
 
+完整时间线、构建记录和验证范围见 [Flutter 迁移归档](../archive/development/android-flutter-migration.md)。
+
 迁移前代码基线为 `97f2c3e`，标签为 `backup/android-pre-flutter-20261025-97f2c3e`。当时记录的本地回退包为 `android/dist/SuDownloader-pre-flutter-97f2c3e.apk`，SHA-256 为 `e21ab327f5d1676d7925b9edd62502d000e47744bd570f29ab0a83402061fb8f`。该文件由 Git 忽略，标签无法证明本机仍有对应 APK。
 
 [预览反馈](../archive/development/android-flutter-feedback-20261026.md)记录了交互回归和模拟器验证限制。后续构建与测试证据见 [Android 开发归档](../archive/Android开发记录.md)，现行通道约定见[架构说明](../架构说明.md)。

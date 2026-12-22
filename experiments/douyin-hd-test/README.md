@@ -105,3 +105,35 @@ python -m unittest discover -s test -v
 完整命令行流程已成功执行，实际生成 `video.mp4`、`audio.mp4` 与 `output.mp4`；最终文件再次经 FFprobe 验证为 3840×2160、60fps、HEVC/HVC1 视频加 AAC/MP4A 音频。整个过程使用 stream copy，没有重编码。
 
 这说明网页高清解析路径可以取得该样例的 4K/60fps 资源。站点数据、风控和签名地址会变化，不能据此保证所有抖音链接始终提供 4K；最终能力取决于原视频是否有对应清晰度、网页返回结果、地区、Cookie 与网络环境。
+
+## 实验建立时的项目结构分析（2026-08-25）
+
+实验建立时的只读分析：
+
+- Windows：Python 3.10+、PySide6、SQLite；使用虚拟环境和 `pip install -r windows/requirements.txt`，直接运行 `windows/main.py`，目前没有 EXE/安装器构建。
+- Android：Kotlin、Jetpack Compose、Gradle；使用 `android/build.bat assembleDebug` 或 `assembleRelease`，目标 JVM 17。
+- Windows 的 yt-dlp：通过 Python API `yt_dlp.YoutubeDL(...).extract_info()` 调用。解析传 `download=False`，下载传 `download=True`；不调用外部 `yt-dlp.exe`。
+- Android 的 yt-dlp：通过 youtubedl-android `YoutubeDLRequest` 与 `YoutubeDL.execute()` 调用。
+- Windows 的 FFmpeg：由 yt-dlp 的合并、音频提取和字幕后处理器调用；程序允许从 `PATH` 或设置中的 FFmpeg 目录查找。
+- Android 的 FFmpeg：使用 youtubedl-android 的 FFmpeg 模块并打包进 APK。
+
+因此本实验选择 Python，放在仓库根目录 `experiments/douyin-hd-test/`，与两个生产客户端并列。提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 已在 `windows/core/douyin_resolver.py` 建立独立生产实现；当前仍没有生产代码依赖本实验目录。
+
+## 生产接入状态与后续边界
+
+### Windows 已完成的独立接入
+
+- `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55`：在 `windows/core/douyin_resolver.py` 建立生产解析器，接入 `VideoParser`、`DownloadWorker`、画质选择、Cookie 匿名重试、yt-dlp 下载和 FFmpeg 合并；网页路径失败时回退通用 yt-dlp。
+- `22168df7cf07e712e9fcad079a9ae69e7b763d19`：增加解析取消、Playwright 等待检查、FFprobe 子进程终止、音频 `urlList`/`playApi` 与 `size` 字段兼容，并阻止取消后的旧结果回填 UI。
+- Windows 生产实现只复用实验结论和数据结构思路，不导入 `experiments/douyin-hd-test/`；实验输出不进入生产队列、历史或配置。
+
+### 仍然保留的架构边界
+
+1. 通用 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 路径继续存在，抖音网页高清是站点专用增强而不是全局替代。
+2. 网页解析失败、没有更高画质或遇到验证页时回退 yt-dlp，避免影响其他平台。
+3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
+4. Android 自 `97f2c3e` 起使用原生 `DouyinWebResolver` / `DOUYIN_WEB` 独立接入 WebView 播放器数据；10 月至 12 月陆续完善目标作品校验、桌面优先与移动分享页/yt-dlp 回退、隐藏 WebView 静音、空闲内核预热、分阶段耗时观测及桌面解析稳定性与脱敏诊断（至 `844e481`）。当前 Flutter 界面通过 Kotlin 桥接使用该原生能力。
+
+2026-08-30 的 Android `v1.6.0` 新增 Pager、历史交互、GIF 压缩和实况合成进度。Windows 随后在 `dfb8475` 将生产解析的 Cookie 顺序调整为匿名优先、失败后按需 Cookie 重试。各端最新实现见 [架构说明](../../docs/架构说明.md)，本实验代码仍保持独立。
+
+站点数据、签名 URL、浏览器行为和风控会变化；实验样例与 Windows 生产接入都不能保证任意抖音链接始终提供指定画质或帧率。

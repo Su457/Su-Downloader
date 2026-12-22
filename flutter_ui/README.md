@@ -35,3 +35,32 @@ For changes to native commands or snapshots, see the [Android checks](../android
 ## Vendored components
 
 Keep attribution, licenses and local changes with each package. See [FlClash shared UI](packages/flclash_ui/UPSTREAM.md) for the imported widgets and shaders, and [dynamic_color](packages/dynamic_color/UPSTREAM.md) for the Android build adapter. The full upstream client and its development rules are outside this module.
+
+## UI and development history
+
+> Snapshot of the implementation and test results at `c390c73` (2026-12-22).
+
+The three destinations (downloads, history, settings) stay mounted under
+`NavigationDock` with configurable fade/slide transition animations. Appearance
+settings cover theme mode, AMOLED pure-black, up to 32 saved custom theme
+colors, 4 color styles, Material You dynamic color, 3 glass modes, `0.85`–`1.4`
+text scaling and mini screen previews. History uses its own `PageView` and
+scrolling segmented control with a stretchy indicator, preserving search state
+and each category's scroll position. Download and history cards share the
+long-press menu; the new-task sheet restores a single-line URL field with a
+paste button, optional clipboard link suggestion when empty, a categorized
+`_ParseFailureCard` with contextual quick actions and expandable details, and
+a one-shot HD re-parse button for Douyin fast-mode video results. Login pages
+show per-site local credential status, expiry warnings, scoped clearing and use
+`EagerGestureRecognizer` so WebView drags and pinch-zoom do not trigger page
+back gestures. The current Flutter/Android version configuration is `1.6.3+12`.
+
+For the implementation timeline, legacy Compose removal, rollback packages and
+verified checks, see [Flutter migration](../docs/archive/development/android-flutter-migration.md),
+[October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
+and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
+[Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
+`c390c73` (2026-12-22). The `c390c73` offline suite passes 44 Flutter tests
+(with zero `flutter analyze --no-pub` issues under `lib/` and `test/`), 140
+Kotlin unit tests and 28 Douyin JS tests; the October check results apply to
+their respective preview builds.
