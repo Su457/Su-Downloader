@@ -67,7 +67,7 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `67740b4` (2026-12-23).
+> Snapshot of the implementation and test results at `5a08fe1` (2026-12-23).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations. Appearance
@@ -89,6 +89,7 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`67740b4` (2026-12-23). For that change, 158 Android unit tests and 46 Flutter
-tests passed. `dart analyze lib test` reported no issues. Earlier lint, Douyin JS
+`5a08fe1` (2026-12-23). `flutter_ui/` is unchanged since `67740b4` (46 Flutter
+tests and `dart analyze lib test` passed there). At `5a08fe1`, 162 Android unit
+tests and `:app:lintDebug` passed with zero errors/warnings. Earlier Douyin JS
 and device checks apply to the revisions listed in the migration record.

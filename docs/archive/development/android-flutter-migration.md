@@ -105,3 +105,10 @@ reports refer to the build variants available at those commits.
   The Flutter widget test confirms that selecting GIFs hides video quality and
   sends `GIF_ONLY` to the host. `dart analyze lib test` reported no issues.
   Local yt-dlp and FFmpeg checks used synthetic input, not a live X tweet.
+- For `5a08fe1` (2026-12-23), 162 Android unit tests passed (`0` failures,
+  `0` errors, `0` skipped; `TwitterMediaTest` 19 tests including loopback
+  `ServerSocket` HTTP checks for direct MP4, HTTP 403, invalid payloads,
+  truncated stream retry cleanup, photo overwrite and `moveFile`) and
+  `:app:lintDebug` passed with zero errors/warnings and zero findings in the
+  modified files. `flutter_ui/` is unchanged since `67740b4`. Live X device
+  testing, `.m3u8` fallback and APK packaging remain open.
