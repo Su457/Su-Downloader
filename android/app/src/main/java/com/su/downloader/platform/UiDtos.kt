@@ -50,7 +50,17 @@ internal fun HistoryRecord.toUi(): Map<String, Any?> = mapOf(
     "fileExists" to (savePath.isNotBlank() && File(savePath).exists()),
     "associatedFiles" to associatedFiles(this).map { it.absolutePath },
     "quality" to runCatching { JSONObject(optionsJson).optString("quality") }.getOrDefault(""),
-    "fileFormat" to runCatching { JSONObject(optionsJson).optString("file_format") }.getOrDefault(""),
+    "fileFormat" to runCatching {
+        val options = JSONObject(optionsJson)
+        if (options.optString("download_backend") == DownloadBackend.TWITTER_MEDIA.name) {
+            val selection = GallerySelection.from(options.optString("gallery_selection"))
+            buildList {
+                if (options.optInt("image_count") > 0 && selection.includesTwitterType("photo")) add("图片")
+                if (options.optInt("gif_count") > 0 && selection.includesTwitterType("animated_gif")) add("GIF")
+                if (options.optInt("video_count") > 0 && selection.includesTwitterType("video")) add("MP4")
+            }.joinToString(" + ")
+        } else options.optString("file_format")
+    }.getOrDefault(""),
 )
 internal fun associatedFiles(record: HistoryRecord): List<File> {
     if (record.savePath.isBlank()) return emptyList()

@@ -106,10 +106,12 @@ class DownloadActions(private val context: Context) {
         val requestedType = DownloadType.from(text("contentType", config.defaultContentType))
         val isGif = info.mediaKind == MediaKind.ANIMATED_GIF
         val isCollection = info.downloadBackend == DownloadBackend.TWITTER_MEDIA
+        val selection = GallerySelection.from(text("gallerySelection", if (info.motionCount > 0) "SMART" else "ALL"))
+        val gifOnly = isCollection && (info.mediaKind == MediaKind.GIF || selection == GallerySelection.GIF_ONLY)
         val audio = requestedType in setOf(DownloadType.AUDIO, DownloadType.MP3)
         val requestedFormat = text("format", config.defaultFormat).lowercase()
         val format = when {
-            isGif -> "gif"
+            isGif || gifOnly -> "gif"
             isCollection -> "mp4"
             audio -> requestedFormat.takeIf { it in setOf("mp3", "flac") } ?: "mp3"
             else -> requestedFormat.takeIf { it in setOf("mp4", "mkv", "webm") } ?: "mp4"
@@ -122,7 +124,8 @@ class DownloadActions(private val context: Context) {
             downloadType = if (isGif || isCollection) DownloadType.VIDEO else requestedType,
             quality = text("quality", config.defaultQuality),
             fileFormat = format,
-            gifCompressionEnabled = isGif && !info.sourceExtension.equals("gif", true) &&
+            gifCompressionEnabled = (isGif || (isCollection && info.gifCount > 0)) &&
+                !info.sourceExtension.equals("gif", true) &&
                 !state.autoDownload && flag("gifCompression", false),
             gifTargetBytes = GifCompression.targetBytes(text("gifTargetMb", "10").toDoubleOrNull() ?: 10.0),
             subtitleLanguages = text("subtitleLanguages", config.subtitleLanguage).split(',')
@@ -131,9 +134,10 @@ class DownloadActions(private val context: Context) {
             subtitleEmbed = flag("subtitleEmbed", config.subtitleEmbed),
             site = info.site, thumbnail = info.thumbnail,
             mediaKind = info.mediaKind, downloadBackend = info.downloadBackend,
-            gallerySelection = GallerySelection.from(text("gallerySelection", if (info.motionCount > 0) "SMART" else "ALL")),
+            gallerySelection = selection,
             imageCount = info.imageCount, videoCount = info.videoCount,
             motionCount = info.motionCount, gifCount = info.gifCount,
+            twitterKeys = info.twitterKeys,
             conflictAction = config.conflictAction,
         )
         enqueuedGeneration = generation
@@ -170,6 +174,9 @@ class DownloadActions(private val context: Context) {
                 gallerySelection = GallerySelection.from(options.optString("gallery_selection")),
                 imageCount = options.optInt("image_count"), videoCount = options.optInt("video_count"),
                 motionCount = options.optInt("motion_count"), gifCount = options.optInt("gif_count"),
+                twitterKeys = options.optJSONArray("twitter_keys")?.let { keys ->
+                    List(keys.length()) { keys.getString(it) }
+                }.orEmpty(),
                 resultFileCount = options.optInt("result_file_count"),
                 subtitleLanguages = languages.ifEmpty { listOf("zh-Hans", "en") },
                 subtitleDownload = if (options.has("subtitle_download")) options.optBoolean("subtitle_download") else config.subtitleDownload,

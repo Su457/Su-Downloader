@@ -6,7 +6,6 @@ import android.util.Log
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
-import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.ParsedVideo
 import com.yausername.youtubedl_android.YoutubeDL
@@ -23,7 +22,7 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.coroutines.coroutineContext
 
-/** X 单图、多图、多视频和图文混合解析/下载。 */
+/** X 图片、动图、视频及混合媒体解析/下载。 */
 object TwitterMedia {
     private const val TAG = "TwitterMedia"
     private const val USER_AGENT =
@@ -38,7 +37,7 @@ object TwitterMedia {
 
     private val hosts = setOf("x.com", "www.x.com", "twitter.com", "www.twitter.com", "mobile.twitter.com")
     private val statusPath = Regex("/(?:i/web/)?status/(\\d+)")
-    private val playlistLine = Regex("Downloading item (\\d+) of (\\d+)", RegexOption.IGNORE_CASE)
+    private val dimensions = Regex("/(\\d+)x(\\d+)/")
     private val trailingShortLink = Regex("\\s*https?://t\\.co/\\S+\\s*$")
 
     private val guestTokenLock = Any()
@@ -57,21 +56,69 @@ object TwitterMedia {
         val isUnavailable: Boolean = false,
     ) : Exception(message, cause)
 
+    internal data class Variant(val url: String, val bitrate: Long, val edge: Int)
+
     internal data class Asset(
         val type: String,
         val url: String,
         val width: Int,
         val height: Int,
         val durationMillis: Long,
-        val maxBitrate: Long = 0L,
-        val hasPlayableUrl: Boolean = false,
-    )
+        val mediaId: String = "",
+        val variants: List<Variant> = emptyList(),
+    ) {
+        val hasPlayableUrl get() = variants.isNotEmpty()
+        val maxBitrate get() = variants.maxOfOrNull { it.bitrate } ?: 0L
+        val key: String
+            get() {
+                val path = url.ifBlank { variants.firstOrNull()?.url.orEmpty() }
+                    .substringBefore('?').substringBefore('#')
+                val stem = path.substringAfterLast('/').substringBeforeLast('.')
+                return "$type:$mediaId:$stem"
+            }
+
+        fun preferredVariant(quality: String): Variant? {
+            val limit = if (type == "video") quality.toIntOrNull() else null
+            val direct = variants.filterNot { it.url.substringBefore('?').endsWith(".m3u8", true) }
+            val options = direct.ifEmpty { variants }
+            val ranked = compareBy<Variant> { it.bitrate }.thenBy { it.edge }
+            if (limit != null) {
+                options.filter { it.edge in 1..limit }.maxWithOrNull(ranked)?.let { return it }
+                options.filter { it.edge > 0 }.minByOrNull { it.edge }?.let { return it }
+            }
+            return options.maxWithOrNull(ranked)
+        }
+    }
+
+    private fun variants(array: JSONArray?, primary: JSONObject? = null): List<Variant> {
+        val items = mutableListOf<JSONObject>()
+        appendObjects(array, items)
+        if (primary != null) items.add(primary)
+        return items.mapNotNull { item ->
+            val url = item.optString("url")
+            val uri = runCatching { URI(url) }.getOrNull() ?: return@mapNotNull null
+            if (uri.scheme != "https" || uri.host == null || item.optString("vcodec") == "none") {
+                return@mapNotNull null
+            }
+            val path = uri.path.orEmpty()
+            val mime = item.optString("content_type").substringBefore(';')
+            if (!path.endsWith(".mp4", true) && !path.endsWith(".m3u8", true) &&
+                mime != "video/mp4" && item.optString("ext") != "mp4"
+            ) return@mapNotNull null
+            val edge = dimensions.find(path)?.destructured?.let { (width, height) ->
+                minOf(width.toIntOrNull() ?: 0, height.toIntOrNull() ?: 0)
+            } ?: minOf(item.optInt("width"), item.optInt("height"))
+            val bitrate = item.optLong("bitrate", (item.optDouble("tbr", 0.0) * 1000).toLong())
+            Variant(url, bitrate, edge)
+        }.distinctBy { it.url }
+    }
 
     internal data class StatusInfo(
         val id: String,
         val uploader: String,
         val text: String,
         val assets: List<Asset>,
+        val extended: Boolean = true,
     )
 
     internal data class XAuth(
@@ -92,6 +139,7 @@ object TwitterMedia {
         val fileCount: Int,
         val imageCount: Int,
         val videoCount: Int,
+        val gifCount: Int,
     )
 
     internal fun statusIdFromUrl(rawUrl: String): String? {
@@ -100,8 +148,10 @@ object TwitterMedia {
         return statusPath.find(uri.path.orEmpty())?.groupValues?.get(1)
     }
 
-    internal fun mediaKindForCounts(imageCount: Int, videoCount: Int): MediaKind? = when {
-        imageCount > 0 && videoCount > 0 -> MediaKind.MIXED_MEDIA
+    internal fun mediaKindForCounts(imageCount: Int, videoCount: Int, gifCount: Int = 0): MediaKind? = when {
+        imageCount > 0 && videoCount + gifCount > 0 -> MediaKind.MIXED_MEDIA
+        videoCount > 0 && gifCount > 0 -> MediaKind.MIXED_MEDIA
+        gifCount > 1 -> MediaKind.GIF
         videoCount > 1 -> MediaKind.MULTI_VIDEO
         imageCount > 0 -> MediaKind.GALLERY
         else -> null // 单视频和单 GIF 继续走原有 yt-dlp 流程。
@@ -195,7 +245,7 @@ object TwitterMedia {
             if (status.uploader.isNotBlank()) append(status.uploader).append(" - ")
             append(status.text.ifBlank { "X 媒体-${status.id}" })
         }
-        val collectionKind = mediaKindForCounts(imageCount, videoCount)
+        val collectionKind = mediaKindForCounts(imageCount, videoCount, gifCount)
         if (collectionKind != null) {
             val duration = status.assets.maxOfOrNull { it.durationMillis }?.div(1000L) ?: 0L
             val bestEdge = status.assets.filter { it.type == "video" }
@@ -217,6 +267,8 @@ object TwitterMedia {
                 downloadBackend = DownloadBackend.TWITTER_MEDIA,
                 imageCount = imageCount,
                 videoCount = videoCount,
+                gifCount = gifCount,
+                twitterKeys = status.assets.map { it.key },
             )
         }
         val singleAsset = when {
@@ -312,16 +364,16 @@ object TwitterMedia {
             .ifBlank { target.optString("rest_id") }
             .ifBlank { fallbackId }
 
-        val mediaArray = legacy.optJSONObject("extended_entities")?.optJSONArray("media")
-            ?: legacy.optJSONObject("entities")?.optJSONArray("media")
+        val extended = legacy.optJSONObject("extended_entities")?.optJSONArray("media")?.takeIf { it.length() > 0 }
+        val mediaArray = extended ?: legacy.optJSONObject("entities")?.optJSONArray("media")
         val assets = buildList {
             if (mediaArray != null) {
                 for (index in 0 until mediaArray.length()) {
-                    val item = mediaArray.optJSONObject(index) ?: continue
+                    val item = mediaArray.optJSONObject(index) ?: throw TwitterMediaException("X 媒体条目不完整")
                     val type = item.optString("type").lowercase()
                     if (type !in setOf("photo", "video", "animated_gif")) continue
-                    val url = item.optString("media_url_https")
-                    if (url.isBlank()) continue
+                    val url = item.optString("media_url_https").takeUnless { it == "null" }.orEmpty()
+                    if (type == "photo" && url.isBlank()) throw TwitterMediaException("X 图片缺少地址")
                     val sizeObj = item.optJSONObject("original_info")
                         ?: item.optJSONObject("sizes")?.optJSONObject("large")
                     val width = sizeObj?.optInt("width", 0)?.takeIf { it > 0 }
@@ -330,19 +382,6 @@ object TwitterMedia {
                         ?: sizeObj?.optInt("h", 0) ?: 0
                     val videoInfo = item.optJSONObject("video_info")
                     val durationMillis = videoInfo?.optLong("duration_millis", 0L) ?: 0L
-                    var hasPlayableUrl = false
-                    var maxBitrate = 0L
-                    if (type == "video" || type == "animated_gif") {
-                        val variants = videoInfo?.optJSONArray("variants")
-                        if (variants != null) {
-                            for (variantIndex in 0 until variants.length()) {
-                                val variant = variants.optJSONObject(variantIndex) ?: continue
-                                if (variant.optString("url").isNotBlank()) hasPlayableUrl = true
-                                val bitrate = variant.optLong("bitrate", 0L)
-                                if (bitrate > maxBitrate) maxBitrate = bitrate
-                            }
-                        }
-                    }
                     add(
                         Asset(
                             type = type,
@@ -350,14 +389,14 @@ object TwitterMedia {
                             width = width,
                             height = height,
                             durationMillis = durationMillis,
-                            maxBitrate = maxBitrate,
-                            hasPlayableUrl = hasPlayableUrl,
+                            mediaId = item.optString("id_str").ifBlank { item.optString("media_key").substringAfter('_') },
+                            variants = variants(videoInfo?.optJSONArray("variants")),
                         ),
                     )
                 }
             }
         }
-        return StatusInfo(id = id, uploader = uploader, text = text, assets = assets)
+        return StatusInfo(id = id, uploader = uploader, text = text, assets = assets, extended = extended != null)
     }
 
     internal fun parseFxTwitterStatus(root: JSONObject, fallbackId: String): StatusInfo {
@@ -387,35 +426,18 @@ object TwitterMedia {
                 if (type !in setOf("photo", "video", "animated_gif")) continue
                 val isMotion = type == "video" || type == "animated_gif"
                 val mediaUrl = item.optString("url")
-                var variantHasUrl = false
-                var variantMaxBitrate = 0L
-                if (isMotion) {
-                    val variants = item.optJSONArray("variants")
-                    if (variants != null) {
-                        for (variantIndex in 0 until variants.length()) {
-                            val variant = variants.optJSONObject(variantIndex) ?: continue
-                            if (variant.optString("url").isNotBlank()) variantHasUrl = true
-                            val bitrate = variant.optLong("bitrate", 0L)
-                            if (bitrate > variantMaxBitrate) variantMaxBitrate = bitrate
-                        }
-                    }
-                }
                 val url = if (isMotion) {
-                    item.optString("thumbnail_url").ifBlank { mediaUrl }
+                    item.optString("thumbnail_url")
                 } else {
                     mediaUrl
                 }
-                if (url.isBlank()) continue
+                if (!isMotion && url.isBlank()) throw TwitterMediaException("FxTwitter 图片缺少地址")
                 val width = item.optInt("width", 0)
                 val height = item.optInt("height", 0)
                 val durationSec = item.optDouble("duration", 0.0)
                 val durationMillis = if (!durationSec.isNaN() && durationSec > 0.0) {
                     (durationSec * 1000.0).toLong()
                 } else 0L
-                val maxBitrate = if (isMotion) {
-                    maxOf(item.optLong("bitrate", 0L), variantMaxBitrate)
-                } else 0L
-                val hasPlayableUrl = isMotion && (mediaUrl.isNotBlank() || variantHasUrl)
                 add(
                     Asset(
                         type = type,
@@ -423,8 +445,8 @@ object TwitterMedia {
                         width = width,
                         height = height,
                         durationMillis = durationMillis,
-                        maxBitrate = maxBitrate,
-                        hasPlayableUrl = hasPlayableUrl,
+                        mediaId = item.optString("id").ifBlank { item.optString("media_key").substringAfter('_') },
+                        variants = if (isMotion) variants(item.optJSONArray("variants"), item) else emptyList(),
                     ),
                 )
             }
@@ -457,6 +479,107 @@ object TwitterMedia {
         }
     }
 
+    internal fun parsePlaylist(root: JSONObject, url: String): StatusInfo {
+        val entries = root.optJSONArray("entries") ?: JSONArray().put(root)
+        val assets = List(entries.length()) { index ->
+            val item = entries.optJSONObject(index) ?: throw TwitterMediaException("X 播放列表缺少第 ${index + 1} 项")
+            val formats = item.optJSONArray("formats")
+            val thumbs = item.optJSONArray("thumbnails")
+            val thumbnail = item.optString("thumbnail").ifBlank {
+                thumbs?.optJSONObject(thumbs.length() - 1)?.optString("url").orEmpty()
+            }
+            val sources = variants(formats, item)
+            val kind = YdlEngine.mediaKindForYtdlp(
+                "Twitter", url, item.optString("ext"), item.optString("url"), thumbnail, sources.map { it.url },
+            )
+            Asset(
+                type = if (kind == MediaKind.ANIMATED_GIF) "animated_gif" else "video",
+                url = thumbnail,
+                width = item.optInt("width"),
+                height = item.optInt("height"),
+                durationMillis = (item.optDouble("duration", 0.0) * 1000).toLong(),
+                mediaId = item.optString("id"),
+                variants = sources,
+            )
+        }
+        return StatusInfo(
+            root.optString("id").ifBlank { statusIdFromUrl(url).orEmpty() },
+            root.optString("uploader"), root.optString("title"), assets,
+        )
+    }
+
+    internal data class Item(val position: Int, val asset: Asset) {
+        val stem = position.toString().padStart(2, '0') + when (asset.type) {
+            "photo" -> "_image"
+            "animated_gif" -> "_gif"
+            else -> "_video"
+        }
+    }
+
+    internal fun matchingAsset(key: String, assets: List<Asset>): Asset? {
+        val type = key.substringBefore(':')
+        val id = key.substringAfter(':').substringBefore(':')
+        val stem = key.substringAfterLast(':')
+        val candidates = assets.filter { it.type == type }
+        if (id.isNotEmpty()) candidates.singleOrNull { it.mediaId == id }?.let { return it }
+        return candidates.singleOrNull {
+            stem.isNotBlank() && it.key.substringAfterLast(':') == stem &&
+                (id.isBlank() || it.mediaId.isBlank() || it.mediaId == id)
+        }
+    }
+
+    internal fun plan(task: DownloadTask, assets: List<Asset>): List<Item> {
+        fun selected(type: String) = task.gallerySelection.includesTwitterType(type)
+        val ordered = if (task.twitterKeys.isNotEmpty()) {
+            task.twitterKeys.mapIndexedNotNull { index, key ->
+                if (!selected(key.substringBefore(':'))) return@mapIndexedNotNull null
+                val asset = matchingAsset(key, assets) ?: throw TwitterMediaException("X 媒体清单已变化，请重新解析")
+                Item(index + 1, asset)
+            }
+        } else {
+            if (assets.count { it.type == "photo" } < task.imageCount ||
+                assets.count { it.type != "photo" } < task.videoCount + task.gifCount
+            ) throw TwitterMediaException("X 媒体清单不完整，请重新解析")
+            assets.mapIndexed { index, asset -> Item(index + 1, asset) }.filter { selected(it.asset.type) }
+        }
+        if (ordered.distinctBy { it.asset.key }.size != ordered.size) {
+            throw TwitterMediaException("X 媒体标识重复，无法匹配资源")
+        }
+        return ordered.ifEmpty { throw TwitterMediaException("当前下载内容选择没有可用资源") }
+    }
+
+    internal suspend fun resolvePlan(
+        task: DownloadTask,
+        sources: List<suspend () -> List<Asset>>,
+    ): List<Item> {
+        val resolved = mutableMapOf<String, Asset>()
+        var lastError: Exception? = null
+        for (source in sources) {
+            coroutineContext.ensureActive()
+            try {
+                val assets = source()
+                coroutineContext.ensureActive()
+                val candidates = if (task.twitterKeys.isEmpty()) {
+                    assets
+                } else {
+                    for (key in task.twitterKeys) {
+                        if (key in resolved) continue
+                        val match = matchingAsset(key, assets) ?: continue
+                        if (match.type == "photo" || match.hasPlayableUrl) resolved[key] = match
+                    }
+                    resolved.values.toList()
+                }
+                val items = plan(task, candidates)
+                if (items.all { it.asset.type == "photo" || it.asset.hasPlayableUrl }) return items
+            } catch (error: Exception) {
+                if (error is CancellationException || error is YoutubeDL.CanceledException) throw error
+                coroutineContext.ensureActive()
+                lastError = error
+            }
+        }
+        throw TwitterMediaException("X 媒体清单不完整或无法匹配，请重新解析", lastError)
+    }
+
     suspend fun download(
         context: Context,
         task: DownloadTask,
@@ -468,91 +591,130 @@ object TwitterMedia {
         onProgress: (DownloadProgress) -> Unit,
     ): DownloadResult = withContext(Dispatchers.IO) {
         val id = statusIdFromUrl(task.url) ?: throw TwitterMediaException("无法识别该 X 作品链接")
-        val status = runCatching { fetchStatus(id, config, cookieFile) }.getOrElse { error ->
-            if (error is CancellationException) throw error
-            if (task.imageCount > 0) {
-                throw TwitterMediaException("X 图片信息获取失败：${error.message.orEmpty()}", error)
-            }
-            null
-        }
-        val assets = status?.assets.orEmpty()
-        val photos = if (task.gallerySelection == GallerySelection.MOTION_ONLY) {
-            emptyList()
-        } else assets.filter { it.type == "photo" }
-        val availableVideoCount = assets.count { it.type == "video" }.takeIf { it > 0 } ?: task.videoCount
-        val videoCount = if (task.gallerySelection == GallerySelection.STATIC_ONLY) 0 else availableVideoCount
-        val totalItems = photos.size + videoCount
-        if (totalItems <= 0) throw TwitterMediaException("当前下载内容选择没有可用资源")
-
-        folder.mkdirs()
-        var photoBytes = 0L
-        photos.forEachIndexed { index, asset ->
-            coroutineContext.ensureActive()
-            val stem = "${(index + 1).toString().padStart(2, '0')}_image"
-            val file = downloadPhoto(asset.url, folder, stem, config) { current, total, speed ->
-                val fraction = if (total > 0L) current.toDouble() / total else 0.0
-                onProgress(
-                    DownloadProgress(
-                        percent = (((index + fraction) / totalItems) * 100.0).toFloat().coerceAtMost(99.5f),
-                        downloadedBytes = photoBytes + current,
-                        totalBytes = photoBytes + total,
-                        speed = speed,
-                    ),
-                )
-            }
-            photoBytes += file.length()
-        }
-
-        if (videoCount > 0) {
-            val videoTask = task.copy(videoCount = videoCount)
-            val request = YdlEngine.buildDownloadRequest(videoTask, config, cookieFile, tempDir)
-            var currentVideo = 1
-            YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
-                playlistLine.find(line)?.groupValues?.getOrNull(1)?.toIntOrNull()?.let {
-                    currentVideo = it.coerceIn(1, videoCount)
-                }
-                val parsed = YdlEngine.parseProgressLine(line)
-                val itemProgress = parsed?.percent ?: progress
-                val completed = photos.size + currentVideo - 1 + itemProgress.coerceIn(0f, 100f) / 100f
-                onProgress(
-                    DownloadProgress(
-                        percent = (completed * 100f / totalItems).coerceAtMost(99.5f),
-                        downloadedBytes = photoBytes + (parsed?.downloadedBytes ?: 0L),
-                        totalBytes = photoBytes + (parsed?.totalBytes ?: 0L),
-                        speed = parsed?.speed ?: 0L,
-                    ),
-                )
-            }
-        }
-
-        val files = folder.listFiles()?.filter { file ->
-            file.isFile && !file.name.endsWith(".part") && !file.name.endsWith(".ytdl") &&
-                (file.name.contains("_image.") || file.name.contains("_video."))
-        }.orEmpty()
-        if (files.isEmpty()) throw TwitterMediaException("X 作品没有生成可用文件")
-        MediaScannerConnection.scanFile(
-            context,
-            files.map { it.absolutePath }.toTypedArray(),
-            null,
-            null,
+        val sources = listOf<suspend () -> List<Asset>>(
+            { fetchGraphQlStatus(id, config, cookieFile).assets },
+            { fetchFxTwitterStatus(id, config).assets },
+            { YdlEngine.resolveTwitterAssets(task.url, config, cookieFile, processId) },
         )
+        val items = resolvePlan(task, sources)
+        val files = mutableListOf<File>()
+        var completedBytes = 0L
+        items.forEachIndexed { index, item ->
+            coroutineContext.ensureActive()
+            fun report(fraction: Float, bytes: Long, total: Long, speed: Long) {
+                onProgress(
+                    DownloadProgress(
+                        ((index + fraction) * 100f / items.size).coerceAtMost(99.5f),
+                        completedBytes + bytes, completedBytes + total, speed,
+                    ),
+                )
+            }
+            suspend fun transfer(asset: Asset): File {
+                if (asset.type == "photo") {
+                    return downloadPhoto(asset.url, folder, item.stem, config) { bytes, total, speed ->
+                        report(if (total > 0) bytes.toFloat() / total else 0f, bytes, total, speed)
+                    }
+                }
+                val gif = asset.type == "animated_gif"
+                val output = File(folder, item.stem + if (gif) ".gif" else ".mp4")
+                if (validMedia(output)) return output
+                val source = asset.preferredVariant(task.quality) ?: throw TwitterMediaException("X 媒体缺少播放地址")
+                val input = File(tempDir, "${item.stem}.mp4")
+                if (!validMedia(input)) {
+                    input.delete()
+                    val single = task.copy(
+                        url = source.url, outputDir = tempDir.absolutePath, filename = item.stem,
+                        conflictAction = "rename",
+                    )
+                    val request = YdlEngine.buildDownloadRequest(single, config, cookieFile, tempDir)
+                    try {
+                        YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
+                            val parsed = YdlEngine.parseProgressLine(line)
+                            val fraction = (parsed?.percent ?: progress).coerceIn(0f, 100f) / 100f
+                            report(
+                                fraction * if (gif) 0.8f else 0.99f,
+                                parsed?.downloadedBytes ?: 0L, parsed?.totalBytes ?: 0L, parsed?.speed ?: 0L,
+                            )
+                        }
+                    } catch (error: Exception) {
+                        if (error is CancellationException || error is YoutubeDL.CanceledException) throw error
+                        coroutineContext.ensureActive()
+                        throw java.io.IOException("X 第 ${item.position} 项下载失败，请重新解析或重试", error)
+                    }
+                    coroutineContext.ensureActive()
+                    if (!validMedia(input)) throw TwitterMediaException("X 媒体文件无效")
+                }
+                if (gif) {
+                    report(0.8f, input.length(), input.length(), 0)
+                    GifConverter.convert(context, input, output, if (task.gifCompressionEnabled) task.gifTargetBytes else 0L)
+                    if (validMedia(output)) input.delete()
+                } else if (!input.renameTo(output)) {
+                    throw TwitterMediaException("X 视频保存失败")
+                }
+                return output
+            }
+
+            val result = try {
+                transfer(item.asset)
+            } catch (error: Exception) {
+                if (error is CancellationException || error is YoutubeDL.CanceledException) throw error
+                coroutineContext.ensureActive()
+                if (error !is java.io.IOException &&
+                    (error !is TwitterMediaException || error.httpCode == null)
+                ) throw error
+                val refreshed = resolvePlan(task, sources)
+                val match = matchingAsset(item.asset.key, refreshed.map { it.asset })
+                    ?: throw TwitterMediaException("X 第 ${item.position} 项无法匹配")
+                transfer(match)
+            }
+            coroutineContext.ensureActive()
+            if (!validMedia(result)) throw TwitterMediaException("X 第 ${item.position} 项文件无效")
+            files.add(result)
+            completedBytes += result.length()
+            report(1f, 0, 0, 0)
+        }
+        if (files.size != items.size || !files.all(::validMedia)) throw TwitterMediaException("X 资源未全部保存")
+        MediaScannerConnection.scanFile(context, files.map { it.absolutePath }.toTypedArray(), null, null)
         DownloadResult(
             folder = folder,
             totalBytes = files.sumOf { it.length() },
             fileCount = files.size,
-            imageCount = files.count { it.name.contains("_image.") },
-            videoCount = files.count { it.name.contains("_video.") },
+            imageCount = items.count { it.asset.type == "photo" },
+            videoCount = items.count { it.asset.type == "video" },
+            gifCount = items.count { it.asset.type == "animated_gif" },
         )
     }
 
+    internal fun clearOutputs(folder: File) {
+        val owned = Regex("""\.?\d{2}_(?:image|video|gif)(?:\.\d+)?(?:\.part)?\.(?:jpg|jpeg|png|webp|avif|gif|mp4)(?:\.part|\.ytdl)?""")
+        folder.listFiles()?.filter { it.isFile && owned.matches(it.name) }?.forEach { it.delete() }
+    }
+
+    internal fun validMedia(file: File): Boolean {
+        if (!file.isFile || file.length() <= 12L) return false
+        val header = ByteArray(12)
+        file.inputStream().use { if (it.read(header) != header.size) return false }
+        val prefix = String(header, Charsets.ISO_8859_1)
+        return when (file.extension.lowercase()) {
+            "mp4" -> prefix.startsWith("ftyp", 4)
+            "gif" -> prefix.startsWith("GIF89a") || prefix.startsWith("GIF87a")
+            "jpg", "jpeg" -> prefix.startsWith("\u00ff\u00d8")
+            "png" -> prefix.startsWith("\u0089PNG")
+            "webp" -> prefix.startsWith("WEBP", 8)
+            "avif" -> prefix.startsWith("ftyp", 4)
+            else -> false
+        }
+    }
+
     private fun fetchStatus(postId: String, config: AppConfig, cookieFile: File?): StatusInfo {
+        var partial: StatusInfo? = null
         val graphqlError = try {
             val info = fetchGraphQlStatus(postId, config, cookieFile)
-            logDebug(
-                "fetched $postId via graphql (photos=${info.assets.count { it.type == "photo" }}, " +
-                    "videos=${info.assets.count { it.type == "video" }})",
-            )
-            return info
+            if (info.extended && info.assets.isNotEmpty() &&
+                info.assets.all { it.type == "photo" || it.hasPlayableUrl }
+            ) return info
+            partial = info
+            TwitterMediaException("X 媒体信息不完整")
         } catch (e: CancellationException) {
             throw e
         } catch (error: Throwable) {
@@ -562,14 +724,19 @@ object TwitterMedia {
 
         return try {
             val info = fetchFxTwitterStatus(postId, config)
-            logDebug(
-                "fetched $postId via fxtwitter (photos=${info.assets.count { it.type == "photo" }}, " +
-                    "videos=${info.assets.count { it.type == "video" }})",
-            )
-            info
+            val primary = partial
+            when {
+                primary == null || primary.assets.isEmpty() -> info
+                !primary.extended && info.assets.size > primary.assets.size -> info
+                else -> primary.copy(assets = primary.assets.map { asset ->
+                    if (asset.type == "photo" || asset.hasPlayableUrl) asset
+                    else matchingAsset(asset.key, info.assets) ?: asset
+                })
+            }
         } catch (e: CancellationException) {
             throw e
         } catch (fxError: Throwable) {
+            partial?.let { return it }
             throw TwitterMediaException(
                 "GraphQL: ${graphqlError.message}; FxTwitter: ${fxError.message}",
                 fxError,
@@ -760,7 +927,7 @@ object TwitterMedia {
         onProgress: (downloaded: Long, total: Long, speed: Long) -> Unit,
     ): File {
         folder.listFiles()?.firstOrNull {
-            it.isFile && it.nameWithoutExtension == stem && !it.name.endsWith(".part")
+            it.nameWithoutExtension == stem && validMedia(it)
         }?.let { return it }
         val originalUrl = originalPhotoUrl(rawUrl)
         val connection = openConnection(originalUrl, config)
@@ -770,7 +937,7 @@ object TwitterMedia {
             connection.setRequestProperty("User-Agent", USER_AGENT)
             connection.setRequestProperty("Referer", "https://x.com/")
             val code = connection.responseCode
-            if (code !in 200..299) throw TwitterMediaException("X 图片下载失败（HTTP $code）")
+            if (code !in 200..299) throw TwitterMediaException("X 图片下载失败（HTTP $code）", httpCode = code)
             val suffix = imageSuffix(connection.contentType, rawUrl)
             val output = File(folder, "$stem$suffix")
             val partial = File(folder, ".$stem.part$suffix")
@@ -792,7 +959,9 @@ object TwitterMedia {
                     }
                 }
             }
-            if (downloaded <= 0L) throw TwitterMediaException("X 图片内容为空")
+            if ((total > 0 && downloaded != total) || !validMedia(partial)) {
+                throw TwitterMediaException("X 图片内容无效或不完整")
+            }
             if (output.exists()) output.delete()
             if (!partial.renameTo(output)) {
                 partial.copyTo(output, overwrite = true)

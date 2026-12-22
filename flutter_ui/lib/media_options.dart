@@ -15,9 +15,22 @@ bool isCollection(Data info) =>
       'MIXED_MEDIA',
     ].contains(info.text('mediaKind'));
 
+int twitterGifs(Data info) => info.text('downloadBackend') == 'TWITTER_MEDIA'
+    ? info.number('gifCount')
+    : 0;
+
 List<(String, String)> galleryChoices(Data info) {
   final images = info.number('imageCount');
   final videos = info.number('videoCount');
+  if (twitterGifs(info) > 0) {
+    if (images + videos == 0) return [('ALL', '全部 GIF')];
+    return [
+      ('ALL', '全部内容'),
+      if (images > 0) ('STATIC_ONLY', '仅图片'),
+      ('GIF_ONLY', '仅 GIF'),
+      if (videos > 0) ('MOTION_ONLY', '仅视频'),
+    ];
+  }
   final motion = info.number('motionCount');
   final mixed = images > 0 && videos > 0;
   return [
@@ -58,6 +71,7 @@ String mediaSummary(Data info) {
 String downloadLabel(Data info, String selection) {
   final images = info.number('imageCount');
   final videos = info.number('videoCount');
+  final gifs = twitterGifs(info);
   final motion = info.number('motionCount');
   return switch (selection) {
     'SMART' =>
@@ -65,7 +79,8 @@ String downloadLabel(Data info, String selection) {
           ? '下载 $motion 张实况照片'
           : '智能下载 $images 项内容',
     'STATIC_ONLY' => '下载 $images 张图片',
+    'GIF_ONLY' => '下载 $gifs 个 GIF',
     'MOTION_ONLY' => '下载 ${videos > 0 ? videos : motion} 个视频',
-    _ => '下载全部 ${images + videos} 项内容',
+    _ => '下载全部 ${images + videos + gifs} 项内容',
   };
 }

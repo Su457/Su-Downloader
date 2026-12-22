@@ -416,14 +416,12 @@ object YdlEngine {
             val response = executeParseRequest(request, processId, timeoutMillis)
             coroutineContext.ensureActive()
             val root = org.json.JSONObject(extractJsonPayload(response.out))
-            val playlistEntries = root.optJSONArray("entries")
-            val twitterVideoCount = if (isXUrl(url) && playlistEntries != null) {
-                (0 until playlistEntries.length()).count { playlistEntries.optJSONObject(it) != null }
-            } else 0
-            val mediaRoot = if (twitterVideoCount > 0) {
-                (0 until playlistEntries!!.length())
-                    .firstNotNullOfOrNull { playlistEntries.optJSONObject(it) } ?: root
-            } else root
+            val playlistEntries = root.optJSONArray("entries")?.takeIf { isXUrl(url) }
+            if (playlistEntries != null && playlistEntries.length() > 1) {
+                val status = TwitterMedia.parsePlaylist(root, url)
+                return@withContext checkNotNull(TwitterMedia.parsedVideo(status, url)) { "X 媒体列表解析失败" }
+            }
+            val mediaRoot = playlistEntries?.optJSONObject(0) ?: root
 
             val formatsArr = mediaRoot.optJSONArray("formats")
             val formatUrls = mutableListOf<String>()
@@ -467,23 +465,15 @@ object YdlEngine {
             val sourceExtension = mediaRoot.optString("ext")
                 .ifBlank { formats.firstOrNull()?.ext.orEmpty() }
                 .lowercase()
-            val mediaKind = if (twitterVideoCount > 1) {
-                MediaKind.MULTI_VIDEO
-            } else {
-                mediaKindForYtdlp(
-                    extractorKey = site,
-                    webpageUrl = webpageUrl,
-                    extension = sourceExtension,
-                    directUrl = mediaRoot.optString("url"),
-                    thumbnail = thumbnail,
-                    formatUrls = formatUrls,
-                )
-            }
-            val duration = if (twitterVideoCount > 1) {
-                (0 until playlistEntries!!.length()).maxOfOrNull {
-                    playlistEntries.optJSONObject(it)?.optLong("duration", 0) ?: 0L
-                } ?: 0L
-            } else mediaRoot.optLong("duration", 0)
+            val mediaKind = mediaKindForYtdlp(
+                extractorKey = site,
+                webpageUrl = webpageUrl,
+                extension = sourceExtension,
+                directUrl = mediaRoot.optString("url"),
+                thumbnail = thumbnail,
+                formatUrls = formatUrls,
+            )
+            val duration = mediaRoot.optLong("duration", 0)
 
             ParsedVideo(
                 id = root.optString("id"),
@@ -500,11 +490,8 @@ object YdlEngine {
                 estimatedSize = estimatedMediaSize(mediaRoot, formats),
                 bestVideoEdge = bestVideoEdge(formats, rootWidth, rootHeight),
                 mediaKind = mediaKind,
-                downloadBackend = if (twitterVideoCount > 1) {
-                    DownloadBackend.TWITTER_MEDIA
-                } else DownloadBackend.YTDLP,
                 sourceExtension = sourceExtension,
-                videoCount = twitterVideoCount,
+                videoCount = if (playlistEntries != null && mediaKind == MediaKind.VIDEO) 1 else 0,
             )
         }
 
@@ -570,6 +557,13 @@ object YdlEngine {
             bitrateEstimate,
             formats.maxOfOrNull { it.filesize } ?: 0L,
         )
+    }
+
+    internal suspend fun resolveTwitterAssets(
+        url: String, config: AppConfig, cookieFile: File?, processId: String,
+    ): List<TwitterMedia.Asset> {
+        val response = executeParseRequest(buildParseRequest(url, config, cookieFile), processId, PARSE_TIMEOUT_MS)
+        return TwitterMedia.parsePlaylist(org.json.JSONObject(extractJsonPayload(response.out)), url).assets
     }
 
     private suspend fun executeParseRequest(
@@ -715,7 +709,10 @@ object YdlEngine {
         val isTwitterCollection = task.downloadBackend == DownloadBackend.TWITTER_MEDIA
         val isAudio = isAudioTask(task) && !isTwitterCollection
 
-        if (task.mediaKind == MediaKind.ANIMATED_GIF) {
+        if (isTwitterCollection) {
+            request.addOption("-f", "b/bv")
+            request.addOption("--remux-video", "mp4")
+        } else if (task.mediaKind == MediaKind.ANIMATED_GIF) {
             request.addOption("-f", "best")
         } else if (isAudio) {
             request.addOption("-f", "ba/b")
@@ -734,15 +731,8 @@ object YdlEngine {
             request.addOption("--remux-video", task.fileFormat)
         }
 
-        if (isTwitterCollection) {
-            val folder = File(task.outputDir, task.filename)
-            request.addOption("-o", File(folder, "%(playlist_index)02d_video.%(ext)s").absolutePath)
-            request.addOption("--yes-playlist")
-            if (task.videoCount > 0) request.addOption("--playlist-items", "1:${task.videoCount}")
-        } else {
-            request.addOption("-o", File(task.outputDir, "${task.filename}.%(ext)s").absolutePath)
-            request.addOption("--no-playlist")
-        }
+        request.addOption("-o", File(task.outputDir, "${task.filename}.%(ext)s").absolutePath)
+        request.addOption("--no-playlist")
         request.addOption("--continue")
         request.addOption("--socket-timeout", 20)
         request.addOption("--retries", config.retries)
@@ -950,7 +940,11 @@ object YdlEngine {
             return
         }
         if (task.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
-            if (!keepPartial) File(task.outputDir, task.filename).deleteRecursively()
+            if (!keepPartial && task.filenameAllocated && task.conflictAction != "skip") {
+                val folder = File(task.outputDir, task.filename)
+                TwitterMedia.clearOutputs(folder)
+                folder.delete()
+            }
             return
         }
         if (!keepPartial) {

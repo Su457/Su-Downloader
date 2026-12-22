@@ -124,7 +124,7 @@ class YdlEngineRequestTest {
     }
 
     @Test
-    fun `x parse and collection download keep every requested video`() {
+    fun `x parses the whole playlist but downloads one resolved asset at a time`() {
         val parse = YdlEngine.buildParseRequest(
             "https://x.com/user/status/123456789",
             AppConfig(ytDlpArgs = "--no-playlist"),
@@ -134,15 +134,16 @@ class YdlEngineRequestTest {
 
         val collection = request(
             task().copy(
-                url = "https://x.com/user/status/123456789",
+                url = "https://video.twimg.com/ext_tw_video/123/vid/video.mp4",
+                filename = "03_video",
                 downloadBackend = DownloadBackend.TWITTER_MEDIA,
                 mediaKind = MediaKind.MULTI_VIDEO,
                 videoCount = 3,
             ),
         )
-        assertTrue(collection.hasOption("--yes-playlist"))
-        assertEquals("1:3", collection.getOption("--playlist-items"))
-        assertTrue(collection.getOption("-o").orEmpty().contains("%(playlist_index)02d_video"))
+        assertTrue(collection.hasOption("--no-playlist"))
+        assertFalse(collection.hasOption("--playlist-items"))
+        assertTrue(collection.getOption("-o").orEmpty().contains("03_video.%(ext)s"))
     }
 
     @Test

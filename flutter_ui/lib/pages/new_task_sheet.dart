@@ -221,6 +221,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       final hasResult = info.isNotEmpty;
       final kind = info.text('mediaKind');
       final collection = isCollection(info);
+      final twitterVideo =
+          info.text('downloadBackend') == 'TWITTER_MEDIA' &&
+          info.number('videoCount') > 0 &&
+          ['ALL', 'MOTION_ONLY'].contains(option('gallerySelection', 'ALL'));
       final audio = ['AUDIO', 'MP3'].contains(
         option('contentType', config.text('defaultContentType', 'VIDEO')),
       );
@@ -429,23 +433,26 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                 )
                               else if (kind == 'ANIMATED_GIF')
                                 const Text('保存为标准 GIF 动图')
-                              else ...[
+                              else
                                 choice('下载内容', 'contentType', const [
                                   ('VIDEO', '视频'),
                                   ('VIDEO_SUBS', '视频＋字幕'),
                                   ('AUDIO', '音频'),
                                 ], config.text('defaultContentType', 'VIDEO')),
-                                if (!audio)
-                                  choice('清晰度', 'quality', const [
-                                    ('best', '自动最佳'),
-                                    ('2160', '4K'),
-                                    ('1440', '2K'),
-                                    ('1080', '1080p'),
-                                    ('720', '720p'),
-                                    ('480', '480p'),
-                                  ], config.text('defaultQuality', 'best')),
+                              if (twitterVideo ||
+                                  (!collection &&
+                                      kind != 'ANIMATED_GIF' &&
+                                      !audio))
+                                choice('清晰度', 'quality', const [
+                                  ('best', '自动最佳'),
+                                  ('2160', '4K'),
+                                  ('1440', '2K'),
+                                  ('1080', '1080p'),
+                                  ('720', '720p'),
+                                  ('480', '480p'),
+                                ], config.text('defaultQuality', 'best')),
+                              if (!collection && kind != 'ANIMATED_GIF')
                                 choice('格式', 'format', formatChoices, format),
-                              ],
                             ],
                           ),
                         ),
@@ -753,8 +760,13 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
             ],
           ),
         ),
-        if (widget.info.text('mediaKind') == 'ANIMATED_GIF' &&
-            widget.info.text('sourceExtension').toLowerCase() != 'gif')
+        if ((widget.info.text('mediaKind') == 'ANIMATED_GIF' &&
+                widget.info.text('sourceExtension').toLowerCase() != 'gif') ||
+            (twitterGifs(widget.info) > 0 &&
+                [
+                  'ALL',
+                  'GIF_ONLY',
+                ].contains(widget.options.text('gallerySelection', 'ALL'))))
           SurfaceCard(
             child: Column(
               children: [
@@ -774,7 +786,7 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
                       decimal: true,
                     ),
                     decoration: const InputDecoration(
-                      labelText: '目标大小（MB）',
+                      labelText: '单个 GIF 目标大小（MB）',
                       helperText: '支持 5 / 10 / 20 MB 或自定义大小',
                     ),
                   ),

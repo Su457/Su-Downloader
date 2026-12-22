@@ -70,6 +70,7 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("video_count", task.videoCount)
         json.put("motion_count", task.motionCount)
         json.put("gif_count", task.gifCount)
+        if (task.twitterKeys.isNotEmpty()) json.put("twitter_keys", org.json.JSONArray(task.twitterKeys))
         json.put("result_file_count", task.resultFileCount)
         return json.toString()
     }

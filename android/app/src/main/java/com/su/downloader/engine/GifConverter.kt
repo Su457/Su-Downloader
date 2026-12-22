@@ -100,6 +100,7 @@ object GifConverter {
                     try {
                         runConversion(context, ffmpeg, input, candidate, profile)
                     } catch (error: Throwable) {
+                        coroutineContext.ensureActive()
                         if (best == null) throw error
                         break
                     }
@@ -114,6 +115,7 @@ object GifConverter {
                     if (targetBytes <= 0L || best.length() <= targetBytes) break
                 }
 
+                coroutineContext.ensureActive()
                 val selected = requireNotNull(best) { "GIF 转换失败" }
                 if (output.exists()) output.delete()
                 if (!selected.renameTo(output)) {

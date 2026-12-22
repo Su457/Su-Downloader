@@ -80,6 +80,7 @@ class QueueManager(
         val fileCount: Int,
         val imageCount: Int,
         val videoCount: Int,
+        val gifCount: Int? = null,
         val stageNote: String = "",
     )
 
@@ -378,7 +379,7 @@ class QueueManager(
                         folder.mkdirs()
                         if (t.conflictAction == "overwrite" && t.progress <= 0f) {
                             if (t.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
-                                folder.listFiles()?.forEach(File::deleteRecursively)
+                                if (!initial.filenameAllocated) TwitterMedia.clearOutputs(folder)
                             } else {
                                 val ownedName = Regex("^\\d+(?:_live|_motion|_MP)?\\.[A-Za-z0-9]+(?:\\.part)?$")
                                 folder.listFiles()?.forEach { file ->
@@ -520,6 +521,7 @@ class QueueManager(
                                     fileCount = twitter.fileCount,
                                     imageCount = twitter.imageCount,
                                     videoCount = twitter.videoCount,
+                                    gifCount = twitter.gifCount,
                                 )
                             }
                             DownloadBackend.YTDLP,
@@ -540,6 +542,7 @@ class QueueManager(
                         resultFileCount = result.fileCount,
                         imageCount = result.imageCount,
                         videoCount = result.videoCount,
+                        gifCount = result.gifCount ?: latest.gifCount,
                         stageNote = result.stageNote,
                     )
                     updateRaw(taskId) { finished }

@@ -154,6 +154,37 @@ void main() {
       'ALL',
     );
   });
+  testWidgets('X GIF selection hides video quality and queues only GIFs', (
+    tester,
+  ) async {
+    final api = EnqueueApi();
+    api.parsing.value = {
+      'generation': 5,
+      'url': 'https://x.com/example/status/2',
+      'parsed': {
+        'title': '动图混排',
+        'mediaKind': 'MIXED_MEDIA',
+        'downloadBackend': 'TWITTER_MEDIA',
+        'imageCount': 1,
+        'videoCount': 1,
+        'gifCount': 2,
+      },
+    };
+    await openNewTask(tester, api);
+    expect(find.text('1 张图片 · 1 个视频 · 2 个 GIF'), findsOneWidget);
+    expect(find.text('下载全部 4 项内容'), findsOneWidget);
+    expect(find.text('清晰度'), findsOneWidget);
+    await tester.tap(find.text('下载内容'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('仅 GIF'));
+    await tester.pumpAndSettle();
+    expect(find.text('清晰度'), findsNothing);
+    await tester.tap(find.text('下载 2 个 GIF'));
+    await tester.pumpAndSettle();
+    final queued = api.calls.singleWhere((call) => call.$1 == 'enqueue').$2;
+    expect(dataOf(queued['options'])['gallerySelection'], 'GIF_ONLY');
+  });
+
   testWidgets('history body opens details and leaves playback to the cover', (
     tester,
   ) async {

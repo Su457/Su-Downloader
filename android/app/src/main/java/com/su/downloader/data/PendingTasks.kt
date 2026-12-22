@@ -89,6 +89,7 @@ object PendingTasks {
                     put("video_count", t.videoCount)
                     put("motion_count", t.motionCount)
                     put("gif_count", t.gifCount)
+                    if (t.twitterKeys.isNotEmpty()) put("twitter_keys", JSONArray(t.twitterKeys))
                     put("result_file_count", t.resultFileCount)
                     put("conflict_action", t.conflictAction)
                     put("filename_allocated", t.filenameAllocated)
@@ -170,6 +171,9 @@ object PendingTasks {
                     videoCount = o.optInt("video_count", 0).coerceAtLeast(0),
                     motionCount = o.optInt("motion_count", 0).coerceAtLeast(0),
                     gifCount = o.optInt("gif_count", 0).coerceAtLeast(0),
+                    twitterKeys = o.optJSONArray("twitter_keys")?.let { keys ->
+                        List(keys.length()) { keys.getString(it) }
+                    }.orEmpty(),
                     resultFileCount = o.optInt("result_file_count", 0).coerceAtLeast(0),
                     conflictAction = o.optString("conflict_action").ifBlank { "rename" },
                     filenameAllocated = if (o.has("filename_allocated")) {

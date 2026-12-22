@@ -96,7 +96,15 @@ enum class GallerySelection(val label: String) {
     ALL("全部内容"),
     SMART("实况照片"),
     STATIC_ONLY("仅原图"),
+    GIF_ONLY("仅 GIF"),
     MOTION_ONLY("仅动态视频");
+
+    fun includesTwitterType(type: String): Boolean = when (this) {
+        STATIC_ONLY -> type == "photo"
+        GIF_ONLY -> type == "animated_gif"
+        MOTION_ONLY -> type == "video"
+        else -> true
+    }
 
     companion object {
         fun from(name: String?): GallerySelection =
@@ -145,8 +153,14 @@ data class DownloadTask(
     val error: String = "",
     /** 处理阶段说明(合并/嵌入字幕等)或完成后的附加提示(未找到字幕等);不参与持久化 */
     val stageNote: String = "",
+    val twitterKeys: List<String> = emptyList(),
 ) {
     val isActive: Boolean get() = status in TaskStatus.ACTIVE
+
+    private val selectedItems: Int
+        get() = if (downloadBackend != DownloadBackend.TWITTER_MEDIA) imageCount + videoCount
+        else if (twitterKeys.isNotEmpty()) twitterKeys.count { gallerySelection.includesTwitterType(it.substringBefore(':')) }
+        else imageCount + videoCount + gifCount
 
     /** 与桌面版 task_detail_text 相同的状态描述 */
     fun detailText(): String = when (status) {
@@ -165,8 +179,8 @@ data class DownloadTask(
         TaskStatus.CANCELLING -> "正在停止并释放文件…"
         TaskStatus.PAUSED -> "已暂停 · ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)} · ${Formatter.humanPercent(progress)}"
         TaskStatus.FAILED -> error.ifBlank { "下载失败" }
-        else -> if (mediaKind.isGallery && imageCount + videoCount > 0) {
-            val totalItems = imageCount + videoCount
+        else -> if (mediaKind.isGallery && selectedItems > 0) {
+            val totalItems = selectedItems
             val done = (progress * totalItems / 100f).toInt().coerceIn(0, totalItems)
             "${Formatter.humanPercent(progress)}   $done / $totalItems 项   ${Formatter.humanSpeed(speed)}"
         } else {
@@ -224,6 +238,7 @@ data class ParsedVideo(
     val motionCount: Int = 0,
     val gifCount: Int = 0,
     val douyinFastResult: Boolean = false,
+    val twitterKeys: List<String> = emptyList(),
 )
 
 /** 人类可读格式化,与桌面版 core/formatter.py 一致(1024 进制) */

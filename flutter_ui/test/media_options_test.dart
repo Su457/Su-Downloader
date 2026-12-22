@@ -2,6 +2,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_ui/media_options.dart';
 
 void main() {
+  test('X counts GIFs separately without double counting gallery GIFs', () {
+    final gifs = {
+      'downloadBackend': 'TWITTER_MEDIA',
+      'mediaKind': 'GIF',
+      'gifCount': 3,
+    };
+    expect(galleryChoices(gifs), [('ALL', '全部 GIF')]);
+    expect(mediaSummary(gifs), '3 个 GIF');
+    expect(downloadLabel(gifs, 'ALL'), '下载全部 3 项内容');
+    final mixed = {...gifs, 'mediaKind': 'MIXED_MEDIA', 'imageCount': 1};
+    expect(galleryChoices(mixed), [
+      ('ALL', '全部内容'),
+      ('STATIC_ONLY', '仅图片'),
+      ('GIF_ONLY', '仅 GIF'),
+    ]);
+    expect(downloadLabel(mixed, 'ALL'), '下载全部 4 项内容');
+    expect(downloadLabel(mixed, 'GIF_ONLY'), '下载 3 个 GIF');
+    final douyin = {
+      ...gifs,
+      'downloadBackend': 'DOUYIN_GALLERY',
+      'imageCount': 3,
+    };
+    expect(downloadLabel(douyin, 'ALL'), '下载全部 3 项内容');
+  });
+
   test(
     'live collections recommend smart composition without changing raw mode',
     () {

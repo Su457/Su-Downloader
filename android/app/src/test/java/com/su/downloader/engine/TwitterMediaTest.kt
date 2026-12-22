@@ -1,7 +1,10 @@
 package com.su.downloader.engine
 
 import com.su.downloader.data.model.DownloadBackend
+import com.su.downloader.data.model.DownloadTask
+import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
+import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -11,6 +14,142 @@ import org.junit.Test
 import java.nio.file.Files
 
 class TwitterMediaTest {
+    private val url = "https://x.com/example/status/123"
+
+    private fun graph(vararg types: String): TwitterMedia.StatusInfo {
+        val media = JSONArray()
+        types.forEachIndexed { index, type ->
+            val variants = JSONArray()
+                .put(JSONObject().put("url", "https://video.twimg.com/$index/master.m3u8"))
+                .put(JSONObject().put("url", "https://video.twimg.com/$index/720x1280/low.mp4").put("bitrate", 800000))
+                .put(JSONObject().put("url", "https://video.twimg.com/$index/1080x1920/high.mp4?tag=2").put("bitrate", 2000000))
+            val item = JSONObject()
+                .put("type", type)
+                .put("id_str", "item$index")
+                .put("media_url_https", "https://pbs.twimg.com/media/$index.jpg?name=small")
+            if (type != "photo") item.put("video_info", JSONObject().put("variants", variants))
+            media.put(item)
+        }
+        val legacy = JSONObject().put("extended_entities", JSONObject().put("media", media))
+            .put("entities", JSONObject().put("media", JSONArray().put(media.getJSONObject(0))))
+        val data = JSONObject().put("tweetResult", JSONObject().put("result", JSONObject().put("legacy", legacy)))
+        return TwitterMedia.parseGraphQlStatus(JSONObject().put("data", data), "123")
+    }
+
+    private fun task(status: TwitterMedia.StatusInfo): DownloadTask {
+        val parsed = requireNotNull(TwitterMedia.parsedVideo(status, url))
+        assertEquals(DownloadBackend.TWITTER_MEDIA, parsed.downloadBackend)
+        return DownloadTask(
+            url = url, title = "X", filename = "X", outputDir = "test",
+            downloadBackend = parsed.downloadBackend, mediaKind = parsed.mediaKind,
+            imageCount = parsed.imageCount, videoCount = parsed.videoCount, gifCount = parsed.gifCount,
+            twitterKeys = parsed.twitterKeys,
+        )
+    }
+
+    @Test
+    fun `graphql GIF collections do not fall back or count animations as videos`() {
+        val gif = "animated_gif"
+        for (count in 2..4) {
+            val gifs = task(graph(*Array(count) { gif }))
+            assertEquals(MediaKind.GIF, gifs.mediaKind)
+            assertEquals(count, gifs.gifCount)
+            assertEquals(0, gifs.videoCount)
+        }
+        for (types in listOf(listOf("photo", gif), listOf(gif, "video"), listOf("video", gif, "video"))) {
+            val mixed = task(graph(*types.toTypedArray()))
+            assertEquals(MediaKind.MIXED_MEDIA, mixed.mediaKind)
+            assertEquals(1, mixed.gifCount)
+            assertEquals(types.count { it == "photo" }, mixed.imageCount)
+            assertEquals(types.count { it == "video" }, mixed.videoCount)
+        }
+    }
+
+    @Test
+    fun `restored mixed tasks preserve order and quality after refreshing URLs`() {
+        val status = graph("photo", "animated_gif", "video", "animated_gif")
+        val task = task(status)
+        assertTrue(task.twitterKeys.none { '?' in it || "https:" in it })
+        val refreshed = status.assets.reversed().map { it.copy(url = it.url.substringBefore('?')) }
+        fun plan(selection: GallerySelection) = TwitterMedia.plan(task.copy(gallerySelection = selection), refreshed)
+        val all = plan(GallerySelection.ALL)
+        assertEquals(listOf("01_image", "02_gif", "03_video", "04_gif"), all.map { it.stem })
+        assertEquals(listOf("02_gif", "04_gif"), plan(GallerySelection.GIF_ONLY).map { it.stem })
+        val gifTask = task.copy(gallerySelection = GallerySelection.GIF_ONLY)
+        assertEquals(2, TwitterMedia.plan(gifTask, refreshed.filter { it.type == "animated_gif" }).size)
+        assertEquals("01_image", plan(GallerySelection.STATIC_ONLY).single().stem)
+        assertEquals("03_video", plan(GallerySelection.MOTION_ONLY).single().stem)
+        assertEquals(720, all[2].asset.preferredVariant("720")?.edge)
+        assertEquals(1080, all[2].asset.preferredVariant("best")?.edge)
+        assertEquals(1080, all[1].asset.preferredVariant("720")?.edge)
+        assertTrue(runCatching { TwitterMedia.plan(task, refreshed.drop(1)) }.isFailure)
+        assertNull(TwitterMedia.matchingAsset(task.twitterKeys[0], listOf(refreshed.last().copy(mediaId = "wrong"))))
+    }
+
+    @Test
+    fun `incomplete sources can supply missing items but cannot replace other items`() = runBlocking {
+        val status = graph("animated_gif", "photo", "animated_gif")
+        val task = task(status)
+        val first = status.assets.first()
+        val last = status.assets.last()
+        var fallbackCalled = false
+        val items = TwitterMedia.resolvePlan(task, listOf(
+            { listOf(first, status.assets[1], last.copy(variants = emptyList())) },
+            { listOf(last.copy(mediaId = ""), first.copy(url = "https://pbs.twimg.com/other.jpg")) },
+            { fallbackCalled = true; emptyList() },
+        ))
+        assertEquals(listOf("01_gif", "02_image", "03_gif"), items.map { it.stem })
+        assertEquals(first, items.first().asset)
+        assertEquals(last.variants, items.last().asset.variants)
+        assertTrue(!fallbackCalled)
+        val missing = runCatching { TwitterMedia.resolvePlan(task, listOf({ listOf(first) })) }
+        assertTrue(missing.exceptionOrNull() is TwitterMedia.TwitterMediaException)
+    }
+
+    @Test
+    fun `fx and yt-dlp identify each animation and retain its playback URL`() {
+        val entries = JSONArray()
+        val media = JSONArray()
+        for (index in 0..2) {
+            val gif = index != 1
+            val path = if (gif) "tweet_video" else "ext_tw_video"
+            val source = "https://video.twimg.com/$path/$index.mp4"
+            entries.put(JSONObject().put("formats", JSONArray().put(JSONObject().put("url", source))))
+            media.put(JSONObject().put("url", source).put("type", if (gif) "gif" else "video"))
+        }
+        val root = JSONObject().put("tweet", JSONObject().put("media", JSONObject().put("all", media)))
+        val fx = TwitterMedia.parseFxTwitterStatus(root, "123")
+        val playlist = TwitterMedia.parsePlaylist(JSONObject().put("entries", entries), url)
+        for (status in listOf(fx, playlist)) {
+            val task = task(status)
+            assertEquals(2, task.gifCount)
+            assertEquals(1, task.videoCount)
+            assertEquals("https://video.twimg.com/tweet_video/2.mp4", status.assets.last().preferredVariant("best")?.url)
+        }
+        entries.remove(1)
+        val gifs = task(TwitterMedia.parsePlaylist(JSONObject().put("entries", entries), url))
+        assertEquals(MediaKind.GIF, gifs.mediaKind)
+        assertEquals(2, gifs.gifCount)
+        assertEquals(0, gifs.videoCount)
+    }
+
+    @Test
+    fun `collection cleanup leaves unrelated files and rejects mislabeled GIFs`() {
+        val folder = Files.createTempDirectory("x-collection").toFile()
+        try {
+            val output = folder.resolve("02_gif.gif")
+            output.writeText("not an animated gif")
+            assertTrue(!TwitterMedia.validMedia(output))
+            val other = folder.resolve("personal.jpg").apply { writeText("unrelated") }
+            val nested = folder.resolve("folder").apply { mkdir() }
+            TwitterMedia.clearOutputs(folder)
+            assertTrue(!output.exists())
+            assertTrue(other.isFile && nested.isDirectory)
+        } finally {
+            folder.deleteRecursively()
+        }
+    }
+
 
     @Test
     fun `recognizes x and twitter status links only`() {
@@ -434,7 +573,7 @@ class TwitterMediaTest {
             id = "504",
             uploader = "Author",
             text = "no variants",
-            assets = listOf(TwitterMedia.Asset("video", "https://pbs.twimg.com/t.jpg", 1280, 720, 5000L, hasPlayableUrl = false)),
+            assets = listOf(TwitterMedia.Asset("video", "https://pbs.twimg.com/t.jpg", 1280, 720, 5000L)),
         )
         assertNull(TwitterMedia.parsedVideo(unplayableVideo, "https://x.com/u/status/504"))
 
