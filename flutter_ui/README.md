@@ -4,7 +4,7 @@ This module supplies the Android interface. Kotlin owns downloads, persistence, 
 
 ## SDK and setup
 
-Use the Flutter tag in [.flutter-version](.flutter-version). The Android build expects the SDK at `android/tools/flutter`. On a fresh checkout, run these commands in PowerShell from the repository root after preparing the [Android toolchain](../android/README.md).
+[.flutter-version](.flutter-version) pins Flutter **3.47.6**, which bundles Dart **3.13.5**. [pubspec.yaml](pubspec.yaml) declares the compatible Dart range and local packages. The Android build expects the SDK at `android/tools/flutter`. On a fresh checkout, run these commands in PowerShell from the repository root after preparing the [Android toolchain](../android/README.md).
 
 ```powershell
 $tag = (Get-Content -Raw .\flutter_ui\.flutter-version).Trim()
@@ -12,7 +12,30 @@ git -c core.longpaths=true clone --branch $tag --depth 1 https://github.com/flut
 .\android\build.bat assembleDebug
 ```
 
-The build script runs `flutter pub get` before Gradle includes the generated Android module. Keep [pubspec.lock](pubspec.lock) under version control. Local SDKs, caches and generated host files stay out of Git.
+The [build script](../android/build.bat) loads the portable environment, runs `flutter pub get` in this module and then invokes Gradle. The [host settings](../android/settings.gradle.kts) include the generated `.android/include_flutter.groovy`. If that file is missing, check the SDK path and dependency resolution first. Keep [pubspec.lock](pubspec.lock) under version control. Local SDKs, caches, generated host files and APKs stay out of Git.
+
+## UI and native bridge
+
+[main.dart](lib/main.dart) defers the first frame while loading native settings and dynamic colors. Timeouts and a retry screen handle initialization failures. The UI sends derived window colors back to Android via `syncLaunchTheme`. The three main pages stay mounted when switching tabs. Recreating the activity reconnects the UI to the application-owned queue.
+
+[NativeApi](lib/native_api.dart) and [FlutterBridge](../android/app/src/main/java/com/su/downloader/platform/FlutterBridge.kt) share two channels. The revision counter belongs to the native bridge instance.
+
+| Channel | Contract |
+| --- | --- |
+| MethodChannel `com.su.downloader/ui` | Request a snapshot, parse a link, enqueue or control a task, query history, update settings or manage site credentials. |
+| EventChannel `com.su.downloader/ui_events` | Send complete snapshots with `revision`, `settings`, `tasks`, `parse` and `historyRevision`. State transitions publish immediately. Progress-only updates are combined over a 100 ms window. |
+
+On startup or reconnection, Dart subscribes to events and requests a snapshot. It ignores older revisions so a late reply cannot overwrite newer state. The [history page](lib/pages/history_page.dart) watches `historyRevision` and fetches matching records separately.
+
+- **Parsing.** The [new-task sheet](lib/pages/new_task_sheet.dart) passes the current parse generation with `enqueue`. Dart clears draft options when the generation changes. [DownloadActions](../android/app/src/main/java/com/su/downloader/platform/DownloadActions.kt) rejects stale or duplicate submissions.
+- **Task and file actions.** Queue actions use `taskId`. History actions use the numeric record ID. For deletion, `withFiles` is a separate user choice. Kotlin looks up the stored path and checks for active use before deleting files. Clearing finished history preserves the media.
+- **Login.** The [login page](lib/pages/login_page.dart) embeds an Android WebView. A per-view channel, `com.su.downloader/login/<id>`, handles status, save, reload and back. The UI receives credential summaries. Keep raw cookies out of Dart, test output and logs. Use `clearSiteCookies` for one site and reserve `clearCookies` for a confirmed global clear.
+
+## Packaging and upgrades
+
+With the original signing materials available locally, run `.\android\封装.bat` from the repository root. The [packaging script](../android/封装.bat) reads the release version from Gradle output metadata and copies the signed APK to `android/dist/SuDownloader-Flutter-v<versionName>.apk`.
+
+The launcher displays `Su Downloader`. Release retains the Flutter preview ID `com.su.downloader.preview` and signing identity so compatible in-place updates preserve app data. Do not uninstall or clear data before upgrading. The old Compose release used `com.su.downloader` with separate storage. Debug also uses this base ID, so use a separate emulator to avoid installation conflicts.
 
 ## Checks
 
@@ -28,13 +51,18 @@ try {
 }
 ```
 
-For changes to native commands or snapshots, see the [Android checks](../android/README.md) and [bridge contract tests](../android/app/src/test/java/com/su/downloader/platform/UiBridgeContractTest.kt).
+For native command or snapshot changes, run `.\android\build.bat testDebugUnitTest assembleDebug` from the repository root. The [bridge contract tests](../android/app/src/test/java/com/su/downloader/platform/UiBridgeContractTest.kt) cover credential summaries, allowed task actions, snapshot fields and subtitle matching. See the [Android checks](../android/README.md) for other native changes.
 
-[android_bridge_smoke.py](tool/android_bridge_smoke.py) uses the debug-only `ext.su.bridge` VM extension and a local HTTP server serving `sample.mp4`. **Use an isolated emulator with a Debug APK and disposable data only.** It changes settings, downloads media and exercises deletion of both history records and files.
+**Use an isolated emulator with a Debug APK and disposable data only** for [android_bridge_smoke.py](tool/android_bridge_smoke.py). It changes settings, restarts the app, downloads media and exercises both record-only and record-plus-file deletion. It depends on the `ext.su.bridge` VM extension registered under `kDebugMode`. Release builds omit this extension.
+
+The script expects a local HTTP server serving a short `sample.mp4` at a URL reachable from the emulator. The default `http://127.0.0.1:8765/sample.mp4` refers to the emulator's loopback address. If serving from the host, arrange port forwarding with `adb reverse` or pass an emulator-reachable URL via `--url`. Use `--serial` to select the isolated emulator.
 
 ## Vendored components
 
-Keep attribution, licenses and local changes with each package. See [FlClash shared UI](packages/flclash_ui/UPSTREAM.md) for the imported widgets and shaders, and [dynamic_color](packages/dynamic_color/UPSTREAM.md) for the Android build adapter. The full upstream client and its development rules are outside this module.
+Keep attribution, licenses and local changes with each package.
+
+- [FlClash v0.9.2](packages/flclash_ui/UPSTREAM.md) (GPL-3.0) supplies the common widgets, helpers and shader. The local adaptations cover asset paths, menu placement and the history selection indicator. The full upstream client and its development rules are outside this module.
+- [dynamic_color 2.1.0](packages/dynamic_color/UPSTREAM.md) (Apache-2.0) keeps the original Dart and Android sources. Its Android Gradle adapter uses the host's compile SDK and Kotlin plugin setup.
 
 ## UI and development history
 

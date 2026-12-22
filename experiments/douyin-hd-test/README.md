@@ -14,6 +14,33 @@
 
 实验用 Playwright 读取网页播放器数据，以 FFprobe 校验候选。若网页只提供音视频合并流，则下载一次后通过 FFmpeg 无损拆流，便于分别验证视频和音频轨道。
 
+## 模块结构
+
+```text
+douyin-hd-test/
+├── README.md
+├── requirements.txt
+├── run.py                  # 命令行入口
+├── src/douyin_hd_test/
+│   ├── models.py            # 媒体流、解析结果和合并流识别
+│   ├── douyin_resolver.py   # DouyinResolver：视频 ID、网页数据、流选择与 ffprobe 验证
+│   ├── downloader.py        # Downloader：带进度与备用 URL 的 HTTP 下载
+│   ├── ffmpeg_merger.py     # FFmpegMerger：无损拆流、合并与结果验证
+│   └── cli.py               # 最小命令行流程
+└── test/
+    ├── test_douyin_resolver.py
+    └── test_ffmpeg_merger.py
+```
+
+### 从网页到输出文件
+
+1. `DouyinResolver` 用 Playwright 启动浏览器，读取网页播放器生成的 `bitRateList` 和 `bitRateAudioList`。视频按指定画质与帧率筛选，音频优先选有可用地址且码率最高的候选。
+2. FFprobe 检查选中地址的实际轨道。没有独立音频候选时，解析器会检查视频源中是否含有音轨。缺少视频或音频轨道会终止实验。
+3. `Downloader` 先写入 `.part` 临时文件，下载失败时会尝试备用地址。音视频来自不同地址时，分别保存为 `video.mp4` 和 `audio.mp4`。两者首选地址相同时，只下载一次到 `.work/source.mp4`，由 FFmpeg 无损拆出两个中间文件。
+4. `FFmpegMerger` 用 `-c copy` 将两个中间文件合并为 `output.mp4`，再用 FFprobe 输出成品的轨道摘要。拆流与合并都不重编码。
+
+2026-08-25 的 4K 样例使用了带音轨的 MP4。保留两份中间文件便于单独核对视频和音频，默认在拆流成功后删除临时源文件。
+
 ## 环境要求
 
 - Windows 10/11
@@ -26,7 +53,7 @@
 ```powershell
 cd experiments/douyin-hd-test
 python -m venv .venv
-.venv\Scripts\Activate.ps1
+.\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
@@ -42,7 +69,7 @@ python -m playwright install chromium
 python run.py "https://www.douyin.com/video/7653784649063524773"
 ```
 
-默认使用智能模式：先选最高分辨率，再选该分辨率的最高帧率，然后优先 H.265 和更高码率。也可以明确选择“分辨率 + 帧率”：
+默认的 `best` 模式依次比较画面像素总数、帧率、是否为 H.265 和码率。指定 `--quality` 时按视频高度筛选，`--fps` 匹配四舍五入后的整数帧率。以下示例中的“抖音URL”需替换为实际视频网页链接。
 
 ```powershell
 # 超清 4K · 30fps
@@ -57,7 +84,7 @@ python run.py "抖音URL" --quality 1080
 
 程序只接受网页实际存在的组合。例如网页只有 4K 30fps 时，指定 `--quality 2160 --fps 60` 会列出可用帧率并停止，不会静默下载 30fps 或降到 2K。
 
-默认输出到：
+示例视频默认输出到实验目录下的以下位置。
 
 ```text
 outputs/7653784649063524773/
@@ -66,7 +93,9 @@ outputs/7653784649063524773/
 └── output.mp4
 ```
 
-如匿名浏览器遇到验证页，可传入 Netscape 格式 Cookie 文件：
+**重复运行可能覆盖同名文件。** 对比多组参数时，可以用 `--output-dir` 为每次运行指定独立目录，例如 `--output-dir .\outputs\2160p-30fps`。
+
+如匿名浏览器遇到验证页，可传入本人有权使用的 Netscape 格式 Cookie 文件。Cookie 文件请放在仓库外。不要提交或分享 Cookie、带签名的媒体地址或未脱敏日志。
 
 ```powershell
 python run.py "https://www.douyin.com/video/7653784649063524773" --cookies "D:\path\cookies.txt"
@@ -78,12 +107,19 @@ python run.py "https://www.douyin.com/video/7653784649063524773" --cookies "D:\p
 --output-dir <目录>          指定输出目录
 --browser-executable <路径> 指定 Chrome/Edge/Chromium
 --headed                    显示浏览器，用于排查验证页
+--timeout <秒>              网页解析超时，默认 45 秒，不限制整个任务的总耗时
 --quality <画质>            best/2160/1440/1080/720/540
 --fps <帧率>                例如 30 或 60；省略时自动选择最高帧率
 --ffmpeg <路径>             指定 ffmpeg
 --ffprobe <路径>            指定 ffprobe
---keep-source               保留临时网页源文件
+--keep-source               合并流拆分后保留 .work/source.mp4
 ```
+
+## 排障
+
+- 找不到浏览器时先检查本机安装位置，可用 `--browser-executable` 指向可执行文件。页面长时间没有候选时，用 `--headed` 查看页面是否完成加载或要求验证。
+- 指定画质或帧率不可用时，检查程序列出的组合，或省略筛选参数重新运行。实验没有通用 yt-dlp 回退。
+- FFprobe 检查失败时，先确认两项媒体工具均可执行。签名地址可能已经失效，重新运行会从网页取得当前候选。若要检查合并流源文件，可在运行前加 `--keep-source`。
 
 ## 测试
 
@@ -108,7 +144,7 @@ python -m unittest discover -s test -v
 
 ## 实验建立时的项目结构分析（2026-08-25）
 
-实验建立时的只读分析：
+以下记录保留实验建立时的客户端技术栈和调用方式。当前 Android 界面已迁移至 Flutter，现行接入方式见下节。
 
 - Windows：Python 3.10+、PySide6、SQLite；使用虚拟环境和 `pip install -r windows/requirements.txt`，直接运行 `windows/main.py`，目前没有 EXE/安装器构建。
 - Android：Kotlin、Jetpack Compose、Gradle；使用 `android/build.bat assembleDebug` 或 `assembleRelease`，目标 JVM 17。
@@ -130,7 +166,7 @@ python -m unittest discover -s test -v
 ### 仍然保留的架构边界
 
 1. 通用 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 路径继续存在，抖音网页高清是站点专用增强而不是全局替代。
-2. 网页解析失败、没有更高画质或遇到验证页时回退 yt-dlp，避免影响其他平台。
+2. Windows 在网页解析器报告失败时回退到通用 yt-dlp。网页解析成功后直接使用返回的候选，不会再请求 yt-dlp 比较两条路径的最高画质。
 3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
 4. Android 自 `97f2c3e` 起使用原生 `DouyinWebResolver` / `DOUYIN_WEB` 独立接入 WebView 播放器数据；10 月至 12 月陆续完善目标作品校验、桌面优先与移动分享页/yt-dlp 回退、隐藏 WebView 静音、空闲内核预热、分阶段耗时观测及桌面解析稳定性与脱敏诊断（至 `844e481`）。当前 Flutter 界面通过 Kotlin 桥接使用该原生能力。
 
