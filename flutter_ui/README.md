@@ -66,7 +66,7 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `c390c73` (2026-12-22).
+> Snapshot of the implementation and test results at `6634ca4` (2026-12-22).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations. Appearance
@@ -88,7 +88,9 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`c390c73` (2026-12-22). The `c390c73` offline suite passes 44 Flutter tests
-(with zero `flutter analyze --no-pub` issues under `lib/` and `test/`), 140
-Kotlin unit tests and 28 Douyin JS tests; the October check results apply to
-their respective preview builds.
+`6634ca4` (2026-12-22). At `6634ca4`, Android offline checks pass 153 Kotlin
+unit tests, `lintDebug` with zero errors/warnings and 28 Douyin JS tests;
+Flutter-side checks were last run at `c390c73` (with `flutter_ui/` unchanged
+since) and passed 44 Flutter tests with zero `flutter analyze --no-pub` issues
+under `lib/` and `test/`. The October check results apply to their respective
+preview builds.

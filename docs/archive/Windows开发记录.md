@@ -4,7 +4,7 @@
 
 ## 记录基线
 
-- 2026-12-22 更新。以当前源码和提交历史至 `c390c73` 为依据；Windows 最新代码提交为 2026-10-25 的 `97f2c3e`，此后提交集中于 Android/Flutter。
+- 2026-12-22 更新。以当前源码和提交历史至 `6634ca4` 为依据；Windows 最新代码提交为 2026-10-25 的 `97f2c3e`，此后提交集中于 Android/Flutter。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
 - 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交为 `712c1f7520e4abedda20e645298ba030c01d4087`。

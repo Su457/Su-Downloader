@@ -4,7 +4,7 @@
 
 ## 记录基线
 
-- 2026-12-22 更新。已提交实现核对至代码提交 `c390c73`（当前分支 `codex/android-flutter-ui`）。
+- 2026-12-22 更新。已提交实现核对至代码提交 `6634ca4`（当前分支 `codex/android-flutter-ui`）。
 - 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`；当前仓库版本配置已升至 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
@@ -130,6 +130,7 @@ flutter_ui/
 - `QueueManager` 为 `DOUYIN_WEB` 下载任务调用原生解析器，在临时目录生成 `douyin-web-info.json`，再经 `YdlEngine` 构建 yt-dlp 请求；候选 URL 到期时重新解析。普通 yt-dlp、集合下载及后处理仍按各后端执行。
 - 2026-12-17（`17b3439`）为支持静音能力的隐藏解析 WebView 先静音再允许自动播放，旧版 WebView 继续要求播放手势。12 月 20 日（`052a970`、`82956a9`）引入 `WebViewWarmUp` 与 `DouyinParseTiming`，记录预热、缓存、预检、图集、网页尝试和回退耗时。12 月 21 日（`844e481`）进一步优化桌面解析稳定性：明确视频链接跳过无签名前置 `detail` 请求、为离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口并动态对齐真实 Chrome 主版本号 UA 与 `UserAgentMetadata`、增加验证路由识别及偏离目标/未完成状态下的单次受控重载与重载后早退、忽略 `stopLoading` 触发的旧页面 `onPageFinished`，并在 `DouyinParseTiming` 中记录脱敏诊断与重载/早退统计。
 - 2026-12-22（`aa1671f`、`c390c73`）新增 `engine.douyin_parse_mode`（`AppConfig.douyinParseMode`，`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）：`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接交给 `DouyinWebResolver` 解析 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，失败回退 WebView，4s/6s 超时）；缓存与 `ParseCacheKey` 按模式双向隔离，下载阶段复用已缓存的移动回退结果避免重开 WebView，新建面板「用高清重解析」（`forceDouyinHd`）优先复用已解析的规范链接跳过二次短链跳转。
+- 2026-12-22（`6634ca4`）隔离应用内代理与冷启动 WebView：`ProxyPolicy` 补齐国内字节系与抖音 CDN/SDK 直连后缀（保留海外与 TikTok 走代理），`withUpdateProxy` 改为作用域 `ProxySelector` 消除启动更新污染 Chromium 全局代理；`DouyinWebResolver` 加载前等待直连就绪，新增静默验证空壳双采样探测（3.5s 起每 1.5s，连续 1.5s 确认且满 5s 触发 `silentVerifyShell` 提前重载，保留 12s `noFinish` 兜底与防误杀），补充跳偏页即时返回 `off-target` 与重载重置 `pollCount`；`DouyinParseTiming` 放行 `silentVerifyShell`，`DouyinTiming` 与 `WebViewWarmUp` 完成日志提升至 `Log.i`。
 
 ### 抖音实况照片合成
 
@@ -144,7 +145,7 @@ flutter_ui/
 - WebView 启用 JavaScript、DOM Storage、第一方与第三方 Cookie，并针对站点跳转、非 HTTP(S) 深链和主文档加载失败做了处理。
 - 登录界面轮询各内置站点的必要认证 Cookie（`REQUIRED_SITE_AUTH` 已覆盖 YouTube、Bilibili、X、抖音 `sessionid`/`sessionid_ss` 与小红书 `web_session`）。历史记录中 `97f2c3e` 曾提供 `network.auto_acquire_douyin_cookie` 开关以在抖音登录时自动跳转创作服务平台，该开关与自动跳转逻辑已于 2026-12-21 `5b3ecb5` 移除。
 - 2026-12-21 至 12-22（`5b3ecb5`、`a6ecc9d`）起抖音与小红书均改用动态对齐本机 WebView Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`（复用 `DouyinWebResolver`），开启混合内容兼容并放开 WebView 双指缩放；抖音登录页注入 `ENABLE_DOUYIN_DESKTOP_VIEWPORT`（1280px 桌面视口并触发 `resize`）与 `Accept-Language` 避免手机窄屏折叠扫码登录区；Flutter 登录页使用 `EagerGestureRecognizer` 让拖动与缩放优先交给 WebView。
-- `WebViewProxyPolicy` 通过 AndroidX WebKit 将应用代理覆盖到登录 WebView，并复用 `ProxyPolicy` 的国内域名绕过规则；代理设置变更后由 Application 侧监听并重新应用，无需重启 App。
+- `WebViewProxyPolicy` 通过 AndroidX WebKit 管理登录 WebView 的代理覆盖并复用 `ProxyPolicy` 的国内域名绕过规则；2026-12-22（`6634ca4`）重构为按需租约控制器，仅外网登录页持有租约时启用代理、关闭后自动清除，国内登录与抖音解析等待直连就绪；代理设置变更由 `SuApp` 分发 `onConfigChanged` 动态同步，无需重启 App。
 - `CookieStore.saveFromWebView()` 从相关根域和子域收集 Cookie，按 `REQUIRED_SITE_AUTH` 校验必要凭证后，以 Netscape 格式写入应用私有目录中的共享 `cookies/cookies.txt`。自 `97f2c3e` 起，当设备支持 `WebViewFeature.GET_COOKIE_INFO` 时优先通过 `CookieManagerCompat.getCookieInfo()` 导出 `domain`、子域标志、`path`、`Secure`、`HttpOnly`（`#HttpOnly_` 前缀）与真实过期时间，不再统一写入硬编码 2 年有效期；旧版 WebView 兼容回退到 `CookieManager.getCookie()`。`CookieStore.inspectSites()` 区分 `valid`、`expiring`（7 天内到期）、`expired`、`incomplete`、`unverified`、`missing` 状态；过期条目仍保留用于本地诊断，但在 `createYtdlpSnapshot()` 中被过滤。
 - `SiteCookieCleaner` 配合 `webViewLock` 序列化导出与清理，支持按站点精准清除本机与 WebView 对应站点数据（`clearSiteCookies`），不波及兄弟站点；`clearCookies` 仅接受空参数执行全量清除。
 - 写入使用 `AtomicFile`，保存目标站点时保留其他站点条目；旧版按站点拆分的 Cookie 会在应用启动时迁移到共享文件。
@@ -381,9 +382,9 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - `844e481`（2026-12-21）优化桌面网页解析稳定性并补充失败现场诊断：明确的视频链接跳过无签名前置 `detail` 接口请求（`DouyinGallery.shouldFetchDetail` / `tryParse` 仅对 `NOTE` 请求 `detail`），降低 HTTP 403 与桌面页降级风险；为离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口，桌面 UA 与 `UserAgentMetadata` 动态对齐真实 WebView Chrome 主版本号并保持动态桌面 UA 高清缓存优先级；补充验证路由识别、偏离目标或卡在未完成状态时的受控单次自动重载（`offTargetPage` 5s、`noTargetAfterFinish` 8s、`pendingAfterFinish` 10s、`noFinish` 12s）与重载后早退（`offTargetAfterReload` 5s、`noTargetAfterReload` 10s、`noFinishAfterReload` 15s），忽略 `stopLoading` 触发的旧页面 `onPageFinished`；在 `DouyinParseTiming` 中记录固定白名单与有界数值的脱敏诊断（`preReloadDiag`、`diag`）以及 `reloads`、`reloadReason`、`earlyFailReason`。同步更新 `DouyinGalleryTest`、`DouyinParseTimingTest`、`DouyinWebResolverTest` 与 `android/app/src/test/js/DouyinWebResolver.test.cjs`。
 - 对应 Kotlin、JavaScript 单元测试覆盖超时、取消、作品匹配、计时、重载与脱敏诊断；本地现存四组 Kotlin 测试报告统计见下节。
 
-### X 解析修复、凭证管理、失败诊断与抖音极速解析（2026-12-21 至 2026-12-22）
+### X 解析修复、凭证管理、失败诊断、抖音极速解析与代理隔离（2026-12-21 至 2026-12-22）
 
-状态：代码与离线全量测试已通过；`c390c73` 对应的签名 Release APK 构建、真机回归与实测耗时待执行。
+状态：代码、离线测试与 `6634ca4` 签名 Release APK 覆盖安装及抖音真机实测已通过；X / YouTube / TikTok 等外网站点真机回归待确认。
 
 - `f36a657`：将 `TwitterMedia` 切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底，透传登录态 Cookie、缓存与刷新匿名 `guest_token`、去重 `pbs.twimg.com` `name=orig` 参数；`YdlEngine` 补齐 TLS 意外 EOF 与握手超时瞬断重试及失败摘要警告日志。
 - `5b3ecb5`：补齐抖音与小红书 `REQUIRED_SITE_AUTH` 规则，新增 `CookieStore.inspectSites()` 凭证状态/7 天到期预警与 `SiteCookieCleaner` 按站点精准清理；移除 `autoAcquireDouyinCookie` 开关与自动跳转逻辑；抖音/小红书统一桌面 UA、放开 viewport 缩放与 Flutter `EagerGestureRecognizer` 手势保护；设置页增加凭证预警与 `yt-dlp` 更新结果提示。
@@ -393,6 +394,8 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - `d658fe1`：`TwitterMedia` 扩展单视频与单 GIF 直出元数据（含码率体积估算），免去解析阶段额外启动 `yt-dlp`。
 - `c390c73`：`DouyinGallery` 短链改为逐跳预检（高清/图集拿到 ID 即停跳，极速模式顺带复用分享页 HTML 消除重复请求），收紧 4s/6s 超时，修复下载阶段未复用移动回退缓存的问题，「用高清重解析」优先复用规范链接。
 - 验证（2026-12-22，`c390c73`）：Android `testDebugUnitTest` 140 项通过（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` 44 项通过；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 0 问题（第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 28 项通过。
+- `6634ca4`：`WebViewProxyPolicy` 改为按需租约制并修复并发同步竞态；`ProxyPolicy` 补齐国内字节系直连后缀并将 `withUpdateProxy` 改为作用域 `ProxySelector` 修复冷启动代理污染；`DouyinWebResolver` 新增静默验证空壳双采样提前重载（`silentVerifyShell`）与跳偏页即时识别；`DouyinTiming` 与 `WebViewWarmUp` 日志提升至 `Log.i`。
+- 验证（2026-12-22，`6634ca4`）：Android `testDebugUnitTest` 153 项通过（0 失败）、`lintDebug` 0 错误 0 警告、Douyin JS 单测 28 项通过；签名 Release APK 覆盖安装至测试机（`com.su.downloader.preview`，保留用户数据，`base.apk` SHA-256 `ad2ae2f5...` 与本地产物一致），应用内代理持续开启下抖音冷/热高清实测通过，冷启动代理卡死与 `yt-dlp` 更新报错归零。
 
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
@@ -410,7 +413,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 
 ### WebView 生命周期与后续稳定性优化
 
-现状：`LoginPlatformView.dispose()` 会取消协程、解除通道处理器、停止加载并销毁 WebView；隐藏解析 WebView 的清理也会停止加载并销毁实例。12 月新增内核预热、阶段计时及桌面解析稳定性与脱敏诊断（`844e481`）。上述改动已提交，真实设备与线上站点的稳定性表现，以及重复登录、解析、取消后的长期内存及缓存增长仍需专项测量。
+现状：`LoginPlatformView.dispose()` 会取消协程、解除通道处理器、停止加载并销毁 WebView；隐藏解析 WebView 的清理也会停止加载并销毁实例。12 月新增内核预热、阶段计时、桌面解析稳定性与脱敏诊断（`844e481`），以及按需代理租约隔离与静默验证空壳提前重载（`6634ca4`）。上述改动已提交，真实设备与线上站点的稳定性表现，以及重复登录、解析、取消后的长期内存及缓存增长仍需专项测量。
 
 ## Git 历史
 
@@ -464,6 +467,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-22 04:04 | `a6ecc9d` | 修复抖音与小红书登录页动态桌面 UA、`UserAgentMetadata` 及抖音 1280px 桌面扫码视口。 |
 | 2026-12-22 04:04 | `d658fe1` | 优化 X 单视频与单 GIF 解析直出元数据，免去解析阶段额外启动 `yt-dlp`。 |
 | 2026-12-22 04:04 | `c390c73` | 优化抖音短链逐跳预检复用、极速模式 HTML 去重请求、下载阶段缓存复用与「用高清重解析」规范链接复用。 |
+| 2026-12-22 22:19 | `6634ca4` | `WebViewProxyPolicy` 改为按需租约制，`ProxyPolicy` 补齐国内字节系直连并改用作用域 `ProxySelector` 修复冷启动污染，`DouyinWebResolver` 新增静默验证空壳双采样提前重载与 `Log.i` 耗时日志。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

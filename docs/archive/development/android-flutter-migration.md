@@ -11,7 +11,7 @@ UI reference: FlClash v0.9.2, commit `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7`.
 
 ## Implementation and delivery timeline
 
-Updated 2026-12-22 against the committed code at `c390c73`.
+Updated 2026-12-22 against the committed code at `6634ca4`.
 
 | Date | Commit | Implementation |
 | --- | --- | --- |
@@ -33,6 +33,7 @@ Updated 2026-12-22 against the committed code at `c390c73`.
 | 2026-12-22 | `a6ecc9d` | Aligned Douyin/Xiaohongshu login WebView desktop UA and `UserAgentMetadata` with local WebView Chrome major version, enabled mixed content compatibility, and injected a 1280px desktop viewport for Douyin QR login. |
 | 2026-12-22 | `d658fe1` | Extended `TwitterMedia` GraphQL/`fxtwitter` parsing to return direct metadata for single videos and single GIFs (still downloaded via `YTDLP`), avoiding an extra `yt-dlp` parse process. |
 | 2026-12-22 | `c390c73` | Switched Douyin short-link resolution to manual hop-by-hop preflight (early stop for HD/gallery, bounded HTML capture and reuse for fast mode with 4s/6s timeouts), reused cached mobile fallback during download resolve, and passed canonical URLs on one-shot HD re-parse. |
+| 2026-12-22 | `6634ca4` | Converted `WebViewProxyPolicy` to a lease-based controller (enabling WebView proxy only for overseas login), added domestic ByteDance CDN/SDK bypass suffixes and switched `ProxyPolicy.withUpdateProxy` to a scoped `ProxySelector` to eliminate cold-start Chromium proxy poisoning, added double-sampled early reload (`silentVerifyShell`) for Douyin desktop silent-verify shells, and upgraded `DouyinTiming`/`WebViewWarmUp` logs to `Log.i`. |
 
 ## Current integration
 
@@ -91,8 +92,11 @@ reports refer to the build variants available at those commits.
   `flutter analyze --no-pub` with zero issues under `lib/` and `test/` (12
   pre-existing `deprecated_member_use` infos remain inside vendored
   `packages/dynamic_color/`), and 28 Douyin JS unit tests.
-- Static verification of the earlier December 20/21 `1.6.0` Flutter APKs is
-  recorded in the [Android development record](../Android开发记录.md). The
-  `1.6.3` signed Release APK build at `c390c73`, on-device timing measurements
-  and actual device upgrade/real-site regression remain unconfirmed. GitHub
-  v1.6.0 continues to document the historic Compose release.
+- At `6634ca4` (2026-12-22), Android offline verification passed with 153 Kotlin
+  unit tests (`0` failures), `lintDebug` with zero errors/warnings, and 28 Douyin
+  JS unit tests. A local `1.6.3` signed Release APK (`com.su.downloader.preview`,
+  `base.apk` SHA-256 `ad2ae2f5...`) was installed in place on a test device while
+  preserving app data, and cold/warm Douyin HD parses passed with the in-app proxy
+  enabled. Overseas real-site regression (X, YouTube, TikTok) and GitHub Release
+  assets remain open; GitHub v1.6.0 continues to document the historic Compose
+  release.

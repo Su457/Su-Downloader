@@ -168,7 +168,7 @@ python -m unittest discover -s test -v
 1. 通用 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 路径继续存在，抖音网页高清是站点专用增强而不是全局替代。
 2. Windows 在网页解析器报告失败时回退到通用 yt-dlp。网页解析成功后直接使用返回的候选，不会再请求 yt-dlp 比较两条路径的最高画质。
 3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
-4. Android 自 `97f2c3e` 起使用原生 `DouyinWebResolver` / `DOUYIN_WEB` 独立接入 WebView 播放器数据；10 月至 12 月陆续完善目标作品校验、桌面优先与移动分享页/yt-dlp 回退、隐藏 WebView 静音、空闲内核预热、分阶段耗时观测及桌面解析稳定性与脱敏诊断（至 `844e481`）。当前 Flutter 界面通过 Kotlin 桥接使用该原生能力。
+4. Android 自 `97f2c3e` 起使用原生 `DouyinWebResolver` / `DOUYIN_WEB` 独立接入 WebView 播放器数据；10 月至 12 月陆续完善目标作品校验、桌面优先与移动分享页/yt-dlp 回退、隐藏 WebView 静音、空闲内核预热、分阶段耗时观测、桌面解析稳定性与脱敏诊断、极速优先（720p）与短链逐跳预检复用，以及按需 WebView 代理租约隔离、冷启动代理污染修复和静默验证空壳双采样提前重载（至 `6634ca4`）。当前 Flutter 界面通过 Kotlin 桥接使用该原生能力。
 
 2026-08-30 的 Android `v1.6.0` 新增 Pager、历史交互、GIF 压缩和实况合成进度。Windows 随后在 `dfb8475` 将生产解析的 Cookie 顺序调整为匿名优先、失败后按需 Cookie 重试。各端最新实现见 [架构说明](../../docs/架构说明.md)，本实验代码仍保持独立。
 
