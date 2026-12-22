@@ -22,7 +22,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 
 class SuApp : Application(), ImageLoaderFactory {
@@ -48,9 +47,7 @@ class SuApp : Application(), ImageLoaderFactory {
         appScope.launch {
             configStore.config.collect { config ->
                 ProxyPolicy.update(config)
-                withContext(Dispatchers.Main) {
-                    WebViewProxyPolicy.apply(this@SuApp, config)
-                }
+                WebViewProxyPolicy.onConfigChanged(config)
             }
         }
 

@@ -61,6 +61,10 @@ object DouyinWebResolver {
     private const val NO_TARGET_AFTER_FINISH_RELOAD_MS = 8_000L
     private const val PENDING_AFTER_FINISH_RELOAD_MS = 10_000L
     private const val NO_FINISH_RELOAD_MS = 12_000L
+    private const val SILENT_VERIFY_SHELL_PROBE_START_MS = 3_500L
+    private const val SILENT_VERIFY_SHELL_PROBE_INTERVAL_MS = 1_500L
+    private const val SILENT_VERIFY_SHELL_CONFIRM_MS = 1_500L
+    private const val SILENT_VERIFY_SHELL_RELOAD_MS = 5_000L
     private const val NO_TARGET_AFTER_RELOAD_FAIL_MS = 10_000L
     private const val NO_FINISH_AFTER_RELOAD_FAIL_MS = 15_000L
     private const val DIAG_POLL_INTERVAL = 10
@@ -83,6 +87,7 @@ object DouyinWebResolver {
 
     internal enum class DesktopReloadReason(val metric: String) {
         NO_TARGET_AFTER_FINISH("noTargetAfterFinish"),
+        SILENT_VERIFY_SHELL("silentVerifyShell"),
         NO_FINISH("noFinish"),
         PENDING_AFTER_FINISH("pendingAfterFinish"),
         OFF_TARGET_PAGE("offTargetPage"),
@@ -148,6 +153,38 @@ object DouyinWebResolver {
         return normalizedPath in offTargetFeedPaths
     }
 
+    internal fun isSilentVerifyShellDiagnostic(stats: JSONObject?): Boolean {
+        if (stats == null) return false
+        val page = stats.optString("page")
+        if (page != "video_match" && page != "note_match") return false
+        if (stats.optString("ready") != "interactive") return false
+        if (stats.optString("player") != "none") return false
+        if (stats.optInt("router", -1) != 0) return false
+        if (stats.optInt("render", -1) !in 0..1) return false
+        if (stats.optInt("videos", -1) != 0) return false
+        if (stats.optString("detail") != "none" || stats.optInt("detailCount", 0) != 0) return false
+        val verify = stats.optString("verify")
+        return verify == "iframe" || verify == "dom"
+    }
+
+    internal fun shouldProbeSilentVerifyShell(
+        isDesktop: Boolean,
+        alreadyReloaded: Boolean,
+        hasVerification: Boolean,
+        isGallery: Boolean,
+        hasTarget: Boolean,
+        elapsedSinceLoadMs: Long,
+        elapsedSinceFinishMs: Long?,
+        elapsedSinceLastProbeMs: Long?,
+    ): Boolean {
+        if (!isDesktop || alreadyReloaded || hasVerification) return false
+        if (elapsedSinceFinishMs != null) return false
+        if (hasTarget && !isGallery) return false
+        if (elapsedSinceLoadMs < SILENT_VERIFY_SHELL_PROBE_START_MS) return false
+        return elapsedSinceLastProbeMs == null ||
+            elapsedSinceLastProbeMs >= SILENT_VERIFY_SHELL_PROBE_INTERVAL_MS
+    }
+
     internal fun decideDesktopReload(
         isDesktop: Boolean,
         alreadyReloaded: Boolean,
@@ -157,6 +194,7 @@ object DouyinWebResolver {
         offTargetPage: Boolean,
         elapsedSinceLoadMs: Long,
         elapsedSinceFinishMs: Long?,
+        silentVerifyShellConfirmedMs: Long? = null,
     ): DesktopReloadReason? {
         if (!isDesktop || alreadyReloaded || hasVerification) return null
         if (offTargetPage && !hasTarget && !isGallery && elapsedSinceLoadMs >= OFF_TARGET_RELOAD_MS) {
@@ -166,6 +204,13 @@ object DouyinWebResolver {
             elapsedSinceFinishMs >= NO_TARGET_AFTER_FINISH_RELOAD_MS
         ) {
             return DesktopReloadReason.NO_TARGET_AFTER_FINISH
+        }
+        if (elapsedSinceFinishMs == null && (!hasTarget || isGallery) &&
+            elapsedSinceLoadMs >= SILENT_VERIFY_SHELL_RELOAD_MS &&
+            silentVerifyShellConfirmedMs != null &&
+            silentVerifyShellConfirmedMs >= SILENT_VERIFY_SHELL_CONFIRM_MS
+        ) {
+            return DesktopReloadReason.SILENT_VERIFY_SHELL
         }
         if (elapsedSinceFinishMs == null && elapsedSinceLoadMs >= NO_FINISH_RELOAD_MS) {
             return DesktopReloadReason.NO_FINISH
@@ -914,6 +959,7 @@ object DouyinWebResolver {
         timing: DouyinParseTiming.WebAttempt? = null,
     ): ResolvedMedia =
         withContext(Dispatchers.Main.immediate) {
+            WebViewProxyPolicy.awaitReadyForDirect()
             timing?.mark("main")
             suspendCancellableCoroutine { continuation ->
                 val handler = Handler(Looper.getMainLooper())
@@ -932,7 +978,17 @@ object DouyinWebResolver {
                 var reloadInFlight = false
                 var pollCount = 0
                 var offTargetFromDiag = false
+                var attemptGeneration = 0
+                var shellProbeInFlight = false
+                var lastShellProbeAt: Long? = null
+                var silentVerifyShellSince: Long? = null
+                var silentVerifyShellObservedAt: Long? = null
                 var webView: WebView? = null
+
+                fun clearSilentVerifyShell() {
+                    silentVerifyShellSince = null
+                    silentVerifyShellObservedAt = null
+                }
 
                 fun cleanup() {
                     val view = webView ?: return
@@ -966,6 +1022,7 @@ object DouyinWebResolver {
 
                 val poll = object : Runnable {
                     override fun run() {
+                        val pollTask = this
                         if (finished || !continuation.isActive || evaluating || reloadInFlight) return
                         val expectedUrl = target.url
                         val expectedId = target.id
@@ -981,6 +1038,9 @@ object DouyinWebResolver {
                             if (finished || !continuation.isActive || reloadInFlight) return@evaluateJavascript
                             val payload = decodeJavascriptString(encoded)
                             pollCount++
+                            if (payload == "off-target") {
+                                offTargetFromDiag = true
+                            }
                             if (payload == "target-pending" || payload == "gallery-pending") {
                                 hasTarget = true
                                 timing?.mark("target")
@@ -1018,10 +1078,17 @@ object DouyinWebResolver {
                                     }
                                 return@evaluateJavascript
                             }
+                            if (verificationSince != null || (hasTarget && !target.isGallery)) {
+                                clearSilentVerifyShell()
+                            }
                             val now = SystemClock.elapsedRealtime()
                             val elapsedLoad = now - loadStartedAt
                             val elapsedFinish = pageFinishedAt?.let { now - it }
                             val offTarget = offTargetFromDiag || isOffTargetUrl(finalUrl, expectedId)
+                            val silentVerifyShellConfirmedMs =
+                                if (silentVerifyShellSince != null && silentVerifyShellObservedAt != null) {
+                                    silentVerifyShellObservedAt!! - silentVerifyShellSince!!
+                                } else null
                             val reloadReason = decideDesktopReload(
                                 isDesktop = isDesktop,
                                 alreadyReloaded = reloaded,
@@ -1031,6 +1098,7 @@ object DouyinWebResolver {
                                 offTargetPage = offTarget,
                                 elapsedSinceLoadMs = elapsedLoad,
                                 elapsedSinceFinishMs = elapsedFinish,
+                                silentVerifyShellConfirmedMs = silentVerifyShellConfirmedMs,
                             )
                             if (reloadReason != null) {
                                 reloadInFlight = true
@@ -1043,7 +1111,12 @@ object DouyinWebResolver {
                                     pageFinishedAt = null
                                     hasTarget = false
                                     offTargetFromDiag = false
+                                    pollCount = 0
                                     verificationSince = null
+                                    attemptGeneration++
+                                    shellProbeInFlight = false
+                                    lastShellProbeAt = null
+                                    clearSilentVerifyShell()
                                     finalUrl = url
                                     loadStartedAt = SystemClock.elapsedRealtime()
                                     reloadInFlight = false
@@ -1074,9 +1147,56 @@ object DouyinWebResolver {
                                 }
                                 return@evaluateJavascript
                             }
-                            if (pollCount % DIAG_POLL_INTERVAL == 0) {
+                            val elapsedSinceLastProbe = lastShellProbeAt?.let { now - it }
+                            val runShellProbe = !shellProbeInFlight && shouldProbeSilentVerifyShell(
+                                isDesktop = isDesktop,
+                                alreadyReloaded = reloaded,
+                                hasVerification = verificationSince != null,
+                                isGallery = target.isGallery,
+                                hasTarget = hasTarget,
+                                elapsedSinceLoadMs = elapsedLoad,
+                                elapsedSinceFinishMs = elapsedFinish,
+                                elapsedSinceLastProbeMs = elapsedSinceLastProbe,
+                            )
+                            if (runShellProbe) {
+                                shellProbeInFlight = true
+                                lastShellProbeAt = now
+                                val probeGeneration = attemptGeneration
+                                val probeAt = now
                                 view.evaluateJavascript(pageDiagnosticScript(expectedId)) { diagEncoded ->
+                                    if (probeGeneration != attemptGeneration) return@evaluateJavascript
+                                    shellProbeInFlight = false
                                     if (finished || !continuation.isActive || reloadInFlight) return@evaluateJavascript
+                                    val stats = parseDiagJson(diagEncoded)
+                                    timing?.recordDiagnostic("last", stats)
+                                    if (stats != null) {
+                                        offTargetFromDiag = stats.optString("page") in offTargetDiagPages
+                                    }
+                                    val stillCandidate = !reloaded && pageFinishedAt == null &&
+                                        verificationSince == null && (!hasTarget || target.isGallery)
+                                    if (stillCandidate && isSilentVerifyShellDiagnostic(stats)) {
+                                        val since = silentVerifyShellSince ?: probeAt
+                                        silentVerifyShellSince = since
+                                        silentVerifyShellObservedAt = probeAt
+                                        val confirmedMs = probeAt - since
+                                        val currentElapsedLoad = SystemClock.elapsedRealtime() - loadStartedAt
+                                        if (confirmedMs >= SILENT_VERIFY_SHELL_CONFIRM_MS &&
+                                            currentElapsedLoad >= SILENT_VERIFY_SHELL_RELOAD_MS &&
+                                            !evaluating
+                                        ) {
+                                            handler.removeCallbacks(pollTask)
+                                            handler.post(pollTask)
+                                        }
+                                    } else {
+                                        clearSilentVerifyShell()
+                                    }
+                                }
+                            } else if (pollCount % DIAG_POLL_INTERVAL == 0) {
+                                val probeGeneration = attemptGeneration
+                                view.evaluateJavascript(pageDiagnosticScript(expectedId)) { diagEncoded ->
+                                    if (probeGeneration != attemptGeneration || finished || !continuation.isActive || reloadInFlight) {
+                                        return@evaluateJavascript
+                                    }
                                     val stats = parseDiagJson(diagEncoded)
                                     timing?.recordDiagnostic("last", stats)
                                     if (stats != null) {
@@ -1131,6 +1251,7 @@ object DouyinWebResolver {
                                 if (finished || !continuation.isActive || reloadInFlight) return
                                 if (!shouldAcceptPageFinished(reloaded, reloadNavStarted)) return
                                 pageFinishedAt = SystemClock.elapsedRealtime()
+                                clearSilentVerifyShell()
                                 timing?.mark(if (reloaded) "reloadPageFinish" else "pageFinish")
                                 finalUrl = pageUrl
                                 target.observe(pageUrl)
@@ -1225,7 +1346,7 @@ object DouyinWebResolver {
           if (!/^\d+$/.test(expectedId)) return null;
           const match = location.href.match(/\/(?:share\/)?(?:video|note|slides)\/(\d+)|[?&]modal_id=(\d+)/);
           const pageId = match ? (match[1] || match[2]) : '';
-          if (pageId && pageId !== expectedId) return null;
+          if (pageId && pageId !== expectedId) return 'off-target';
           const notePage = /\/(?:share\/)?(?:note|slides)\/\d+/.test(location.pathname);
           const playerInfo = window.player?.config?.awemeInfo;
           const idOf = value => {

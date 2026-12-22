@@ -26,9 +26,11 @@ object ProxyPolicy {
     private val domesticHostSuffixes = setOf(
         // Bilibili 页面、短链、图片与视频 CDN
         "bilibili.com", "b23.tv", "hdslb.com", "bilivideo.com", "acgvideo.com",
-        // 抖音页面、短链、图片与视频 CDN
+        // 抖音页面、短链、静态脚本与图片/视频 CDN（避免加入 TikTok 共用海外域）
         "douyin.com", "iesdouyin.com", "douyinpic.com", "douyinvod.com",
-        "douyinstatic.com", "byteimg.com", "pstatp.com", "amemv.com",
+        "douyinstatic.com", "douyincdn.com", "byteimg.com", "pstatp.com", "amemv.com",
+        "bytegoofy.com", "bytescm.com", "bytetos.com", "bytecdntp.com", "bytegecko.com",
+        "zijieapi.com", "zjcdn.com", "snssdk.com", "bdxiguastatic.com",
         // 小红书页面、短链与 CDN
         "xiaohongshu.com", "xhslink.com", "xhslink.cn", "xhscdn.com", "xhscdn.net",
         // yt-dlp 可能通过通用解析器处理的常见国内站点
@@ -45,10 +47,6 @@ object ProxyPolicy {
     private val localSchemes = setOf("file", "content", "android.resource", "data", "blob", "about")
     private val currentConfig = AtomicReference(AppConfig())
     private val updateProxyMutex = Mutex()
-    private val systemProxyKeys = listOf(
-        "http.proxyHost", "http.proxyPort", "https.proxyHost", "https.proxyPort",
-        "socksProxyHost", "socksProxyPort", "socksProxyVersion",
-    )
 
     data class Endpoint(
         val scheme: String,
@@ -140,7 +138,8 @@ object ProxyPolicy {
         return domesticHostSuffixes.any { suffix -> host == suffix || host.endsWith(".$suffix") }
     }
 
-    fun webViewBypassRules(): List<String> = domesticHostSuffixes.map { "*$it" } + listOf("*.cn")
+    fun webViewBypassRules(): List<String> =
+        domesticHostSuffixes.flatMap { listOf(it, "*.$it") } + listOf("*.cn")
 
     /** Coil 使用动态 ProxySelector，设置改变后无需重建图片加载器。 */
     fun imageProxySelector(): ProxySelector = object : ProxySelector() {
@@ -157,27 +156,43 @@ object ProxyPolicy {
         override fun connectFailed(uri: URI?, socketAddress: SocketAddress?, error: IOException?) = Unit
     }
 
-    /** yt-dlp-android 更新器没有代理参数，更新期间临时设置 JVM 代理并在完成后完整恢复。 */
+    /**
+     * yt-dlp-android 更新器没有代理参数，更新期间临时切换 ProxySelector 并在完成后完整恢复。
+     * 避免修改 socksProxyHost / http.proxyHost 等 JVM 全局属性，防止启动期 WebView 预热时
+     * Chromium 的 ProxyConfigServiceAndroid 误读到无国内直连白名单的全局代理。
+     */
     suspend fun <T> withUpdateProxy(config: AppConfig, block: () -> T): T = updateProxyMutex.withLock {
         if (!config.proxyEnabled) return@withLock block()
         val endpoint = endpoint(config)
-        val previous = systemProxyKeys.associateWith(System::getProperty)
+        val proxy = endpoint.javaProxy
+        val previousSelector = ProxySelector.getDefault()
+        val updateSocksVersion = endpoint.scheme == "socks4"
+        val previousSocksVersion = if (updateSocksVersion) System.getProperty("socksProxyVersion") else null
+        ProxySelector.setDefault(
+            object : ProxySelector() {
+                override fun select(uri: URI?): List<Proxy> {
+                    val scheme = uri?.scheme.orEmpty().lowercase()
+                    if (scheme != "http" && scheme != "https") return listOf(Proxy.NO_PROXY)
+                    return if (shouldUseProxy(config, uri?.toString().orEmpty())) {
+                        listOf(proxy)
+                    } else {
+                        listOf(Proxy.NO_PROXY)
+                    }
+                }
+
+                override fun connectFailed(uri: URI?, socketAddress: SocketAddress?, error: IOException?) {
+                    previousSelector?.connectFailed(uri, socketAddress, error)
+                }
+            },
+        )
         try {
-            systemProxyKeys.forEach(System::clearProperty)
-            if (endpoint.scheme.startsWith("socks")) {
-                System.setProperty("socksProxyHost", endpoint.host)
-                System.setProperty("socksProxyPort", endpoint.port.toString())
-                System.setProperty("socksProxyVersion", if (endpoint.scheme == "socks4") "4" else "5")
-            } else {
-                System.setProperty("http.proxyHost", endpoint.host)
-                System.setProperty("http.proxyPort", endpoint.port.toString())
-                System.setProperty("https.proxyHost", endpoint.host)
-                System.setProperty("https.proxyPort", endpoint.port.toString())
-            }
+            if (updateSocksVersion) System.setProperty("socksProxyVersion", "4")
             block()
         } finally {
-            previous.forEach { (key, value) ->
-                if (value == null) System.clearProperty(key) else System.setProperty(key, value)
+            ProxySelector.setDefault(previousSelector)
+            if (updateSocksVersion) {
+                if (previousSocksVersion == null) System.clearProperty("socksProxyVersion")
+                else System.setProperty("socksProxyVersion", previousSocksVersion)
             }
         }
     }

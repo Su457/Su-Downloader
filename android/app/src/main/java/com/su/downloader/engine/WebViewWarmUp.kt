@@ -39,7 +39,7 @@ internal class WebViewWarmUp : DefaultLifecycleObserver, MessageQueue.IdleHandle
                 object : WebViewOutcomeReceiver<WebViewStartUpResult, WebViewStartupException> {
                     override fun onResult(result: WebViewStartUpResult) {
                         status = "ready"
-                        Log.d(TAG, "WebView warm-up completed in ${SystemClock.elapsedRealtime() - start} ms")
+                        Log.i(TAG, "WebView warm-up completed in ${SystemClock.elapsedRealtime() - start} ms")
                     }
 
                     override fun onError(error: WebViewStartupException) {

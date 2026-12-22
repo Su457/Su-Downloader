@@ -164,7 +164,7 @@ object YdlEngine {
             outcome = if (e is TimeoutCancellationException) "timeout" else "cancelled"
             throw e
         } finally {
-            if (timing != null) Log.d("DouyinTiming", timing.summary(outcome))
+            if (timing != null) Log.i("DouyinTiming", timing.summary(outcome))
         }
     }
 

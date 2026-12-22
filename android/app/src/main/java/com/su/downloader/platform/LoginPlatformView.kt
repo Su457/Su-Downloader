@@ -4,11 +4,15 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.webkit.*
 import android.view.View
+import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
 import com.su.downloader.engine.DouyinWebResolver
+import com.su.downloader.engine.ProxyPolicy
+import com.su.downloader.engine.WebViewProxyPolicy
 import io.flutter.plugin.common.*
 import io.flutter.plugin.platform.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.first
 
 class LoginViewFactory(private val messenger: BinaryMessenger) : PlatformViewFactory(StandardMessageCodec.INSTANCE) {
     override fun create(context: Context, viewId: Int, args: Any?): PlatformView {
@@ -76,6 +80,7 @@ private class LoginPlatformView(
     private var saved = false
     private var error: String? = null
     private var disposed = false
+    private var proxyLeaseToken: String? = null
     private val loginSite = site.takeIf { it in CookieStore.SITES }
     private val cookieUrl = if (loginSite != null) "https://$domain" else startUrl
 
@@ -128,10 +133,25 @@ private class LoginPlatformView(
                 if (request.isForMainFrame) { error = failure.description.toString(); publish() }
             }
         }
-        if (site == "抖音") {
-            web.loadUrl(startUrl, mapOf("Accept-Language" to "zh-CN,zh;q=0.9"))
-        } else {
-            web.loadUrl(startUrl)
+        scope.launch {
+            val config = SuApp.configStore.config.first()
+            if (disposed) return@launch
+            if (ProxyPolicy.shouldUseProxy(config, startUrl, site = loginSite)) {
+                val token = WebViewProxyPolicy.acquireProxyLease(config)
+                if (disposed) {
+                    WebViewProxyPolicy.releaseProxyLease(token)
+                    return@launch
+                }
+                proxyLeaseToken = token
+            } else {
+                WebViewProxyPolicy.awaitReadyForDirect()
+                if (disposed) return@launch
+            }
+            if (site == "抖音") {
+                web.loadUrl(startUrl, mapOf("Accept-Language" to "zh-CN,zh;q=0.9"))
+            } else {
+                web.loadUrl(startUrl)
+            }
         }
         if (loginSite != null) scope.launch {
             while (isActive && !saved) {
@@ -167,7 +187,12 @@ private class LoginPlatformView(
     }
     override fun getView(): View = web
     override fun dispose() {
-        disposed = true; scope.cancel(); channel.setMethodCallHandler(null)
-        web.stopLoading(); web.destroy()
+        disposed = true
+        proxyLeaseToken?.let(WebViewProxyPolicy::releaseProxyLease)
+        proxyLeaseToken = null
+        scope.cancel()
+        channel.setMethodCallHandler(null)
+        web.stopLoading()
+        web.destroy()
     }
 }

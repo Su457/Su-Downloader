@@ -399,6 +399,217 @@ class DouyinWebResolverTest {
     }
 
     @Test
+    fun `silent verify shell diagnostic matches only confirmed stuck shells`() {
+        fun diag(
+            page: String = "video_match",
+            ready: String = "interactive",
+            player: String = "none",
+            router: Int = 0,
+            render: Int = 1,
+            videos: Int = 0,
+            verify: String = "iframe",
+            detail: String = "none",
+            detailCount: Int = 0,
+        ): JSONObject = JSONObject()
+            .put("page", page)
+            .put("ready", ready)
+            .put("player", player)
+            .put("router", router)
+            .put("render", render)
+            .put("videos", videos)
+            .put("verify", verify)
+            .put("detail", detail)
+            .put("detailCount", detailCount)
+
+        assertTrue(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag()))
+        assertTrue(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(page = "note_match", render = 0, verify = "dom")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(null))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(page = "home")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(page = "video_other")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(ready = "loading")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(ready = "complete")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(player = "match")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(router = 1)))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(render = 2)))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(videos = 1)))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(detail = "pending")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(detail = "done")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(detailCount = 1)))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(verify = "none")))
+        assertFalse(DouyinWebResolver.isSilentVerifyShellDiagnostic(diag(verify = "route")))
+    }
+
+    @Test
+    fun `silent verify shell probing respects timing interval and eligibility guards`() {
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 3_499L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertTrue(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 3_500L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = 1_499L,
+            ),
+        )
+        assertTrue(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = 1_500L,
+            ),
+        )
+        assertTrue(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = true, hasTarget = true,
+                elapsedSinceLoadMs = 3_500L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = true,
+                elapsedSinceLoadMs = 3_500L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = false, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = true,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null, elapsedSinceLastProbeMs = null,
+            ),
+        )
+        assertFalse(
+            DouyinWebResolver.shouldProbeSilentVerifyShell(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = 0L, elapsedSinceLastProbeMs = null,
+            ),
+        )
+    }
+
+    @Test
+    fun `desktop reload triggers silent verify shell early only when confirmed and falls back to noFinish`() {
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.SILENT_VERIFY_SHELL,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 1_500L,
+            ),
+        )
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.SILENT_VERIFY_SHELL,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = true, hasTarget = true, offTargetPage = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 1_500L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 4_999L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 1_500L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 1_499L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = 0L,
+                silentVerifyShellConfirmedMs = 1_500L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = true, offTargetPage = false,
+                elapsedSinceLoadMs = 5_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 1_500L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = true, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 6_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 2_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = true,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 6_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 2_000L,
+            ),
+        )
+        assertNull(
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = false, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 6_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 2_000L,
+            ),
+        )
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.NO_FINISH,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 12_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = null,
+            ),
+        )
+        assertEquals(
+            DouyinWebResolver.DesktopReloadReason.NO_FINISH,
+            DouyinWebResolver.decideDesktopReload(
+                isDesktop = true, alreadyReloaded = false, hasVerification = false,
+                isGallery = false, hasTarget = false, offTargetPage = false,
+                elapsedSinceLoadMs = 12_000L, elapsedSinceFinishMs = null,
+                silentVerifyShellConfirmedMs = 1_499L,
+            ),
+        )
+    }
+
+    @Test
     fun `early fail triggers only after reload for non-gallery desktop videos without target`() {
         assertEquals(
             "offTargetAfterReload",

@@ -75,7 +75,7 @@ internal class DouyinParseTiming(
         fun markReload(reason: String) {
             reloads++
             reloadReason = when (reason) {
-                "noTargetAfterFinish", "noFinish", "pendingAfterFinish", "offTargetPage" -> reason
+                "noTargetAfterFinish", "noFinish", "pendingAfterFinish", "offTargetPage", "silentVerifyShell" -> reason
                 else -> "other"
             }
             mark("reload")

@@ -173,5 +173,10 @@ class DouyinParseTimingTest {
             ),
         )
         assertFalse(summary.contains("secret") || summary.contains("private") || summary.contains("7123456789"))
+
+        val shellTrace = trace()
+        val shellAttempt = shellTrace.startWeb("desktop")
+        shellAttempt.markReload("silentVerifyShell")
+        assertTrue(shellTrace.summary("ok").contains("reloads=1 reloadReason=silentVerifyShell"))
     }
 }

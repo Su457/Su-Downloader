@@ -27,7 +27,7 @@ function extract({ info, router, render, pathname = `/video/${id}`, hostname = '
     },
     getComputedStyle: frame => frame.style,
   });
-  if (['gallery-pending', 'verification-required', 'target-pending'].includes(result)) return result;
+  if (['gallery-pending', 'verification-required', 'target-pending', 'off-target'].includes(result)) return result;
   return result ? JSON.parse(result) : null;
 }
 
@@ -167,7 +167,8 @@ test('missing or unrelated player cannot make a recommendation page a target', (
 });
 
 test('page navigation to another work cannot change the locked target', () => {
-  assert.equal(extract({ pathname: '/video/7999999999999999999', info: { awemeId: '7999999999999999999', video } }), null);
+  assert.equal(extract({ pathname: '/video/7999999999999999999', info: { awemeId: '7999999999999999999', video } }), 'off-target');
+  assert.equal(extract({ pathname: '/jingxuan?modal_id=7999999999999999999', info: { awemeId: '7999999999999999999', video } }), 'off-target');
 });
 
 test('locked identity remains usable when the page URL no longer contains an id', () => {
