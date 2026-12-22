@@ -1,5 +1,6 @@
 package com.su.downloader.engine
 
+import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.GallerySelection
@@ -7,11 +8,18 @@ import com.su.downloader.data.model.MediaKind
 import kotlinx.coroutines.runBlocking
 import org.json.JSONArray
 import org.json.JSONObject
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Test
+import java.net.InetAddress
+import java.net.ServerSocket
 import java.nio.file.Files
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 class TwitterMediaTest {
     private val url = "https://x.com/example/status/123"
@@ -631,6 +639,370 @@ class TwitterMediaTest {
             assertNull(TwitterMedia.extractXAuth(temp, nowSeconds = now))
         } finally {
             temp.delete()
+        }
+    }
+
+    @Test
+    fun `graphql and fxtwitter promote mislabeled video items with tweet_video paths to animated_gif`() {
+        val graphqlMedia = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "video")
+                    .put("id_str", "g1")
+                    .put("media_url_https", "https://pbs.twimg.com/thumb/g1.jpg")
+                    .put(
+                        "video_info",
+                        JSONObject().put(
+                            "variants",
+                            JSONArray().put(JSONObject().put("url", "https://video.twimg.com/tweet_video/g1.mp4")),
+                        ),
+                    ),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "video")
+                    .put("id_str", "g2")
+                    .put("media_url_https", "https://pbs.twimg.com/tweet_video_thumb/g2.jpg")
+                    .put(
+                        "video_info",
+                        JSONObject().put(
+                            "variants",
+                            JSONArray().put(JSONObject().put("url", "https://video.twimg.com/ext_tw_video/g2.mp4")),
+                        ),
+                    ),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "video")
+                    .put("id_str", "v1")
+                    .put("media_url_https", "https://pbs.twimg.com/thumb/v1.jpg")
+                    .put(
+                        "video_info",
+                        JSONObject().put(
+                            "variants",
+                            JSONArray().put(JSONObject().put("url", "https://video.twimg.com/ext_tw_video/v1.mp4")),
+                        ),
+                    ),
+            )
+        val graphqlRoot = JSONObject().put(
+            "data",
+            JSONObject().put(
+                "tweetResult",
+                JSONObject().put(
+                    "result",
+                    JSONObject().put(
+                        "legacy",
+                        JSONObject().put("extended_entities", JSONObject().put("media", graphqlMedia)),
+                    ),
+                ),
+            ),
+        )
+        val graphqlStatus = TwitterMedia.parseGraphQlStatus(graphqlRoot, "700")
+        assertEquals(listOf("animated_gif", "animated_gif", "video"), graphqlStatus.assets.map { it.type })
+        val mixedParsed = requireNotNull(TwitterMedia.parsedVideo(graphqlStatus, url))
+        assertEquals(MediaKind.MIXED_MEDIA, mixedParsed.mediaKind)
+        assertEquals(2, mixedParsed.gifCount)
+        assertEquals(1, mixedParsed.videoCount)
+
+        val singleGifStatus = graphqlStatus.copy(assets = listOf(graphqlStatus.assets.first()))
+        val singleGifParsed = requireNotNull(TwitterMedia.parsedVideo(singleGifStatus, url))
+        assertEquals(MediaKind.ANIMATED_GIF, singleGifParsed.mediaKind)
+        assertEquals(DownloadBackend.YTDLP, singleGifParsed.downloadBackend)
+
+        val multiGifStatus = graphqlStatus.copy(assets = graphqlStatus.assets.take(2))
+        val multiGifParsed = requireNotNull(TwitterMedia.parsedVideo(multiGifStatus, url))
+        assertEquals(MediaKind.GIF, multiGifParsed.mediaKind)
+        assertEquals(2, multiGifParsed.gifCount)
+        assertEquals(0, multiGifParsed.videoCount)
+
+        val fxMedia = JSONArray()
+            .put(
+                JSONObject()
+                    .put("type", "video")
+                    .put("id", "fg1")
+                    .put("url", "https://video.twimg.com/tweet_video/fg1.mp4")
+                    .put("thumbnail_url", "https://pbs.twimg.com/thumb/fg1.jpg"),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "video")
+                    .put("id", "fg2")
+                    .put("url", "https://video.twimg.com/ext_tw_video/fg2.mp4")
+                    .put("thumbnail_url", "https://pbs.twimg.com/tweet_video_thumb/fg2.jpg"),
+            )
+            .put(
+                JSONObject()
+                    .put("type", "video")
+                    .put("id", "fv1")
+                    .put("url", "https://video.twimg.com/ext_tw_video/fv1.mp4")
+                    .put("thumbnail_url", "https://pbs.twimg.com/thumb/fv1.jpg"),
+            )
+        val fxStatus = TwitterMedia.parseFxTwitterStatus(
+            JSONObject().put("tweet", JSONObject().put("media", JSONObject().put("all", fxMedia))),
+            "701",
+        )
+        assertEquals(listOf("animated_gif", "animated_gif", "video"), fxStatus.assets.map { it.type })
+    }
+
+    @Test
+    fun `graphql and fxtwitter fall back to quoted tweet media only when outer has none`() {
+        val quotedPhotos = JSONArray()
+            .put(JSONObject().put("type", "photo").put("id_str", "qp1").put("media_url_https", "https://pbs.twimg.com/media/qp1.jpg"))
+            .put(JSONObject().put("type", "photo").put("id_str", "qp2").put("media_url_https", "https://pbs.twimg.com/media/qp2.jpg"))
+        val wrappedQuotedTweet = JSONObject()
+            .put("__typename", "TweetWithVisibilityResults")
+            .put(
+                "tweet",
+                JSONObject().put(
+                    "legacy",
+                    JSONObject().put("extended_entities", JSONObject().put("media", quotedPhotos)),
+                ),
+            )
+        fun graphqlWithQuote(outerMedia: JSONArray?, quoteResult: JSONObject): JSONObject {
+            val legacy = JSONObject()
+                .put("id_str", "800")
+                .put("full_text", "outer quote text https://t.co/q")
+            if (outerMedia != null) {
+                legacy.put("extended_entities", JSONObject().put("media", outerMedia))
+            }
+            val result = JSONObject()
+                .put("__typename", "Tweet")
+                .put("rest_id", "800")
+                .put(
+                    "core",
+                    JSONObject().put(
+                        "user_results",
+                        JSONObject().put("result", JSONObject().put("legacy", JSONObject().put("name", "OuterAuthor"))),
+                    ),
+                )
+                .put("legacy", legacy)
+                .put("quoted_status_result", JSONObject().put("result", quoteResult))
+            return JSONObject().put("data", JSONObject().put("tweetResult", JSONObject().put("result", result)))
+        }
+
+        val quoteFallback = TwitterMedia.parseGraphQlStatus(graphqlWithQuote(null, wrappedQuotedTweet), "0")
+        assertEquals("800", quoteFallback.id)
+        assertEquals("OuterAuthor", quoteFallback.uploader)
+        assertEquals("outer quote text", quoteFallback.text)
+        assertEquals(listOf("qp1", "qp2"), quoteFallback.assets.map { it.mediaId })
+        assertTrue(quoteFallback.extended)
+
+        val outerMedia = JSONArray()
+            .put(JSONObject().put("type", "photo").put("id_str", "op1").put("media_url_https", "https://pbs.twimg.com/media/op1.jpg"))
+        val outerPriority = TwitterMedia.parseGraphQlStatus(graphqlWithQuote(outerMedia, wrappedQuotedTweet), "0")
+        assertEquals(listOf("op1"), outerPriority.assets.map { it.mediaId })
+
+        val tombstone = JSONObject().put("__typename", "TweetTombstone")
+            .put("tombstone", JSONObject().put("text", JSONObject().put("text", "Deleted")))
+        val tombstonedQuote = TwitterMedia.parseGraphQlStatus(graphqlWithQuote(null, tombstone), "0")
+        assertTrue(tombstonedQuote.assets.isEmpty())
+
+        val unavailable = JSONObject().put("__typename", "TweetUnavailable").put("reason", "Protected")
+        val unavailableQuote = TwitterMedia.parseGraphQlStatus(graphqlWithQuote(null, unavailable), "0")
+        assertTrue(unavailableQuote.assets.isEmpty())
+
+        val fxQuoteMedia = JSONObject().put(
+            "all",
+            JSONArray().put(
+                JSONObject()
+                    .put("type", "gif")
+                    .put("id", "qg1")
+                    .put("url", "https://video.twimg.com/tweet_video/qg1.mp4")
+                    .put("thumbnail_url", "https://pbs.twimg.com/tweet_video_thumb/qg1.jpg"),
+            ),
+        )
+        val fxQuotedFallback = TwitterMedia.parseFxTwitterStatus(
+            JSONObject().put(
+                "tweet",
+                JSONObject()
+                    .put("id", "801")
+                    .put("text", "fx outer")
+                    .put("author", JSONObject().put("name", "FxOuter"))
+                    .put("quote", JSONObject().put("media", fxQuoteMedia)),
+            ),
+            "0",
+        )
+        assertEquals("801", fxQuotedFallback.id)
+        assertEquals("FxOuter", fxQuotedFallback.uploader)
+        assertEquals(listOf("animated_gif"), fxQuotedFallback.assets.map { it.type })
+
+        val fxOuterPriority = TwitterMedia.parseFxTwitterStatus(
+            JSONObject().put(
+                "tweet",
+                JSONObject()
+                    .put("id", "802")
+                    .put(
+                        "media",
+                        JSONObject().put(
+                            "photos",
+                            JSONArray().put(JSONObject().put("type", "photo").put("id", "fo1").put("url", "https://pbs.twimg.com/media/fo1.jpg")),
+                        ),
+                    )
+                    .put("quote", JSONObject().put("media", fxQuoteMedia)),
+            ),
+            "0",
+        )
+        assertEquals(listOf("fo1"), fxOuterPriority.assets.map { it.mediaId })
+    }
+
+    @Test
+    fun `isHlsUrl distinguishes m3u8 from direct mp4 and preferredVariant prefers direct mp4`() {
+        assertTrue(TwitterMedia.isHlsUrl("https://video.twimg.com/pl/master.m3u8"))
+        assertTrue(TwitterMedia.isHlsUrl("https://video.twimg.com/pl/master.M3U8?tag=14#frag"))
+        assertFalse(TwitterMedia.isHlsUrl("https://video.twimg.com/ext_tw_video/1080x1920/v.mp4?tag=14"))
+
+        val asset = TwitterMedia.Asset(
+            type = "video",
+            url = "https://pbs.twimg.com/thumb.jpg",
+            width = 1080,
+            height = 1920,
+            durationMillis = 5000L,
+            variants = listOf(
+                TwitterMedia.Variant("https://video.twimg.com/pl/master.m3u8?tag=1", bitrate = 5_000_000L, edge = 1080),
+                TwitterMedia.Variant("https://video.twimg.com/ext_tw_video/720x1280/direct.mp4", bitrate = 900_000L, edge = 720),
+            ),
+        )
+        assertEquals(
+            "https://video.twimg.com/ext_tw_video/720x1280/direct.mp4",
+            asset.preferredVariant("best")?.url,
+        )
+    }
+
+    @Test
+    fun `direct mp4 download photo cleanup and moveFile handle success error and overwrite`() = runBlocking {
+        val validMp4 = byteArrayOf(0x00, 0x00, 0x00, 0x18) + "ftypisom".toByteArray(Charsets.ISO_8859_1) + ByteArray(64) { 0x42 }
+        val validJpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte(), 0xE0.toByte()) + ByteArray(64) { 0x11 }
+        val invalidPayload = "not a real media file".toByteArray(Charsets.UTF_8)
+
+        data class FakeResponse(
+            val status: Int,
+            val contentType: String,
+            val body: ByteArray,
+            val declaredLength: Int = body.size,
+        )
+        val routes = mapOf(
+            "/ok.mp4" to FakeResponse(200, "video/mp4", validMp4),
+            "/forbidden.mp4" to FakeResponse(403, "text/plain", ByteArray(0)),
+            "/bad.mp4" to FakeResponse(200, "video/mp4", invalidPayload),
+            "/truncated.mp4" to FakeResponse(200, "video/mp4", validMp4.copyOf(20), declaredLength = 100),
+            "/bad.jpg" to FakeResponse(200, "image/jpeg", invalidPayload),
+            "/ok.jpg" to FakeResponse(200, "image/jpeg", validJpeg),
+        )
+        val server = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
+        val running = AtomicBoolean(true)
+        val serverThread = thread(isDaemon = true, name = "twitter-media-test-http") {
+            while (running.get()) {
+                val socket = runCatching { server.accept() }.getOrNull() ?: break
+                runCatching {
+                    socket.use { s ->
+                        val reader = s.getInputStream().bufferedReader(Charsets.ISO_8859_1)
+                        val requestLine = reader.readLine().orEmpty()
+                        while (true) {
+                            val header = reader.readLine() ?: break
+                            if (header.isEmpty()) break
+                        }
+                        val path = requestLine.split(' ').getOrNull(1).orEmpty().substringBefore('?')
+                        val resp = routes[path] ?: FakeResponse(404, "text/plain", ByteArray(0))
+                        val reason = when (resp.status) {
+                            200 -> "OK"
+                            403 -> "Forbidden"
+                            else -> "Not Found"
+                        }
+                        val head = buildString {
+                            append("HTTP/1.1 ${resp.status} $reason\r\n")
+                            append("Content-Type: ${resp.contentType}\r\n")
+                            append("Content-Length: ${resp.declaredLength}\r\n")
+                            append("Connection: close\r\n\r\n")
+                        }.toByteArray(Charsets.ISO_8859_1)
+                        val out = s.getOutputStream()
+                        out.write(head)
+                        if (resp.body.isNotEmpty()) out.write(resp.body)
+                        out.flush()
+                    }
+                }
+            }
+        }
+        val folder = Files.createTempDirectory("x-direct-http").toFile()
+        val config = AppConfig(proxyEnabled = false)
+        val base = "http://127.0.0.1:${server.localPort}"
+        try {
+            // 1. Valid direct MP4 download reports progress, removes .part, writes target
+            val mp4Target = folder.resolve("01_video.mp4")
+            val progressReports = mutableListOf<Pair<Long, Long>>()
+            TwitterMedia.downloadDirectMp4("$base/ok.mp4", mp4Target, config) { bytes, total, _ ->
+                progressReports += bytes to total
+            }
+            assertArrayEquals(validMp4, mp4Target.readBytes())
+            assertTrue(progressReports.isNotEmpty())
+            assertEquals(validMp4.size.toLong() to validMp4.size.toLong(), progressReports.last())
+            assertTrue(folder.listFiles().orEmpty().none { it.name.contains(".part.") })
+
+            // 2. HTTP 403 throws TwitterMediaException with httpCode=403 and no .part residue
+            val forbiddenTarget = folder.resolve("02_video.mp4")
+            try {
+                TwitterMedia.downloadDirectMp4("$base/forbidden.mp4", forbiddenTarget, config) { _, _, _ -> }
+                fail("expected HTTP 403 exception")
+            } catch (e: TwitterMedia.TwitterMediaException) {
+                assertEquals(403, e.httpCode)
+            }
+            assertFalse(forbiddenTarget.exists())
+            assertTrue(folder.listFiles().orEmpty().none { it.name.contains(".part.") })
+
+            // 3. Invalid MP4 payload throws and deletes .part
+            val badMp4Target = folder.resolve("03_video.mp4")
+            try {
+                TwitterMedia.downloadDirectMp4("$base/bad.mp4", badMp4Target, config) { _, _, _ -> }
+                fail("expected invalid MP4 exception")
+            } catch (_: TwitterMedia.TwitterMediaException) {
+                // expected
+            }
+            assertFalse(badMp4Target.exists())
+            assertTrue(folder.listFiles().orEmpty().none { it.name.contains(".part.") })
+
+            // 4. Truncated MP4 stream throws IOException, deletes .part, and does not report final progress
+            val truncatedTarget = folder.resolve("04_video.mp4")
+            val truncatedReports = mutableListOf<Pair<Long, Long>>()
+            try {
+                TwitterMedia.downloadDirectMp4("$base/truncated.mp4", truncatedTarget, config) { bytes, total, _ ->
+                    truncatedReports += bytes to total
+                }
+                fail("expected IOException for truncated stream")
+            } catch (_: java.io.IOException) {
+                // expected
+            }
+            assertFalse(truncatedTarget.exists())
+            assertTrue(folder.listFiles().orEmpty().none { it.name.contains(".part.") })
+            assertTrue(truncatedReports.none { it.first == it.second && it.second == 100L })
+
+            // 5. Invalid photo payload throws exact message and deletes .part
+            val badPhotoFolder = folder.resolve("photo_bad").apply { mkdirs() }
+            try {
+                TwitterMedia.downloadPhoto("$base/bad.jpg", badPhotoFolder, "01_image", config) { _, _, _ -> }
+                fail("expected invalid photo exception")
+            } catch (e: TwitterMedia.TwitterMediaException) {
+                assertEquals("X 图片内容无效或不完整", e.message)
+            }
+            assertTrue(badPhotoFolder.listFiles().orEmpty().isEmpty())
+
+            // 6. Valid photo cleanly overwrites corrupt existing target
+            val okPhotoFolder = folder.resolve("photo_ok").apply { mkdirs() }
+            val corruptPhoto = okPhotoFolder.resolve("01_image.jpg").apply { writeText("corrupt") }
+            val downloadedPhoto = TwitterMedia.downloadPhoto("$base/ok.jpg", okPhotoFolder, "01_image", config) { _, _, _ -> }
+            assertEquals(corruptPhoto.absolutePath, downloadedPhoto.absolutePath)
+            assertArrayEquals(validJpeg, downloadedPhoto.readBytes())
+            assertTrue(okPhotoFolder.listFiles().orEmpty().none { it.name.contains(".part") })
+
+            // 7. moveFile cleanly overwrites existing stale target and removes source
+            val moveSource = folder.resolve("src.mp4").apply { writeBytes(validMp4) }
+            val moveTarget = folder.resolve("dst.mp4").apply { writeText("stale") }
+            TwitterMedia.moveFile(moveSource, moveTarget, "move failed")
+            assertFalse(moveSource.exists())
+            assertArrayEquals(validMp4, moveTarget.readBytes())
+        } finally {
+            running.set(false)
+            runCatching { server.close() }
+            serverThread.join(2_000)
+            folder.deleteRecursively()
         }
     }
 }
