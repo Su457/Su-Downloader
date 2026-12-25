@@ -22,8 +22,8 @@ The [build script](../android/build.bat) loads the portable environment, runs `f
 
 | Channel | Contract |
 | --- | --- |
-| MethodChannel `com.su.downloader/ui` | Request a snapshot, parse a link, start/cancel/dismiss batch parsing, enqueue or control a task, query history, update settings or manage site credentials. |
-| EventChannel `com.su.downloader/ui_events` | Send complete snapshots with `revision`, `settings`, `tasks`, `parse`, `batch` and `historyRevision`. State transitions publish immediately. Progress-only updates are combined over a 100 ms window. |
+| MethodChannel `com.su.downloader/ui` | Request a snapshot, parse a link, start/cancel/dismiss batch parsing, enqueue or control a task, query history, update settings, manage site credentials, request/check notifications, check/download/install app updates, export/import sanitized backups or open manufacturer keep-alive settings. |
+| EventChannel `com.su.downloader/ui_events` | Send complete snapshots with `revision`, `settings`, `tasks`, `parse`, `batch`, `appUpdate`, `network` and `historyRevision`. State transitions publish immediately. Progress-only updates are combined over a 100 ms window. |
 
 On startup or reconnection, Dart subscribes to events and requests a snapshot. It ignores older revisions so a late reply cannot overwrite newer state. The [history page](lib/pages/history_page.dart) watches `historyRevision` and fetches matching records separately.
 
@@ -67,25 +67,34 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `235dafe` (2026-12-25).
+> Snapshot of the implementation and test results at `2409889` (2026-12-25).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations, while
 `/share` serves the standalone transparent system-share bottom sheet
 (`SharePage`) sharing `SuApp.flutterEngineGroup` and supporting three share
 modes (`sheet`, `preview`, `quick`) plus multi-link batch sharing (up to 20
-links). New-task and share previews add non-blocking duplicate / quality-upgrade
-banners, 3-column per-item gallery selection grids, partial-failure
-`仅重试失败项` recovery, and multi-link batch paste with live progress cards.
-Appearance settings cover theme mode, AMOLED pure-black, up to 32 saved custom
-theme colors, 4 color styles, Material You dynamic color, 3 glass modes,
-`0.85`–`1.4` text scaling and mini screen previews. Settings add three zero-all-files-permission
-storage modes (`public` MediaStore, `private`, `custom` SAF tree) with space
-stats, temp cleanup and legacy private-file export, plus a `隐私与安全` group
-(`clipboardAutoDetect`, `saveHistory`, sanitized `exportDiagnostics`) and an
-in-app disclaimer card on `AboutPage`. Completed and failed cards expose direct
-media/share/recovery controls. The current Flutter/Android version configuration
-remains `1.6.3+12` (with `appVersion` read dynamically from native
+links). Fresh installs show a skippable 3-step `OnboardingPage` (welcome,
+storage selection, on-demand notification permission) while upgrading installs
+and `/share` bypass onboarding. New-task and share previews add non-blocking
+duplicate / quality-upgrade banners, 3-column per-item gallery selection grids,
+partial-failure `仅重试失败项` recovery, cellular large-file confirmation
+dialogs, and multi-link batch paste with live progress cards. Appearance
+settings cover theme mode, AMOLED pure-black, up to 32 saved custom theme
+colors, 4 color styles, Material You dynamic color, 3 glass modes,
+`0.85`–`1.4` text scaling and mini screen previews. The root Settings page
+organizes the eight subpages plus About under five visual sections (`下载`,
+`通用`, `网络与账号`, `安全与维护`, `关于`), collapses `yt-dlp 高级参数` by
+default, adds three zero-all-files-permission storage modes (`public`
+MediaStore, `private`, `custom` SAF tree) with space stats, temp cleanup and
+legacy private-file export, network policies (`wifiOnly`, `mobileDataWarnMb`,
+`autoResumeOnNetwork`), manufacturer-specific keep-alive guidance, a `隐私与安全`
+group (`clipboardAutoDetect`, `saveHistory`, sanitized `exportDiagnostics`, SAF
+backup/restore), and an `AboutPage` combining GitHub Releases self-update checks
+(with SHA-256 + package/signer verification), separate yt-dlp engine update
+controls, disclaimer and open-source attributions. Completed and failed cards
+expose direct media/share/recovery controls. The current Flutter/Android version
+configuration remains `1.6.3+12` (with `appVersion` read dynamically from native
 `BuildConfig.VERSION_NAME`).
 
 For the implementation timeline, legacy Compose removal, rollback packages and
@@ -93,6 +102,6 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`235dafe` (2026-12-25), where 209 Android unit tests, 65 Flutter tests, 28
-Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
-`:app:lintDebug` passed.
+`2409889` (2026-12-25), where 227 Android unit tests (30 suites), 77 Flutter
+tests, 28 Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
+`:app:lintDebug` (0 errors) passed.

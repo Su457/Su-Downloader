@@ -4,7 +4,7 @@
 
 ## 记录基线
 
-- 2026-12-25 更新。已提交实现核对至代码提交 `37f4a0a`（当前分支 `codex/android-flutter-ui`）。
+- 2026-12-25 更新。已提交实现核对至代码提交 `2409889`（当前分支 `codex/android-flutter-ui`）。
 - 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`（Debug 自 `37f4a0a` 起隔离为 `com.su.downloader.debug`）；当前仓库版本配置为 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
@@ -424,6 +424,15 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
   - **批量链接串行解析**：新增 `BatchParseCoordinator`，支持新建面板多链接粘贴（最多 20 条去重）、逐条移除与共享下载偏好，串行解析逐条入队并在下载页展示批次进度与失败明细；关于页补充免责声明卡片。
 - 离线验证（2026-12-25，`235dafe`）：Android `testDebugUnitTest` **209 项通过**（26 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **65 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` 通过。真机跨应用分享三模式、批量串行解析与图集部分失败重试仍待实测。
 
+### 首次引导、应用自更新、脱敏备份恢复与网络策略自恢复（2026-12-25）
+
+- `2409889`：
+  - **首次启动三步引导**：新增可跳过 `OnboardingPage` 与通知状态/按需授权命令，`AppConfig.resolveOnboardingCompleted` 保障已有配置升级用户自动跳过，`/share` 路由不受阻断。
+  - **应用自更新与校验**：新增 `AppUpdater`（GitHub Releases 稳定/测试通道、ETag 缓存、`ProxyPolicy` 分流、逐跳可信域名校验、下载与安装前双阶段 SHA-256/包名/签名证书校验），关于页分离应用更新与引擎更新并保留免责声明与开源许可。
+  - **脱敏备份恢复与设置分组**：新增 `BackupManager`（SAF 读写、20 MB 上限、敏感信息剥离、历史按 `task_id` 事务去重合并）；设置首页归类为 5 个视觉分区，`yt-dlp 高级参数` 默认折叠、搜索直达自动展开。
+  - **网络策略与厂商保活引导**：新增 `NetworkMonitor`/`NetworkPolicy`（仅 Wi-Fi 下载、移动网络大文件提醒、断网自恢复、Android 12+ 后台限制点击恢复通知及前台配额保护）与 `RomKeepAlive`（vivo/iQOO、小米、OPPO/一加、华为/荣耀、三星与通用 Android 保活指引）。
+- 离线验证（2026-12-25，`2409889`，未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（30 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **77 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` **0 错误**。切网回调、厂商保活跳转、SAF 备份文件读写与应用自更新安装器唤起仍待真机联调。
+
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
 核验时间为 2026-12-21，仅使用现存产物与测试报告，没有重新构建或运行测试。
@@ -498,6 +507,8 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-23 00:22 | `67740b4` | 修复 X 多 GIF 误识别及混排漏下载，按清单逐项匹配、转换和校验，同步更新 Flutter 筛选、任务恢复与历史格式。 |
 | 2026-12-23 01:38 | `5a08fe1` | 优化 X 集合 MP4 直链下载（仅 `.m3u8` 回退 `yt-dlp`），补充 GIF 路径兜底、引用推文媒体回退、`moveFile` 安全保存与 `.part` 清理，并完善回环 HTTP 与解析回归测试。 |
 | 2026-12-25 10:41 | `37f4a0a` | 接入系统分享 `ShareActivity`（`/share`）、零权限 `MediaStore`/SAF 暂存发布与 `DCIM` vivo 实况配对保护、`HistoryDb` v2 清单精准防误删、`noBackup` AES-256-GCM Cookie 静态加密与备份排除、完成态快捷操作/分享、失败自愈诊断、Android 15+ `DownloadService.onTimeout` 保护，以及签名凭据外置和 `com.su.downloader.debug` 隔离。 |
+| 2026-12-25 14:24 | `235dafe` | 接入系统分享三模式（`sheet`/`preview`/`quick`）与 `FlutterEngineGroup` 复用、重复下载检测与画质升级提示、图集三列网格逐项选择与「仅重试失败项」、多链接批量串行下载及关于页免责声明卡片。 |
+| 2026-12-25 15:15 | `2409889` | 接入首次启动三步引导、`AppUpdater` GitHub Releases 自更新与双重签名校验、`BackupManager` 脱敏备份恢复、设置 5 视觉分区与高级参数折叠、`NetworkMonitor` 仅 Wi-Fi/流量提醒/断网自恢复及 `RomKeepAlive` 分厂商保活指引。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

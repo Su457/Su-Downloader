@@ -4,7 +4,14 @@
 
 ## 1.6.3（2026-12-21 至 2026-12-25，本地 Flutter 正式构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `235dafe` 的已提交变化。
+本节汇总 `d070623`（`844e481` 文档同步）之后至 `2409889` 的已提交变化。
+
+### 首次启动引导、应用自更新、脱敏备份恢复与网络策略自恢复（`2409889`）
+
+- **首次启动三步引导与按需通知授权**：新增可随时跳过的 `OnboardingPage`（欢迎与分享/粘贴介绍 → 默认保存位置及卸载影响说明 → 按需开启通知）与 `notificationStatus` / `requestNotifications` / `openNotificationSettings` 桥接命令；`AppConfig.resolveOnboardingCompleted` 自动为已有配置的旧版升级用户跳过引导，`/share` 系统分享入口不受阻断。
+- **GitHub Releases 应用自更新与双重安全校验**：新增 `AppUpdater` 将应用更新与 yt-dlp 引擎更新分离，支持稳定版/测试版通道、ETag 缓存与 `ProxyPolicy` 代理分流；APK 下载逐跳校验可信 GitHub 域名，下载后及安装前双阶段复核 SHA-256、包名与当前应用签名证书一致性后安全交接系统安装器；关于页拆分展示应用更新、引擎版本与完整开源组件致谢，并保留免责声明与 FlClash 许可原文。
+- **脱敏备份恢复与设置页分组重构**：新增 `BackupManager` 与 `HistoryDb` 全量导出/事务去重合并接口，支持通过系统 SAF 导出与导入 JSON 备份（20 MB 上限、白名单字段过滤、剥离 Cookie/代理凭据/高危参数与设备绑定 SAF URI，历史记录按 `task_id` 非破坏性合并）；设置首页归类为「下载 / 通用 / 网络与账号 / 安全与维护 / 关于」五个视觉分区（保留全部既有子页标题与深链接），`yt-dlp 高级参数` 默认折叠、搜索直达自动展开。
+- **网络策略自恢复与厂商保活引导**：新增 `NetworkMonitor` 与 `NetworkPolicy`，支持「仅 Wi-Fi 下载」「移动网络大文件提醒（0/50/100/200/500 MB）」「网络恢复后自动继续下载」；等待 Wi-Fi 时不占用 `dataSync` 前台服务时长，Android 12+ 后台限制无法拉起前台服务时改发单条点击继续通知并在回前台后自动恢复调度；新增 `RomKeepAlive` 针对 vivo/iQOO、小米、OPPO/一加、华为/荣耀、三星与通用 Android 提供电池优化状态检测、分厂商保活步骤与系统设置直达。
 
 ### 系统分享三模式、重复检测、图集逐项选择与批量下载（`235dafe`）
 
@@ -47,9 +54,10 @@
 - `5a08fe1` 的离线验证：Android `testDebugUnitTest` **162 项通过**（0 失败、0 错误、0 跳过，15 个测试套，`TwitterMediaTest` 19 项通过），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 自 `67740b4` 起未变动。
 - 2026-12-25 在 `37f4a0a` 上执行全量离线验证：Android `testDebugUnitTest` **189 项通过**（0 失败、0 错误、0 跳过，21 个测试套，新增 `ShareLinksTest`、`StoragePolicyTest`、`HistoryDbMigrationTest`、`HistoryFilePlanTest`、`EncryptedCookieStoreTest`、`DiagnosticReportTest` 并扩展 `UiBridgeContractTest` 与 `DownloadServiceTest`）；Flutter `flutter test --no-pub` **54 项通过**（新增 `share_page_test.dart` 及快捷操作、失败自愈、存储模式与剪贴板隐私开关用例）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 与 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 v2 签名校验）均通过。
 - 2026-12-25 在 `235dafe` 上执行全量离线验证：Android `testDebugUnitTest` **209 项通过**（0 失败、0 错误、0 跳过，26 个测试套，新增 `PendingTasksTest`、`GallerySelectionTest`、`BatchParseCoordinatorTest`、`DuplicateCheckerTest`、`ShareModeTest` 并扩展 `TwitterMediaTest`、`ShareLinksTest` 与 `UiBridgeContractTest`）；Flutter `flutter test --no-pub` **65 项通过**（新增 `batch_download_test.dart`、`duplicate_banner_test.dart` 并扩展 `share_page_test.dart` 与 `widget_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 通过。
-- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试真机实测、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产。
+- 2026-12-25 在 `2409889` 上执行全量离线验证（未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（0 失败、0 错误、0 跳过，30 个测试套，新增 `OnboardingConfigTest`、`AppUpdaterTest`、`BackupManagerTest`、`NetworkPolicyTest`）；Flutter `flutter test --no-pub` **77 项通过**（新增 `onboarding_test.dart`、`app_update_test.dart`、`backup_and_settings_test.dart`、`network_and_rom_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**。
+- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试、切网/飞行模式自动恢复、厂商保活跳转、SAF 备份导出导入、应用自更新拉起系统安装器真机实测、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`、`2409889`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 
