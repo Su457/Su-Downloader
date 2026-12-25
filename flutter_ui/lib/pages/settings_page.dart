@@ -296,19 +296,54 @@ class _SettingsPageState extends State<SettingsPage> {
                       ),
               ],
             ),
-          generateSection(
-            title: query.isEmpty ? localizedLabel(context, '关于') : null,
-            items: [
-              ListItem.open(
-                title: Text(context.tr('关于与开源', 'About & Open Source')),
-                trailing: Text(config.text('appVersion', '1.6.3')),
-                widget: AboutPage(
-                  api: widget.api,
-                  version: config.text('appVersion', '1.6.3'),
+          if (query.isEmpty)
+            Column(
+              children: [
+                ListHeader(
+                  title: localizedLabel(context, '关于'),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                 ),
-              ),
-            ],
-          ),
+                generateGroup([
+                  ListItem.open(
+                    minTileHeight: 48,
+                    leading: const GlyphIcon(AppGlyphs.info),
+                    title: Text(context.tr('关于与开源', 'About & Open Source')),
+                    trailing: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      spacing: 4,
+                      children: [
+                        Text(
+                          config.text('appVersion', '1.6.3'),
+                          style: AppTextStyle.footnote.of(context).copyWith(
+                            color: context.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                        const GlyphIcon(AppGlyphs.chevronForward),
+                      ],
+                    ),
+                    widget: AboutPage(
+                      api: widget.api,
+                      version: config.text('appVersion', '1.6.3'),
+                    ),
+                  ),
+                ]),
+              ],
+            )
+          else
+            generateSection(
+              items: [
+                ListItem.open(
+                  minTileHeight: 48,
+                  leading: const GlyphIcon(AppGlyphs.info),
+                  title: Text(context.tr('关于与开源', 'About & Open Source')),
+                  trailing: Text(config.text('appVersion', '1.6.3')),
+                  widget: AboutPage(
+                    api: widget.api,
+                    version: config.text('appVersion', '1.6.3'),
+                  ),
+                ),
+              ],
+            ),
         ],
       ),
     ),
@@ -348,6 +383,14 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
 
   Future<void> manageStorage(bool exportFiles) async {
     if (working) return;
+    if (exportFiles && stats != null && stats!.number('privateCount') == 0) {
+      showAppNotice(
+        context,
+        context.tr('应用目录中没有需要导出的文件', 'No files in the app folder to export'),
+        glyph: AppGlyphs.info,
+      );
+      return;
+    }
     final accepted = await confirm(
       context,
       exportFiles ? context.tr('导出旧文件？', 'Export existing files?') : context.tr('清理临时文件与缓存？', 'Clear temporary files and cache?'),
@@ -385,57 +428,140 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
             )
           : context.tr('已释放 $size', 'Freed $size');
       if (!exportFiles) widget.api.clearThumbnailCache();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(message)),
-      );
+      showAppNotice(context, message);
     }
     await refreshStorage();
   }
 
-  Widget storageCard() {
+  List<Widget> storageSections(Data config) {
+    final spec = settingGroups['存储与文件']!.first;
+    final selected = config.text('storageMode', 'public');
+    final uri = Uri.tryParse(config.text('customTreeUri'));
+    final segments = uri?.pathSegments ?? const <String>[];
+    final scheme = context.colorScheme;
     final data = stats;
     final free = data?.number('freeBytes') ?? 0;
     final total = data?.number('totalBytes') ?? 0;
-    return SurfaceCard(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(context.tr('存储空间', 'Storage')),
-          const SizedBox(height: 10),
-          if (data == null || working) const LinearProgressIndicator(),
-          if (data != null && total > 0) ...[
-            Text(context.tr(
-              '可用 ${bytes(free)} / 共 ${bytes(total)}',
-              '${bytes(free)} free of ${bytes(total)}',
-            )),
-            const SizedBox(height: 8),
-            LinearProgressIndicator(value: 1 - free / total),
-            const SizedBox(height: 12),
-            Text(context.tr(
-              '应用目录 · ${data.number('privateCount')} 个文件 · ${bytes(data.number('privateBytes'))}',
-              'App folder · ${counted(data.number('privateCount'), 'file')} · ${bytes(data.number('privateBytes'))}',
-            )),
-            Text(context.tr(
-              '临时文件与缓存 · ${bytes(data.number('tempBytes'))}',
-              'Temporary files and cache · ${bytes(data.number('tempBytes'))}',
-            )),
-          ] else if (data != null)
-            TextButton(onPressed: refreshStorage, child: Text(context.tr('重新读取空间信息', 'Refresh storage info'))),
-          const SizedBox(height: 8),
-          TextButton(
-            onPressed: working ? null : () => manageStorage(true),
-            child: Text(context.tr(
+    final usedRatio = total > 0 ? (1 - free / total).clamp(0.0, 1.0) : 0.0;
+    return [
+      KeyedSubtree(
+        key: widget.focusKey == 'storageMode' ? target : null,
+        child: generateSection(
+          title: localizedLabel(context, '保存位置'),
+          items: [
+            for (final choice in spec.choices)
+              ListItem(
+                title: Text(localizedLabel(context, choice.$2)),
+                subtitle: choice.$1 == 'custom' && segments.isNotEmpty
+                    ? Text(
+                        segments.last,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                      )
+                    : null,
+                trailing: selected == choice.$1
+                    ? GlyphIcon(AppGlyphs.check, color: scheme.primary)
+                    : null,
+                onTap: () => perform(context, () async {
+                  if (choice.$1 == 'custom') {
+                    await widget.api.call<Object?>('pickCustomDirectory');
+                  } else {
+                    await widget.api.setSetting(spec.key, choice.$1);
+                  }
+                }),
+              ),
+          ],
+        ),
+      ),
+      generateSection(
+        title: context.tr('目录与重名', 'Folders & conflicts'),
+        items: [
+          for (final item in settingGroups['存储与文件']!.skip(1))
+            if (item.key != 'defaultDirectory' || selected == 'private')
+              _SettingRow(
+                key: item.key == widget.focusKey ? target : null,
+                api: widget.api,
+                spec: item,
+                config: config,
+                loginWarning: loginWarning,
+                refreshCredentials: refreshCredentials,
+              ),
+        ],
+      ),
+      SurfaceCard(
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              context.tr('存储空间', 'Storage'),
+              style: AppTextStyle.headline.of(context),
+            ),
+            const SizedBox(height: 10),
+            if (data == null || working) const AppProgressBar(),
+            if (data != null && total > 0) ...[
+              Text(
+                context.tr(
+                  '可用 ${bytes(free)} / 共 ${bytes(total)}',
+                  '${bytes(free)} free of ${bytes(total)}',
+                ),
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              AppProgressBar(value: usedRatio),
+              const SizedBox(height: 12),
+              Text(
+                context.tr(
+                  '应用目录 · ${data.number('privateCount')} 个文件 · ${bytes(data.number('privateBytes'))}',
+                  'App folder · ${counted(data.number('privateCount'), 'file')} · ${bytes(data.number('privateBytes'))}',
+                ),
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                context.tr(
+                  '临时文件与缓存 · ${bytes(data.number('tempBytes'))}',
+                  'Temporary files and cache · ${bytes(data.number('tempBytes'))}',
+                ),
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ] else if (data != null)
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: AppActionChip(
+                  label: context.tr('重新读取空间信息', 'Refresh storage info'),
+                  glyph: AppGlyphs.refresh,
+                  onPressed: refreshStorage,
+                ),
+              ),
+          ],
+        ),
+      ),
+      generateSection(
+        items: [
+          ListItem(
+            leading: const GlyphIcon(AppGlyphs.export),
+            title: Text(context.tr(
               '导出应用目录中的旧文件到公共相册',
               'Export existing app files to the public gallery',
             )),
+            trailing: const GlyphIcon(AppGlyphs.chevronForward),
+            onTap: working ? null : () => manageStorage(true),
           ),
-          TextButton(
-            onPressed: working ? null : () => manageStorage(false),
-            child: Text(context.tr('清理临时文件与缓存', 'Clear temporary files and cache')),
+          ListItem(
+            leading: const GlyphIcon(AppGlyphs.delete),
+            title: Text(context.tr('清理临时文件与缓存', 'Clear temporary files and cache')),
+            trailing: const GlyphIcon(AppGlyphs.chevronForward),
+            onTap: working ? null : () => manageStorage(false),
           ),
         ],
       ),
-    );
+    ];
   }
 
   @override
@@ -504,46 +630,48 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                       info: info,
                       actionLabel: localizedLabel(context, '从备份恢复设置与历史'),
                     ),
-                  generateSection(
-                    items: [
-                      for (final spec in settingGroups[widget.group]!) ...[
-                        if (spec.key == 'ytDlpArgs')
-                          Semantics(
-                            expanded: advancedExpanded,
-                            child: ListItem(
-                              title: Text(context.tr('高级参数', 'Advanced arguments')),
-                              trailing: AnimatedRotation(
-                                turns: advancedExpanded ? .25 : 0,
-                                duration: context.motionDuration(
-                                  const Duration(milliseconds: 180),
+                  if (widget.group == '存储与文件')
+                    ...storageSections(config)
+                  else
+                    generateSection(
+                      items: [
+                        for (final spec in settingGroups[widget.group]!) ...[
+                          if (spec.key == 'ytDlpArgs')
+                            Semantics(
+                              expanded: advancedExpanded,
+                              child: ListItem(
+                                title: Text(context.tr('高级参数', 'Advanced arguments')),
+                                trailing: AnimatedRotation(
+                                  turns: advancedExpanded ? .25 : 0,
+                                  duration: context.motionDuration(
+                                    const Duration(milliseconds: 180),
+                                  ),
+                                  child: const GlyphIcon(AppGlyphs.chevronForward),
                                 ),
-                                child: const GlyphIcon(AppGlyphs.chevronForward),
-                              ),
-                              onTap: () => setState(
-                                () => advancedExpanded = !advancedExpanded,
+                                onTap: () => setState(
+                                  () => advancedExpanded = !advancedExpanded,
+                                ),
                               ),
                             ),
-                          ),
-                        if ((spec.key != 'importBackup' || sibling == null) &&
-                            (spec.key != 'ytDlpArgs' || advancedExpanded) &&
-                            (spec.key != 'defaultDirectory' ||
-                                config.text('storageMode') == 'private') &&
-                            (!['proxyUrl', 'proxyType'].contains(spec.key) ||
-                                config.flag('proxyEnabled') ||
-                                spec.key == widget.focusKey))
-                          _SettingRow(
-                            key: spec.key == widget.focusKey ? target : null,
-                            api: widget.api,
-                            spec: spec,
-                            config: config,
-                            loginWarning: loginWarning,
-                            refreshCredentials: refreshCredentials,
-                          ),
+                          if ((spec.key != 'importBackup' || sibling == null) &&
+                              (spec.key != 'ytDlpArgs' || advancedExpanded) &&
+                              (spec.key != 'defaultDirectory' ||
+                                  config.text('storageMode') == 'private') &&
+                              (!['proxyUrl', 'proxyType'].contains(spec.key) ||
+                                  config.flag('proxyEnabled') ||
+                                  spec.key == widget.focusKey))
+                            _SettingRow(
+                              key: spec.key == widget.focusKey ? target : null,
+                              api: widget.api,
+                              spec: spec,
+                              config: config,
+                              loginWarning: loginWarning,
+                              refreshCredentials: refreshCredentials,
+                            ),
+                        ],
                       ],
-                    ],
-                    footer: widget.group == '隐私与安全' ? backupNoticeFor(context) : null,
-                  ),
-                  if (widget.group == '存储与文件') storageCard(),
+                      footer: widget.group == '隐私与安全' ? backupNoticeFor(context) : null,
+                    ),
                   if (widget.group == '隐私与安全')
                     SurfaceCard(
                       child: Text(
@@ -600,17 +728,16 @@ class _SettingRow extends StatelessWidget {
         '已导出设置与 ${data.number('historyCount')} 条历史记录',
         'Exported settings and history (${data.number('historyCount')})',
       );
-      ScaffoldMessenger.of(context)
-        ..hideCurrentSnackBar()
-        ..showSnackBar(SnackBar(content: Text(message)));
+      showAppNotice(context, message);
     } else if (spec.kind == 'diagnostics') {
       final copied = await perform(
         context,
         () => api.call<bool>('exportDiagnostics'),
       );
       if (context.mounted && copied == true) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.tr('脱敏诊断信息已复制到剪贴板', 'Redacted diagnostics copied to clipboard'))),
+        showAppNotice(
+          context,
+          context.tr('脱敏诊断信息已复制到剪贴板', 'Redacted diagnostics copied to clipboard'),
         );
       }
     } else if (spec.kind == 'action') {
@@ -657,32 +784,6 @@ class _SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    if (spec.kind == 'storage') {
-      final selected = config.text('storageMode', 'public');
-      final uri = Uri.tryParse(config.text('customTreeUri'));
-      final segments = uri?.pathSegments ?? const <String>[];
-      return Column(
-        children: [
-          for (final choice in spec.choices)
-            ListItem(
-              title: Text(localizedLabel(context, choice.$2)),
-              subtitle: choice.$1 == 'custom' && segments.isNotEmpty
-                  ? Text(segments.last, maxLines: 2, overflow: TextOverflow.ellipsis)
-                  : null,
-              trailing: selected == choice.$1
-                  ? const GlyphIcon(AppGlyphs.check)
-                  : null,
-              onTap: () => perform(context, () async {
-                if (choice.$1 == 'custom') {
-                  await api.call<Object?>('pickCustomDirectory');
-                } else {
-                  await api.setSetting(spec.key, choice.$1);
-                }
-              }),
-            ),
-        ],
-      );
-    }
     if (spec.kind == 'bool') {
       return ListItem.toggle(
         title: Text(localizedLabel(context, spec.title)),
@@ -800,7 +901,10 @@ class _KeepAlivePageState extends State<_KeepAlivePage> with WidgetsBindingObser
       body: AppList(
         children: [
           if (data == null)
-            const LinearProgressIndicator()
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 8),
+              child: AppProgressBar(),
+            )
           else if (data.isEmpty)
             TextButton(onPressed: refresh, child: Text(context.tr('重新读取后台设置', 'Refresh background settings')))
           else ...[
@@ -818,6 +922,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage> with WidgetsBindingObser
                     onPressed: () => open('battery'),
                     child: Text(context.tr('打开电池设置', 'Open battery settings')),
                   ),
+                  const SizedBox(height: 10),
                   OutlinedButton(
                     onPressed: () => open('details'),
                     child: Text(context.tr('打开应用详情', 'Open app info')),
@@ -875,14 +980,11 @@ Future<void> checkEngineUpdate(BuildContext context, NativeApi api) async {
       () => api.call<String>('updateEngine'),
     );
     if (context.mounted && result != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            result == '已是最新版本'
-                ? context.tr(result, 'Already up to date')
-                : context.tr('已更新到 yt-dlp $result', 'Updated to yt-dlp $result'),
-          ),
-        ),
+      showAppNotice(
+        context,
+        result == '已是最新版本'
+            ? context.tr(result, 'Already up to date')
+            : context.tr('已更新到 yt-dlp $result', 'Updated to yt-dlp $result'),
       );
     }
   }
@@ -1002,11 +1104,13 @@ class _AppUpdateCard extends StatelessWidget {
       () => api.call<String>('installAppUpdate'),
     );
     if (result == 'needs_permission' && context.mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(context.tr(
+      showAppNotice(
+        context,
+        context.tr(
           '请允许安装此来源的应用，返回后再次点按“安装更新”',
           'Allow installation from this source, then return and tap Install update again.',
-        ))),
+        ),
+        glyph: AppGlyphs.info,
       );
     }
   }
@@ -1090,7 +1194,7 @@ class _AppUpdateCard extends StatelessWidget {
                 child: Text(context.tr('下载更新', 'Download update')),
               ),
             ] else if (status == 'downloading') ...[
-              LinearProgressIndicator(
+              AppProgressBar(
                 value: size > 0
                     ? update.number('progress').clamp(0, 100) / 100
                     : null,
@@ -1103,6 +1207,7 @@ class _AppUpdateCard extends StatelessWidget {
                 ),
                 textAlign: TextAlign.center,
               ),
+              const SizedBox(height: 4),
               TextButton(
                 onPressed: () => perform(
                   context,
@@ -1134,9 +1239,11 @@ class _AppUpdateCard extends StatelessWidget {
                 child: Text(busy ? context.tr('正在检查…', 'Checking…') : context.tr('检查应用更新', 'Check for updates')),
               ),
             ],
-            if (status == 'available' || status == 'ready' || status == 'error')
+            if (status == 'available' || status == 'ready' || status == 'error') ...[
+              const SizedBox(height: 6),
               Wrap(
                 alignment: WrapAlignment.center,
+                spacing: 8,
                 children: [
                   if (status != 'error')
                     TextButton(onPressed: check, child: Text(context.tr('检查应用更新', 'Check for updates'))),
@@ -1148,6 +1255,7 @@ class _AppUpdateCard extends StatelessWidget {
                   ),
                 ],
               ),
+            ],
           ],
         ),
       );
@@ -1169,9 +1277,16 @@ class AboutPage extends StatelessWidget {
           SurfaceCard(
             onTap: () => checkEngineUpdate(context, native),
             child: Row(
+              spacing: 8,
               children: [
                 Expanded(child: Text(context.tr('下载引擎（yt-dlp）', 'Download engine (yt-dlp)'))),
-                Flexible(child: Text(context.tr('检查更新', 'Engine updates'))),
+                Text(
+                  context.tr('检查更新', 'Engine updates'),
+                  style: AppTextStyle.footnote
+                      .of(context)
+                      .copyWith(color: context.colorScheme.onSurfaceVariant),
+                ),
+                const GlyphIcon(AppGlyphs.chevronForward),
               ],
             ),
           ),
@@ -1216,13 +1331,14 @@ class AboutPage extends StatelessWidget {
                 'This Android adaptation is licensed under GPL-3.0. Source code and build scripts are available at',
               )),
               const SelectableText('https://github.com/Su457/Su-Downloader'),
-              TextButton(
+              const SizedBox(height: 10),
+              AppActionChip(
+                label: context.tr('查看开源许可证', 'View open-source licenses'),
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'Su Downloader',
                   applicationVersion: version,
                 ),
-                child: Text(context.tr('查看开源许可证', 'View open-source licenses')),
               ),
               const SizedBox(height: 12),
               Text(context.tr('开源致谢', 'Open-source credits'), style: AppTextStyle.headline.of(context)),

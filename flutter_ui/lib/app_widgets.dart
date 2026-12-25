@@ -3,6 +3,7 @@ export 'package:fl_clash/ui/icons/app_glyphs.dart';
 export 'package:fl_clash/ui/icons/glyph_icon.dart';
 export 'package:fl_clash/ui/icons/glyph.dart';
 import 'package:fl_clash/ui/icons/app_glyphs.dart';
+import 'package:fl_clash/ui/icons/glyph.dart';
 import 'package:fl_clash/ui/icons/glyph_icon.dart';
 
 import 'dart:io';
@@ -19,6 +20,119 @@ export 'package:fl_clash/ui/ui.dart';
 export 'l10n.dart';
 export 'native_api.dart';
 
+void showAppNotice(
+  BuildContext context,
+  String message, {
+  bool isError = false,
+  Glyph? glyph,
+}) {
+  final messenger = ScaffoldMessenger.maybeOf(context);
+  if (messenger == null) return;
+  final scheme = context.colorScheme;
+  final accent = isError ? scheme.error : scheme.primary;
+  final bottomInset = context.bottomInset;
+  final bottomMargin = bottomInset > 0 ? bottomInset + 12 : 16.0;
+  messenger
+    ..clearSnackBars()
+    ..showSnackBar(
+      SnackBar(
+        behavior: SnackBarBehavior.floating,
+        margin: EdgeInsets.fromLTRB(16, 0, 16, bottomMargin),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+        duration: Duration(milliseconds: isError ? 3200 : 2400),
+        content: Row(
+          spacing: 10,
+          children: [
+            GlyphIcon(
+              glyph ?? (isError ? AppGlyphs.warning : AppGlyphs.checkCircle),
+              size: 18,
+              color: accent,
+            ),
+            Expanded(
+              child: Text(
+                message,
+                maxLines: 3,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.subheadline
+                    .of(context)
+                    .copyWith(color: scheme.onSurface),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+}
+
+class AppProgressBar extends StatelessWidget {
+  const AppProgressBar({super.key, this.value, this.minHeight = 6});
+  final double? value;
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context) => ClipRRect(
+    borderRadius: BorderRadius.circular(999),
+    child: LinearProgressIndicator(minHeight: minHeight, value: value),
+  );
+}
+
+class AppActionChip extends StatelessWidget {
+  const AppActionChip({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.glyph,
+    this.primary = false,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final Glyph? glyph;
+  final bool primary;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final style = ButtonStyle(
+      minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+      padding: const WidgetStatePropertyAll(
+        EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      ),
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      visualDensity: VisualDensity.compact,
+      textStyle: WidgetStatePropertyAll(
+        AppTextStyle.footnote.of(context, emphasized: primary),
+      ),
+      shape: WidgetStatePropertyAll(
+        RoundedSuperellipseBorder(borderRadius: AppRadius.md),
+      ),
+    );
+    final child = glyph == null
+        ? Text(label)
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: 5,
+            children: [GlyphIcon(glyph!, size: 15), Text(label)],
+          );
+    if (primary) {
+      return FilledButton.tonal(
+        onPressed: onPressed,
+        style: style,
+        child: child,
+      );
+    }
+    return OutlinedButton(
+      onPressed: onPressed,
+      style: style.copyWith(
+        side: WidgetStatePropertyAll(
+          BorderSide(color: scheme.outlineVariant.withValues(alpha: 0.7)),
+        ),
+      ),
+      child: child,
+    );
+  }
+}
+
 Future<T?> perform<T>(BuildContext context, Future<T> Function() action) async {
   try {
     return await action();
@@ -27,8 +141,7 @@ Future<T?> perform<T>(BuildContext context, Future<T> Function() action) async {
       final message = e is PlatformException
           ? e.message ?? context.tr('操作失败', 'Action failed')
           : e.toString();
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(message)));
+      showAppNotice(context, message, isError: true);
     }
     return null;
   }
@@ -124,15 +237,45 @@ class ScrollingSegments<T> extends StatefulWidget {
 
 class _ScrollingSegmentsState<T> extends State<ScrollingSegments<T>> {
   final controller = ScrollController();
+  bool _fadeLeft = false;
+  bool _fadeRight = false;
+  double? _lastWidth;
+  int? _lastCount;
+
+  @override
+  void initState() {
+    super.initState();
+    controller.addListener(_syncFade);
+    WidgetsBinding.instance.addPostFrameCallback((_) => _syncFade());
+  }
+
+  void _syncFade() {
+    if (!mounted || !controller.hasClients) return;
+    final position = controller.position;
+    if (!position.hasContentDimensions) return;
+    final left = position.pixels > 1;
+    final right = position.pixels < position.maxScrollExtent - 1;
+    if (left == _fadeLeft && right == _fadeRight) return;
+    setState(() {
+      _fadeLeft = left;
+      _fadeRight = right;
+    });
+  }
 
   @override
   void didUpdateWidget(ScrollingSegments<T> oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.segments.length != widget.segments.length) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _syncFade());
+    }
     if (oldWidget.value == widget.value) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || !controller.hasClients) return;
       final position = controller.position;
-      if (position.maxScrollExtent <= 0) return;
+      if (position.maxScrollExtent <= 0) {
+        _syncFade();
+        return;
+      }
       final index = widget.segments.indexWhere((s) => s.$1 == widget.value);
       if (index < 0) return;
       final viewport = position.viewportDimension;
@@ -160,6 +303,7 @@ class _ScrollingSegmentsState<T> extends State<ScrollingSegments<T>> {
 
   @override
   void dispose() {
+    controller.removeListener(_syncFade);
     controller.dispose();
     super.dispose();
   }
@@ -185,17 +329,67 @@ class _ScrollingSegmentsState<T> extends State<ScrollingSegments<T>> {
         constraints.maxWidth,
         double.infinity,
       );
-      return SingleChildScrollView(
-        controller: controller,
-        scrollDirection: Axis.horizontal,
-        child: SizedBox(
-          width: width,
-          child: SegmentedControl<T>(
-            segments: widget.segments,
-            indicator: widget.indicator,
-            value: widget.value,
-            onChanged: widget.onChanged,
-          ),
+      if (_lastWidth != width || _lastCount != widget.segments.length) {
+        _lastWidth = width;
+        _lastCount = widget.segments.length;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _syncFade());
+      }
+      final surface = context.raisedSurfaceLevel.colorOf(context.colorScheme);
+      final clear = surface.withValues(alpha: 0);
+      return ClipPath(
+        clipper: ShapeBorderClipper(shape: AppShape.full),
+        child: Stack(
+          children: [
+            SingleChildScrollView(
+              controller: controller,
+              scrollDirection: Axis.horizontal,
+              child: SizedBox(
+                width: width,
+                child: SegmentedControl<T>(
+                  segments: widget.segments,
+                  indicator: widget.indicator,
+                  value: widget.value,
+                  onChanged: widget.onChanged,
+                ),
+              ),
+            ),
+            if (_fadeLeft)
+              Positioned(
+                left: 0,
+                top: 0,
+                bottom: 0,
+                width: 20,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
+                        colors: [surface, clear],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            if (_fadeRight)
+              Positioned(
+                right: 0,
+                top: 0,
+                bottom: 0,
+                width: 20,
+                child: IgnorePointer(
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.centerRight,
+                        end: Alignment.centerLeft,
+                        colors: [surface, clear],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       );
     },
@@ -334,13 +528,31 @@ Future<void> showDetails(
                 ],
               ),
             ),
-            for (final item in items)
-              SurfaceCard(
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  item.onPressed?.call();
-                },
-                child: Text(item.label),
+            if (items.isNotEmpty)
+              generateSection(
+                items: [
+                  for (final item in items)
+                    ListItem(
+                      leading: item.glyph == null
+                          ? null
+                          : GlyphIcon(
+                              item.glyph!,
+                              color: item.danger
+                                  ? sheetContext.colorScheme.error
+                                  : null,
+                            ),
+                      title: Text(
+                        item.label,
+                        style: item.danger
+                            ? TextStyle(color: sheetContext.colorScheme.error)
+                            : null,
+                      ),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        item.onPressed?.call();
+                      },
+                    ),
+                ],
               ),
           ],
         ),

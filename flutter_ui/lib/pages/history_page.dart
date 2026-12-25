@@ -336,50 +336,61 @@ class _HistoryPageState extends State<HistoryPage> {
             itemCount: visible.length,
             itemBuilder: (context, i) {
               final row = visible[i];
+              final play = _isPlayableHistory(row);
+              final failed = row.text('status') == 'failed';
+              final menuItems = [
+                if (row.flag('fileExists'))
+                  CommonPopupMenuItem(
+                    glyph: play ? AppGlyphs.playPause(0) : AppGlyphs.photos,
+                    label: context.tr('播放 / 打开', 'Play / Open'),
+                    onPressed: () => action(row, 'open'),
+                  ),
+                if (canShare(row))
+                  CommonPopupMenuItem(
+                    glyph: AppGlyphs.send,
+                    label: context.tr('分享', 'Share'),
+                    onPressed: () => action(row, 'share'),
+                  ),
+                if (row.flag('canSaveToGallery'))
+                  CommonPopupMenuItem(
+                    glyph: AppGlyphs.export,
+                    label: context.tr('存入相册', 'Save to gallery'),
+                    onPressed: () => action(row, 'saveToGallery'),
+                  ),
+                if (failed)
+                  CommonPopupMenuItem(
+                    glyph: AppGlyphs.refresh,
+                    label: context.tr('重试', 'Retry'),
+                    onPressed: () => action(row, 'retry'),
+                  ),
+                CommonPopupMenuItem(
+                  glyph: AppGlyphs.openExternal,
+                  label: context.tr('打开所在文件夹', 'Open containing folder'),
+                  onPressed: () => action(row, 'folder'),
+                ),
+                CommonPopupMenuItem(
+                  glyph: AppGlyphs.delete,
+                  label: context.tr('删除', 'Delete'),
+                  danger: true,
+                  onPressed: () => action(row, 'delete'),
+                ),
+              ];
               return Padding(
                 padding: const EdgeInsets.only(bottom: 10),
                 child: ContextMenuRegion(
                   key: ValueKey(jsonEncode(row)),
-                  menuItems: [
-                    if (canShare(row))
-                      CommonPopupMenuItem(
-                        glyph: AppGlyphs.send,
-                        label: context.tr('分享', 'Share'),
-                        onPressed: () => action(row, 'share'),
-                      ),
-                    if (row.flag('canSaveToGallery'))
-                      CommonPopupMenuItem(
-                        glyph: AppGlyphs.export,
-                        label: context.tr('存入相册', 'Save to gallery'),
-                        onPressed: () => action(row, 'saveToGallery'),
-                      ),
-                    if (row.text('status') == 'failed')
-                      CommonPopupMenuItem(
-                        glyph: AppGlyphs.refresh,
-                        label: context.tr('重试', 'Retry'),
-                        onPressed: () => action(row, 'retry'),
-                      ),
-                    CommonPopupMenuItem(
-                      glyph: AppGlyphs.openExternal,
-                      label: context.tr('打开所在文件夹', 'Open containing folder'),
-                      onPressed: () => action(row, 'folder'),
-                    ),
-                    CommonPopupMenuItem(
-                      glyph: AppGlyphs.delete,
-                      label: context.tr('删除', 'Delete'),
-                      danger: true,
-                      onPressed: () => action(row, 'delete'),
-                    ),
-                  ],
+                  menuItems: menuItems,
                   child: _HistoryCard(
                     api: widget.api,
                     row: row,
+                    menuItems: menuItems,
                     onTap: () {
                       FocusManager.instance.primaryFocus?.unfocus();
                       details(row);
                     },
                     onOpen: row.flag('fileExists') ? () => action(row, 'open') : null,
-                    onShare: canShare(row) ? () => action(row, 'share') : null,
+                    onRetry: failed ? () => action(row, 'retry') : null,
+                    onDelete: () => action(row, 'delete'),
                   ),
                 ),
               );
@@ -490,74 +501,241 @@ class _HistoryIndicatorState extends State<_HistoryIndicator>
   }
 }
 
+final _digitsPattern = RegExp(r'^\d+$');
+final _historyTimePattern = RegExp(
+  r'^(\d{4})-(\d{2}-\d{2})(?:\s+(\d{2}:\d{2})(?::\d{2})?)?$',
+);
+
+bool _isPlayableHistory(Data row) =>
+    row.flag('isAudio') ||
+    const ['VIDEO', 'AUDIO'].contains(row.text('mediaKind'));
+
+String _historySpec(BuildContext context, Data row) {
+  final mediaKind = row.text('mediaKind');
+  final isAudio = row.flag('isAudio');
+  final rawQuality = row.text('quality').trim();
+  final qualityLabel = _digitsPattern.hasMatch(rawQuality)
+      ? '${rawQuality}p'
+      : '';
+  final rawFormat = row.text('fileFormat').trim();
+  final formatLabel = rawFormat.isEmpty
+      ? ''
+      : rawFormat.toUpperCase().replaceAll('图片', context.tr('图片', 'Images'));
+  if (isAudio) {
+    return formatLabel.isNotEmpty ? formatLabel : context.tr('音频', 'Audio');
+  }
+  if (mediaKind == 'VIDEO') {
+    return [
+      if (qualityLabel.isNotEmpty) qualityLabel,
+      if (formatLabel.isNotEmpty) formatLabel,
+    ].join(' ');
+  }
+  if (mediaKind == 'ANIMATED_GIF') return 'GIF';
+  if (mediaKind == 'LIVE_PHOTO') {
+    return formatLabel.isNotEmpty
+        ? formatLabel
+        : context.tr('实况', 'Live Photo');
+  }
+  if (const [
+    'GALLERY',
+    'MIXED_GALLERY',
+    'MIXED_MEDIA',
+    'MULTI_VIDEO',
+  ].contains(mediaKind)) {
+    return formatLabel.isNotEmpty ? formatLabel : context.tr('图集', 'Gallery');
+  }
+  return formatLabel;
+}
+
+String _compactHistoryTime(String raw, {DateTime? now}) {
+  final trimmed = raw.trim();
+  final match = _historyTimePattern.firstMatch(trimmed);
+  if (match == null) return trimmed;
+  final year = match.group(1)!;
+  final md = match.group(2)!;
+  final time = match.group(3);
+  final currentYear = (now ?? DateTime.now()).year.toString();
+  final date = year == currentYear ? md : '$year-$md';
+  return time != null ? '$date $time' : date;
+}
+
 class _HistoryCard extends StatelessWidget {
   const _HistoryCard({
     required this.api,
     required this.row,
+    required this.menuItems,
     this.onTap,
     this.onOpen,
-    this.onShare,
+    this.onRetry,
+    this.onDelete,
   });
   final NativeApi api;
   final Data row;
-  final VoidCallback? onTap, onOpen, onShare;
+  final List<CommonPopupMenuItem> menuItems;
+  final VoidCallback? onTap, onOpen, onRetry, onDelete;
+
   @override
-  Widget build(BuildContext context) => SurfaceCard(
-    glass: true,
-    onTap: onTap,
-    child: Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      spacing: 12,
-      children: [
-        Semantics(
-          label: onOpen == null ? null : context.tr(
-            '播放或打开 ${row.text('title')}',
-            'Play or open ${row.text('title')}',
-          ),
-          button: onOpen != null,
-          child: GestureDetector(
-            onTap: onOpen,
-            child: NativeThumbnail(api: api, url: row.text('thumbnail')),
-          ),
-        ),
-        Expanded(
-          child: Column(
+  Widget build(BuildContext context) {
+    final scheme = context.colorScheme;
+    final status = row.text('status');
+    final failed = status == 'failed';
+    final cancelled = status == 'cancelled';
+    final missingFile = status == 'completed' && !row.flag('fileExists');
+    final play = _isPlayableHistory(row);
+    final site = siteLabel(context, row.text('site'));
+    final spec = _historySpec(context, row);
+    final metaParts = failed || cancelled
+        ? [if (site.isNotEmpty) site, statusLabelFor(context, status)]
+        : missingFile
+        ? [
+            if (site.isNotEmpty) site,
+            if (spec.isNotEmpty) spec,
+            context.tr('文件已移除', 'File removed'),
+          ]
+        : [
+            if (site.isNotEmpty) site,
+            if (spec.isNotEmpty) spec,
+            if (site.isEmpty && spec.isEmpty) statusLabelFor(context, status),
+          ];
+    final compactTime = _compactHistoryTime(row.text('downloadTime'));
+    final detailParts = [
+      if (row.number('fileSize') > 0) bytes(row.number('fileSize')),
+      if (compactTime.isNotEmpty) compactTime,
+    ];
+    final errorText = row.text('error');
+    final thumbnail = NativeThumbnail(api: api, url: row.text('thumbnail'));
+    return SurfaceCard(
+      onTap: onTap,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
             crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: 12,
             children: [
-              Text(
-                row.text('title'),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.headline.of(context),
+              Semantics(
+                label: onOpen == null
+                    ? null
+                    : context.tr(
+                        '播放或打开 ${row.text('title')}',
+                        'Play or open ${row.text('title')}',
+                      ),
+                button: onOpen != null,
+                child: GestureDetector(
+                  onTap: onOpen,
+                  child: Stack(
+                    children: [
+                      if (missingFile)
+                        Opacity(opacity: 0.55, child: thumbnail)
+                      else
+                        thumbnail,
+                      if (onOpen != null)
+                        Positioned(
+                          right: 6,
+                          bottom: 6,
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.62),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Padding(
+                              padding: const EdgeInsets.all(4),
+                              child: GlyphIcon(
+                                play
+                                    ? AppGlyphs.playPause(0)
+                                    : AppGlyphs.photos,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                '${siteLabel(context, row.text('site'))} · ${statusLabelFor(context, row.text('status'))}',
-                style: AppTextStyle.footnote
-                    .of(context)
-                    .copyWith(
-                      color: row.text('status') == 'failed'
-                          ? context.colorScheme.error
-                          : context.colorScheme.onSurfaceVariant,
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      row.text('title'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.headline.of(context),
                     ),
+                    const SizedBox(height: 6),
+                    Text(
+                      metaParts.join(' · '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: AppTextStyle.footnote
+                          .of(context)
+                          .copyWith(
+                            color: failed
+                                ? scheme.error
+                                : scheme.onSurfaceVariant,
+                          ),
+                    ),
+                    if (detailParts.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        detailParts.join(' · '),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: AppTextStyle.caption1
+                            .of(context)
+                            .copyWith(color: scheme.onSurfaceVariant),
+                      ),
+                    ],
+                  ],
+                ),
               ),
-              const SizedBox(height: 4),
-              Text(
-                '${bytes(row.number('fileSize'))} · ${row.text('downloadTime')}',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: AppTextStyle.caption1.of(context),
+              CommonPopupBox(
+                targetBuilder: (open) => IconButton(
+                  tooltip: context.tr('更多操作', 'More actions'),
+                  onPressed: open,
+                  icon: const GlyphIcon(AppGlyphs.more),
+                ),
+                popupBuilder: (_) => CommonPopupMenu(items: menuItems),
               ),
             ],
           ),
-        ),
-        if (onShare != null)
-          IconButton(
-            tooltip: context.tr('分享', 'Share'),
-            onPressed: onShare,
-            icon: const GlyphIcon(AppGlyphs.send),
-          ),
-      ],
-    ),
-  );
+          if (failed) ...[
+            if (errorText.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Text(
+                errorText,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: scheme.error),
+              ),
+            ],
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (onRetry != null)
+                  AppActionChip(
+                    label: context.tr('重试', 'Retry'),
+                    glyph: AppGlyphs.refresh,
+                    primary: true,
+                    onPressed: onRetry,
+                  ),
+                if (onDelete != null)
+                  AppActionChip(
+                    label: context.tr('删除', 'Delete'),
+                    glyph: AppGlyphs.delete,
+                    onPressed: onDelete,
+                  ),
+              ],
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 }

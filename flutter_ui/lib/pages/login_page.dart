@@ -67,12 +67,15 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
     );
     if (!mounted) return;
     if (complete != null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            complete ? context.tr('已清除 $name 的凭证', 'Cleared credentials for $name') : context.tr('已清除 $name 的本机凭证。网页可能仍保持登录，请在站内确认。', 'Cleared local credentials for $name. Check the site to see if you are still signed in.'),
-          ),
-        ),
+      showAppNotice(
+        context,
+        complete
+            ? context.tr('已清除 $name 的凭证', 'Cleared credentials for $name')
+            : context.tr(
+                '已清除 $name 的本机凭证。网页可能仍保持登录，请在站内确认。',
+                'Cleared local credentials for $name. Check the site to see if you are still signed in.',
+              ),
+        glyph: complete ? AppGlyphs.checkCircle : AppGlyphs.info,
       );
     }
     await load();
@@ -131,7 +134,7 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
           ),
           style: AppTextStyle.footnote.of(context),
         ),
-        if (busy) const LinearProgressIndicator(),
+        if (busy) const AppProgressBar(),
         if (!busy && sites.isEmpty)
           TextButton(onPressed: load, child: Text(context.tr('读取失败，重新检查', 'Could not load sites. Check again.'))),
         for (final site in sites)

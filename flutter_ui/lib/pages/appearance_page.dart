@@ -124,8 +124,8 @@ class _AppearancePageState extends State<AppearancePage> {
       final current = context.colorScheme;
       final content = <Widget>[];
       content.add(
-        SurfaceCard(
-          child: ListItem<String>.options(
+        generateGroup([
+          ListItem<String>.options(
             title: Text(localizedLabel(context, '语言')),
             value: config.text('appLanguage', 'system'),
             options: [for (final choice in languageChoices) choice.$1],
@@ -135,7 +135,7 @@ class _AppearancePageState extends State<AppearancePage> {
             ),
             onChanged: (value) => update(context, 'appLanguage', value),
           ),
-        ),
+        ]),
       );
       content.add(ThemeLivePreview(config: config, scheme: current));
 

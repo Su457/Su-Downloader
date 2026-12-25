@@ -298,10 +298,29 @@ object Formatter {
 
     fun humanPercent(progress: Float): String = String.format(Locale.US, "%.1f%%", progress)
 
-    /** 文件名净化,与桌面版 safe_filename 一致 */
-    fun safeFilename(name: String): String {
-        val cleaned = name.replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1f]"), "_").trimEnd('.')
-        return if (cleaned.length > 180) cleaned.substring(0, 180) else cleaned.ifBlank { "video" }
+    /** 文件名净化,与桌面版 safe_filename 一致;同时按 UTF-8 字节上限截断避免 Android/Linux 255 字节限制 */
+    fun safeFilename(name: String, maxUtf8Bytes: Int = 180): String {
+        val cleaned = name.replace(Regex("[<>:\"/\\\\|?*\\x00-\\x1f]"), "_").trim().trimEnd('.')
+        if (cleaned.isBlank()) return "video"
+        if (cleaned.toByteArray(Charsets.UTF_8).size <= maxUtf8Bytes) return cleaned
+        val out = StringBuilder(cleaned.length)
+        var used = 0
+        var i = 0
+        while (i < cleaned.length) {
+            val cp = cleaned.codePointAt(i)
+            val charCount = Character.charCount(cp)
+            val byteCount = when {
+                cp <= 0x7F -> 1
+                cp <= 0x7FF -> 2
+                cp <= 0xFFFF -> 3
+                else -> 4
+            }
+            if (used + byteCount > maxUtf8Bytes) break
+            out.appendCodePoint(cp)
+            used += byteCount
+            i += charCount
+        }
+        return out.toString().trim().trimEnd('.').ifBlank { "video" }
     }
 }
 

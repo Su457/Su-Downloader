@@ -107,4 +107,17 @@ class StoragePolicyTest {
             root.deleteRecursively()
         }
     }
+
+    @Test fun safeFilenameBoundsMultibyteUtf8WithoutSplittingEmoji() {
+        val longChinese = "数字资产长期版测试标题".repeat(25)
+        val safeCn = com.su.downloader.data.model.Formatter.safeFilename(longChinese)
+        assertTrue(safeCn.toByteArray(Charsets.UTF_8).size <= 180)
+        assertTrue(safeCn.isNotBlank())
+
+        val emojiTitle = "😀".repeat(60)
+        val safeEmoji = com.su.downloader.data.model.Formatter.safeFilename(emojiTitle)
+        assertTrue(safeEmoji.toByteArray(Charsets.UTF_8).size <= 180)
+        assertEquals(0, safeEmoji.length % 2)
+        assertFalse(safeEmoji.any { Character.isHighSurrogate(it) && safeEmoji.indexOf(it) == safeEmoji.lastIndex })
+    }
 }

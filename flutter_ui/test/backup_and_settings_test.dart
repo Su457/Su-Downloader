@@ -74,7 +74,7 @@ void main() {
   testWidgets('advanced arguments are initially hidden and toggle independently', (tester) async {
     await _settings(tester, FakeApi());
     await _tap(tester, '引擎与高级');
-    for (final title in ['抖音视频解析', '启动时自动更新 yt-dlp', 'yt-dlp 版本与更新']) {
+    for (final title in ['启动时自动更新 yt-dlp', 'yt-dlp 版本与更新']) {
       expect(find.text(title), findsOneWidget);
     }
     expect(find.text('yt-dlp 高级参数'), findsNothing);

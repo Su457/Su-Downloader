@@ -575,6 +575,9 @@ class QueueManager(
                 // 等引擎初始化完成,避免安装后立刻下载时秒失败
                 YdlEngine.awaitReady()
                 mutate { it.copy(status = TaskStatus.STARTING) }
+                if (t.filename.toByteArray(Charsets.UTF_8).size > 180) {
+                    mutate { it.copy(filename = Formatter.safeFilename(it.filename)) }
+                }
                 require(t.filename.isNotBlank() && t.filename !in listOf(".", "..", ".staging", ".su-downloader") && !t.filename.contains('/'))
                 val dir = resolveOutputDir(t)
                 val tempDir = File(dir, ".su-downloader/$taskId")

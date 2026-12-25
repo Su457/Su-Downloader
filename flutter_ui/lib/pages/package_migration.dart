@@ -44,9 +44,7 @@ Future<void> restoreBackup(BuildContext context, NativeApi api) async {
     "${data.number('historyImported')} imported · "
     "${data.number('historySkipped')} duplicates skipped",
   );
-  ScaffoldMessenger.of(context)
-    ..hideCurrentSnackBar()
-    ..showSnackBar(SnackBar(content: Text(message)));
+  showAppNotice(context, message);
 }
 
 class PackageMigrationCard extends StatelessWidget {

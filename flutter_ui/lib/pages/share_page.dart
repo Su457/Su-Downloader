@@ -238,6 +238,7 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
                   )),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
+                const SizedBox(height: 8),
                 for (final url in urls)
                   ListTile(
                     contentPadding: EdgeInsets.zero,
@@ -271,6 +272,7 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
                   label: Text(context.tr('下载并返回', 'Download and return')),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
+                const SizedBox(height: 6),
                 TextButton(
                   onPressed: _busy ? null : () => _submit(urls.single, preview: true),
                   child: Text(context.tr('先预览，选择下载内容', 'Preview and choose content')),

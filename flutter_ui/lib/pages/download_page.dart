@@ -154,7 +154,7 @@ class DownloadPage extends StatelessWidget {
                   if (ended.isNotEmpty)
                     Text(context.tr('已结束', 'Finished'), style: AppTextStyle.footnote.of(context)),
                   ...ended.map((t) => _TaskCard(api: api, task: t)),
-                  const SizedBox(height: 72),
+                  const SizedBox(height: 88),
                 ],
               ),
             ),
@@ -296,14 +296,33 @@ class _TaskCard extends StatelessWidget {
     final items = [
       for (final action in actions)
         CommonPopupMenuItem(
+          glyph: switch (action) {
+            'pause' => AppGlyphs.playPause(1),
+            'resume' => AppGlyphs.playPause(0),
+            'retry' || 'retryFailedItems' || 'reparse' => AppGlyphs.refresh,
+            'cancel' => AppGlyphs.block,
+            'open' => play ? AppGlyphs.playPause(0) : AppGlyphs.photos,
+            'share' => AppGlyphs.send,
+            'saveToGallery' => AppGlyphs.export,
+            'folder' => AppGlyphs.openExternal,
+            'remove' => AppGlyphs.delete,
+            _ => null,
+          },
           label: taskActionLabel(context, action),
           danger: action == 'remove' || action == 'cancel',
           onPressed: () => runAction(context, action),
         ),
     ];
-    Widget button(String label, String action) => TextButton(
+    Widget actionButton(
+      String label,
+      String action, {
+      Glyph? glyph,
+      bool primary = false,
+    }) => AppActionChip(
+      label: label,
+      glyph: glyph,
+      primary: primary,
       onPressed: () => runAction(context, action),
-      child: Text(label),
     );
     final diagnosis = dataOf(task['diagnosis']);
     final kind = diagnosis.text('kind');
@@ -312,6 +331,107 @@ class _TaskCard extends StatelessWidget {
       context,
       SettingsGroupPage(api: api, group: group, focusKey: key),
     );
+    final cardActions = <Widget>[
+      if (status == 'completed') ...[
+        if (actions.contains('open'))
+          actionButton(
+            play ? context.tr('播放', 'Play') : context.tr('查看', 'View'),
+            'open',
+            glyph: play ? AppGlyphs.playPause(0) : AppGlyphs.photos,
+            primary: true,
+          ),
+        if (actions.contains('share'))
+          actionButton(
+            context.tr('分享', 'Share'),
+            'share',
+            glyph: AppGlyphs.send,
+          ),
+        if (!play && actions.contains('saveToGallery'))
+          actionButton(
+            context.tr('存入相册', 'Save to gallery'),
+            'saveToGallery',
+            glyph: AppGlyphs.export,
+          )
+        else if (actions.contains('folder'))
+          actionButton(
+            context.tr('打开目录', 'Open folder'),
+            'folder',
+            glyph: AppGlyphs.openExternal,
+          ),
+        if (actions.contains('retryFailedItems'))
+          actionButton(
+            context.tr('仅重试失败项', 'Retry failed items'),
+            'retryFailedItems',
+            glyph: AppGlyphs.refresh,
+          ),
+      ] else if (status == 'failed') ...[
+        if (actions.contains('retryFailedItems'))
+          actionButton(
+            context.tr('仅重试失败项', 'Retry failed items'),
+            'retryFailedItems',
+            glyph: AppGlyphs.refresh,
+            primary: true,
+          ),
+        if (['login', 'expired'].contains(kind))
+          AppActionChip(
+            label: site.isEmpty
+                ? context.tr('重新登录', 'Sign in again')
+                : context.tr(
+                    '重新登录 $site',
+                    'Sign in to ${siteLabel(context, site)} again',
+                  ),
+            glyph: AppGlyphs.lockOpen,
+            primary: !actions.contains('retryFailedItems'),
+            onPressed: () => BaseNavigator.push(
+              context,
+              site.isEmpty
+                  ? LoginPickerPage(api: api)
+                  : LoginPage(site: {'name': site}),
+            ),
+          ),
+        if (['forbidden', 'partial'].contains(kind) &&
+            actions.contains('reparse'))
+          actionButton(
+            context.tr('重新解析', 'Parse again'),
+            'reparse',
+            glyph: AppGlyphs.refresh,
+            primary: !actions.contains('retryFailedItems'),
+          ),
+        if (kind == 'engine')
+          AppActionChip(
+            label: context.tr('检查引擎更新', 'Check for engine updates'),
+            glyph: AppGlyphs.wrench,
+            primary: !actions.contains('retryFailedItems'),
+            onPressed: () => checkEngineUpdate(context, api),
+          ),
+        if (['proxy', 'network'].contains(kind))
+          AppActionChip(
+            label: context.tr('检查代理', 'Check proxy'),
+            glyph: AppGlyphs.wifi,
+            onPressed: () => settings('网络与登录', 'proxyEnabled'),
+          ),
+        if (['space', 'storage'].contains(kind))
+          AppActionChip(
+            label: context.tr('存储设置', 'Storage settings'),
+            glyph: AppGlyphs.sliders,
+            onPressed: () => settings('存储与文件', 'storageMode'),
+          ),
+        if (actions.contains('retry'))
+          actionButton(
+            context.tr('重试', 'Retry'),
+            'retry',
+            glyph: AppGlyphs.refresh,
+            primary: !actions.contains('retryFailedItems') &&
+                !['login', 'expired', 'forbidden', 'partial', 'engine'].contains(kind),
+          ),
+      ] else if (actions.contains('retryFailedItems'))
+        actionButton(
+          context.tr('仅重试失败项', 'Retry failed items'),
+          'retryFailedItems',
+          glyph: AppGlyphs.refresh,
+          primary: true,
+        ),
+    ];
     return ContextMenuRegion(
       menuItems: items,
       child: SurfaceCard(
@@ -369,18 +489,17 @@ class _TaskCard extends StatelessWidget {
                   ),
               ],
             ),
-            const SizedBox(height: 14),
-            if (!terminal)
-              ClipRRect(
-                borderRadius: BorderRadius.circular(4),
-                child: LinearProgressIndicator(
-                  minHeight: 5,
-                  value: task.text('status') == 'processing'
-                      ? null
-                      : (task.decimal('progress') / 100).clamp(0, 1),
-                ),
+            if (!terminal) ...[
+              const SizedBox(height: 12),
+              AppProgressBar(
+                minHeight: 5,
+                value: task.text('status') == 'processing'
+                    ? null
+                    : (task.decimal('progress') / 100).clamp(0, 1),
               ),
-            const SizedBox(height: 8),
+              const SizedBox(height: 8),
+            ] else
+              const SizedBox(height: 10),
             Text(
               taskDetailFor(context, task),
               maxLines: 2,
@@ -393,58 +512,14 @@ class _TaskCard extends StatelessWidget {
                         : context.colorScheme.onSurfaceVariant,
                   ),
             ),
-            if (status == 'completed')
-              Wrap(
-                spacing: 6,
-                children: [
-                  if (actions.contains('open')) button(play ? context.tr('播放', 'Play') : context.tr('查看', 'View'), 'open'),
-                  if (actions.contains('share')) button(context.tr('分享', 'Share'), 'share'),
-                  if (!play && actions.contains('saveToGallery'))
-                    button(context.tr('存入相册', 'Save to gallery'), 'saveToGallery')
-                  else if (actions.contains('folder'))
-                    button(context.tr('打开目录', 'Open folder'), 'folder'),
-                ],
-              ),
-            if (actions.contains('retryFailedItems'))
-              button(context.tr('仅重试失败项', 'Retry failed items'), 'retryFailedItems'),
-            if (status == 'failed')
-              Wrap(
-                spacing: 6,
-                children: [
-                  if (['login', 'expired'].contains(kind))
-                    TextButton(
-                      onPressed: () => BaseNavigator.push(
-                        context,
-                        site.isEmpty
-                            ? LoginPickerPage(api: api)
-                            : LoginPage(site: {'name': site}),
-                      ),
-                      child: Text(
-                        site.isEmpty
-                            ? context.tr('重新登录', 'Sign in again')
-                            : context.tr('重新登录 $site', 'Sign in to ${siteLabel(context, site)} again'),
-                      ),
-                    ),
-                  if (['forbidden', 'partial'].contains(kind) &&
-                      actions.contains('reparse'))
-                    button(context.tr('重新解析', 'Parse again'), 'reparse'),
-                  if (kind == 'engine')
-                    TextButton(
-                      onPressed: () => checkEngineUpdate(context, api),
-                      child: Text(context.tr('检查引擎更新', 'Check for engine updates')),
-                    ),
-                  if (['proxy', 'network'].contains(kind))
-                    TextButton(
-                      onPressed: () => settings('网络与登录', 'proxyEnabled'),
-                      child: Text(context.tr('检查代理', 'Check proxy')),
-                    ),
-                  if (['space', 'storage'].contains(kind))
-                    TextButton(
-                      onPressed: () => settings('存储与文件', 'storageMode'),
-                      child: Text(context.tr('存储设置', 'Storage settings')),
-                    ),
-                  if (actions.contains('retry')) button(context.tr('重试', 'Retry'), 'retry'),
-                ],
+            if (cardActions.isNotEmpty)
+              Padding(
+                padding: const EdgeInsets.only(top: 10),
+                child: Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: cardActions,
+                ),
               ),
           ],
         ),

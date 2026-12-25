@@ -272,7 +272,10 @@ void main() {
       await openApp(tester, api);
       await tester.tap(find.text('历史').last);
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('分享').hitTestable().first);
+      await tester.tap(find.byTooltip('更多操作').hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(find.byType(CommonPopupMenu), findsOneWidget);
+      await tester.tap(find.text('分享'));
       await tester.pumpAndSettle();
       expect(api.calls.last.$2, {'id': 1, 'action': 'share'});
       await tester.tap(find.bySemanticsLabel('播放或打开 测试视频'));
@@ -572,4 +575,141 @@ void main() {
     expect(find.text('查看开源许可证'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('failed collection keeps retryFailedItems and retry on one row', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.tasks.value = [
+      {
+        'taskId': 'x-fail',
+        'title': 'X 长文图集',
+        'status': 'failed',
+        'site': 'Twitter',
+        'detail': 'X 全部资源下载失败',
+        'isCollection': true,
+        'actions': ['retry', 'retryFailedItems', 'remove'],
+      },
+    ];
+    await openApp(tester, api);
+    final retryFailedRect = tester.getRect(find.text('仅重试失败项').hitTestable());
+    final retryRect = tester.getRect(find.text('重试').hitTestable());
+    expect(retryFailedRect.center.dy, closeTo(retryRect.center.dy, 2));
+    expect(retryRect.left, greaterThan(retryFailedRect.right));
+  });
+
+  testWidgets('storage modes occupy proper start/middle/end card positions and floating notice', (
+    tester,
+  ) async {
+    final api = _EmptyStorageApi();
+    await openApp(tester, api);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('存储与文件'));
+    await tester.pumpAndSettle();
+    ItemPosition? posOf(String label) => ItemPositionProvider.of(
+      tester.element(find.text(label)),
+    )?.position;
+    expect(posOf('公共媒体目录（推荐，相册可见）'), ItemPosition.start);
+    expect(posOf('应用专属目录'), ItemPosition.middle);
+    expect(posOf('自定义目录'), ItemPosition.end);
+
+    await tester.ensureVisible(find.text('导出应用目录中的旧文件到公共相册'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导出应用目录中的旧文件到公共相册'));
+    await tester.pumpAndSettle();
+    expect(api.calls.where((c) => c.$1 == 'exportPrivateDownloads'), isEmpty);
+    expect(find.text('应用目录中没有需要导出的文件'), findsOneWidget);
+    final snackBar = tester.widget<SnackBar>(find.byType(SnackBar));
+    expect(snackBar.behavior, SnackBarBehavior.floating);
+  });
+
+  testWidgets(
+    'history cards unify surface style, show concise metadata and expose retry for failures',
+    (tester) async {
+      final year = DateTime.now().year;
+      final api = FakeApi();
+      api.rows
+        ..clear()
+        ..addAll([
+          {
+            'id': 10,
+            'taskId': 'ok',
+            'title': '高清测试视频',
+            'status': 'completed',
+            'mediaKind': 'VIDEO',
+            'site': 'Douyin',
+            'quality': '1080',
+            'fileFormat': 'mp4',
+            'fileSize': 1500000,
+            'downloadTime': '$year-12-25 12:53:45',
+            'fileExists': true,
+            'associatedFiles': ['/downloads/ok.mp4'],
+          },
+          {
+            'id': 11,
+            'taskId': 'missing',
+            'title': '已删视频',
+            'status': 'completed',
+            'mediaKind': 'VIDEO',
+            'site': 'Bilibili',
+            'quality': 'best',
+            'fileFormat': 'mp4',
+            'fileSize': 500000,
+            'downloadTime': '$year-12-24 08:15:30',
+            'fileExists': false,
+            'associatedFiles': <String>[],
+          },
+          {
+            'id': 12,
+            'taskId': 'fail',
+            'title': '失败视频',
+            'status': 'failed',
+            'mediaKind': 'VIDEO',
+            'site': 'Twitter',
+            'fileSize': 0,
+            'downloadTime': '$year-12-25 12:54:10',
+            'fileExists': false,
+            'error': '网络连接超时',
+            'associatedFiles': <String>[],
+          },
+        ]);
+      await openApp(tester, api);
+      await tester.tap(find.text('历史').last);
+      await tester.pumpAndSettle();
+
+      final completedCard = find.ancestor(
+        of: find.text('高清测试视频'),
+        matching: find.byType(SurfaceCard),
+      );
+      expect(tester.widget<SurfaceCard>(completedCard).glass, isFalse);
+      expect(find.text('Douyin · 1080p MP4'), findsOneWidget);
+      expect(find.textContaining('12-25 12:53'), findsOneWidget);
+      expect(find.textContaining('12:53:45'), findsNothing);
+      expect(find.textContaining('文件已移除'), findsOneWidget);
+      expect(find.text('网络连接超时'), findsOneWidget);
+
+      await tester.tap(find.text('重试').hitTestable());
+      await tester.pumpAndSettle();
+      expect(api.calls.last.$1, 'historyAction');
+      expect(api.calls.last.$2, {'id': 12, 'action': 'retry'});
+    },
+  );
+}
+
+class _EmptyStorageApi extends FakeApi {
+  @override
+  Future<T?> call<T>(String method, [Data args = const {}]) async {
+    await super.call<T>(method, args);
+    if (method == 'storageStats') {
+      return {
+        'freeBytes': 25 * 1024 * 1024 * 1024,
+        'totalBytes': 128 * 1024 * 1024 * 1024,
+        'privateCount': 0,
+        'privateBytes': 0,
+        'tempBytes': 1024 * 1024,
+      } as T;
+    }
+    return null;
+  }
 }

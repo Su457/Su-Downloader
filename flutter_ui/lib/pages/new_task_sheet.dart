@@ -357,7 +357,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                           border: Border.all(color: Colors.white, width: 1.5),
                         ),
                         child: checked
-                            ? Text('✓', style: TextStyle(color: colors.onPrimary, height: 1))
+                            ? GlyphIcon(AppGlyphs.check, size: 14, color: colors.onPrimary)
                             : null,
                       ),
                     ),
@@ -933,16 +933,19 @@ class _DuplicateCard extends StatelessWidget {
           'A lower-quality copy exists. Upgrade to ${match.number('currentBestEdge')}p.',
         )
         : context.tr('该作品已经下载过', 'Already downloaded');
-    Widget action(String label, String command) => TextButton(
-      onPressed: () => perform(
-        context,
-        () => api.call<Object?>('historyAction', {
-          'id': historyId,
-          'action': command,
-        }),
-      ),
-      child: Text(label),
-    );
+    Widget action(String label, String command, {Glyph? glyph, bool primary = false}) =>
+        AppActionChip(
+          label: label,
+          glyph: glyph,
+          primary: primary,
+          onPressed: () => perform(
+            context,
+            () => api.call<Object?>('historyAction', {
+              'id': historyId,
+              'action': command,
+            }),
+          ),
+        );
 
     return SurfaceCard(
       child: Column(
@@ -981,12 +984,26 @@ class _DuplicateCard extends StatelessWidget {
             ],
           ),
           if (exists && historyId != null)
-            Wrap(
-              spacing: 8,
-              children: [
-                action(context.tr('查看已有文件', 'View existing file'), 'open'),
-                if (match.text('savePath').isNotEmpty) action(context.tr('打开目录', 'Open folder'), 'folder'),
-              ],
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  action(
+                    context.tr('查看已有文件', 'View existing file'),
+                    'open',
+                    glyph: AppGlyphs.photos,
+                    primary: true,
+                  ),
+                  if (match.text('savePath').isNotEmpty)
+                    action(
+                      context.tr('打开目录', 'Open folder'),
+                      'folder',
+                      glyph: AppGlyphs.openExternal,
+                    ),
+                ],
+              ),
             ),
         ],
       ),
@@ -1050,6 +1067,7 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
           ),
           Wrap(
             spacing: 8,
+            runSpacing: 8,
             children: [
               if ([
                 'expired',
@@ -1057,38 +1075,44 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                 'restricted',
                 'forbidden',
               ].contains(kind))
-                TextButton(
+                AppActionChip(
+                  primary: true,
+                  glyph: AppGlyphs.lockOpen,
                   onPressed: () => BaseNavigator.push(
                     context,
                     site.isEmpty
                         ? LoginPickerPage(api: widget.api)
                         : LoginPage(site: {'name': site}),
                   ),
-                  child: Text(
-                    site.isEmpty
-                        ? context.tr('选择登录站点', 'Choose a site')
-                        : kind == 'login'
-                        ? context.tr('登录 $site', 'Sign in to $displaySite')
-                        : context.tr('重新登录 $site', 'Sign in to $displaySite again'),
-                  ),
+                  label: site.isEmpty
+                      ? context.tr('选择登录站点', 'Choose a site')
+                      : kind == 'login'
+                      ? context.tr('登录 $site', 'Sign in to $displaySite')
+                      : context.tr('重新登录 $site', 'Sign in to $displaySite again'),
                 ),
               if (['network', 'proxy', 'unknown', ''].contains(kind))
-                TextButton(
+                AppActionChip(
+                  glyph: AppGlyphs.wifi,
+                  primary: kind == 'proxy',
                   onPressed: () => settings('网络与登录', 'proxyEnabled'),
-                  child: Text(kind == 'proxy' ? context.tr('检查代理', 'Check proxy') : localizedLabel(context, '网络与登录')),
+                  label: kind == 'proxy' ? context.tr('检查代理', 'Check proxy') : localizedLabel(context, '网络与登录'),
                 ),
               if (kind == 'storage' || kind == 'space')
-                TextButton(
+                AppActionChip(
+                  glyph: AppGlyphs.sliders,
+                  primary: true,
                   onPressed: () => settings(
                     '存储与文件',
                     'storageMode',
                   ),
-                  child: Text(context.tr('存储设置', 'Storage settings')),
+                  label: context.tr('存储设置', 'Storage settings'),
                 ),
               if (['engine', 'unsupported', 'unknown', ''].contains(kind))
-                TextButton(
+                AppActionChip(
+                  glyph: AppGlyphs.wrench,
+                  primary: kind == 'engine',
                   onPressed: updating ? null : update,
-                  child: Text(updating ? context.tr('检查中…', 'Checking…') : context.tr('检查引擎更新', 'Check for engine updates')),
+                  label: updating ? context.tr('检查中…', 'Checking…') : context.tr('检查引擎更新', 'Check for engine updates'),
                 ),
               if (diagnosis.flag('canOpen') &&
                   [
@@ -1097,18 +1121,19 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                     'forbidden',
                     'unsupported',
                   ].contains(kind))
-                TextButton(
+                AppActionChip(
+                  glyph: AppGlyphs.openExternal,
                   onPressed: () => perform(
                     context,
                     () => widget.api.call<Object?>('openOriginal', {
                       'url': widget.state.text('url'),
                     }),
                   ),
-                  child: Text(context.tr('打开原链接', 'Open original link')),
+                  label: context.tr('打开原链接', 'Open original link'),
                 ),
-              TextButton(
+              AppActionChip(
                 onPressed: () => setState(() => details = !details),
-                child: Text(details ? context.tr('收起详情', 'Hide details') : context.tr('技术详情', 'Technical details')),
+                label: details ? context.tr('收起详情', 'Hide details') : context.tr('技术详情', 'Technical details'),
               ),
             ],
           ),

@@ -55,10 +55,35 @@ final _cache = <Brightness, ({ColorScheme scheme, ThemeData theme})>{};
 ThemeData appTheme(ColorScheme scheme) {
   final previous = _cache[scheme.brightness];
   if (previous?.scheme == scheme) return previous!.theme;
+  final isDark = scheme.brightness == Brightness.dark;
+  final noticeBg = isDark
+      ? scheme.surfaceContainerHigh
+      : Color.alphaBlend(
+          scheme.primary.withValues(alpha: 0.04),
+          scheme.surfaceContainerLowest,
+        );
   final theme = ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     pageTransitionsTheme: _transitions,
+    snackBarTheme: SnackBarThemeData(
+      behavior: SnackBarBehavior.floating,
+      elevation: isDark ? 4 : 3,
+      backgroundColor: noticeBg,
+      contentTextStyle: TextStyle(
+        color: scheme.onSurface,
+        fontSize: 14,
+        height: 1.35,
+      ),
+      shape: RoundedSuperellipseBorder(
+        borderRadius: AppRadius.lg,
+        side: BorderSide(
+          color: scheme.outlineVariant.withValues(alpha: isDark ? 0.45 : 0.65),
+          width: 1,
+        ),
+      ),
+      dismissDirection: DismissDirection.horizontal,
+    ),
     actionIconTheme: const ActionIconThemeData(
       backButtonIconBuilder: _back,
       closeButtonIconBuilder: _close,
@@ -71,8 +96,7 @@ ThemeData appTheme(ColorScheme scheme) {
       ],
     ),
     extensions: [
-      if (scheme.brightness == Brightness.dark)
-        ElevatedColorScheme(scheme.elevated),
+      if (isDark) ElevatedColorScheme(scheme.elevated),
     ],
   ).withAppShapes.withAppSurfaces.withAppTypography;
   _cache[scheme.brightness] = (scheme: scheme, theme: theme);
