@@ -23,6 +23,46 @@ class DouyinWebResolverTest {
     private val video = """{"id":"7123456789012345678","videos":[{"urls":["https://example.com/video.mp4"],"width":1080,"height":1920}]}"""
 
     @Test
+    fun `mobile webview fallback normalizes video URLs before caching for download`() = runBlocking {
+        val id = "7123456789012345659"
+        val url = "https://www.douyin.com/video/$id"
+        val watermarked = "https://aweme.snssdk.com/aweme/v1/playwm/?video_id=fixture&ratio=720p"
+        val clean = watermarked.replace("/playwm/", "/play/")
+        val cdn = "https://example.com/video.mp4?signature=fixture%2Fvalue%3D&ratio=720p"
+        val audio = "https://example.com/audio/playwm/track.m4a"
+        val payload = """{"id":"$id","videos":[{"urls":["$watermarked","$clean","$watermarked","$cdn"],"width":1280,"height":720}],"audios":[{"urls":["$audio"]}]}"""
+        val resolved = checkNotNull(
+            DouyinWebResolver.resolveWithFallback(url, DouyinWebResolver.TargetIdentity(url)) { page, _ ->
+                if (page == url) error("Desktop page requires verification")
+                DouyinWebResolver.parsePayload(payload, page, url)
+            },
+        )
+        assertTrue(resolved.isFastMobile)
+        assertEquals(listOf(clean, cdn), resolved.videos.single().urls)
+        assertEquals(listOf(audio), resolved.audios.single().urls)
+        try {
+            DouyinWebResolver.cacheResolvedMedia(url, resolved)
+            val cached = checkNotNull(DouyinWebResolver.cachedMedia(url))
+            assertEquals(listOf(clean, cdn), cached.videos.single().urls)
+            assertEquals(listOf(audio), cached.audios.single().urls)
+        } finally {
+            DouyinWebResolver.invalidateMedia(url, id)
+        }
+    }
+
+    @Test
+    fun `desktop webview payload also normalizes watermarked video addresses`() {
+        val watermarked = "https://aweme.snssdk.com/aweme/v1/playwm/?video_id=fixture"
+        val resolved = DouyinWebResolver.parsePayload(
+            video.replace("https://example.com/video.mp4", watermarked), videoUrl, videoUrl,
+        )
+        assertEquals(
+            "https://aweme.snssdk.com/aweme/v1/play/?video_id=fixture",
+            resolved.videos.single().urls.single(),
+        )
+    }
+
+    @Test
     fun `parsing locks mobile redirects to the requested work on trusted hosts only`() {
         val target = DouyinWebResolver.TargetIdentity(shortUrl, normalizeMobileHost = true)
         target.observe("https://m.douyin.com.example.com/video/7999999999999999999")

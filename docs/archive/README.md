@@ -11,6 +11,7 @@
 | [Android Flutter 迁移记录](development/android-flutter-migration.md) | 迁移基线、逐次提交、回退包、构建验证和未覆盖的设备场景 |
 | [2026-10-26 预览版反馈](development/android-flutter-feedback-20261026.md) | 交互变更、回退基线和未完成的模拟器删除验证 |
 | [2026-10-27 启动主题](development/android-startup-theme-20261027.md) | 首帧闪变成因、缓存方案、模拟渲染与真机验证的区别 |
+| [2026-12-25 抖音回退水印与模拟器排障](development/android-douyin-watermark-fallback-20261225.md) | HTTP/WebView 地址处理差异、统一修复、解析设置入口迁移、96 项相关测试与模拟器硬件渲染记录 |
 
 两份预览期报告中的 `assemblePreview` 只适用于当时的构建。当前构建见 [Android 指南](../../android/README.md)，应用身份的由来见 [Flutter 迁移决策](../decisions/android-flutter-migration.md)。
 

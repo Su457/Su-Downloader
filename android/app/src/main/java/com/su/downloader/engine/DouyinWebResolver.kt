@@ -877,7 +877,10 @@ object DouyinWebResolver {
         if (listOf(originalUrl, finalUrl, expectedUrl).any(::isGalleryUrl)) {
             throw DouyinGallery.GalleryException("该链接是图集，不能使用播放器视频代替图片资源")
         }
-        val videos = parseFormats(root.optJSONArray("videos"))
+        // Match HTTP parsing before WebView candidates enter the cache or download info.
+        val videos = parseFormats(root.optJSONArray("videos")).map { format ->
+            format.copy(urls = format.urls.map(::normalizeNoWatermarkUrl).distinct())
+        }
         require(videos.any { it.urls.isNotEmpty() }) { "抖音网页播放器没有返回视频清晰度" }
         return ResolvedMedia(
             id = id,

@@ -106,6 +106,12 @@ const settingGroups = <String, List<SettingSpec>>{
         ('flac', 'FLAC'),
       ],
     ),
+    SettingSpec(
+      'douyinParseMode',
+      '抖音视频解析',
+      'choice',
+      choices: [('hd', '高清优先'), ('fast', '极速优先（720p）')],
+    ),
     SettingSpec('maxConcurrent', '同时下载数量', 'number', hint: '1–10'),
     SettingSpec('retries', '失败重试次数', 'number', hint: '0–20'),
     SettingSpec('rateLimit', '下载限速', 'input', hint: '留空不限速，例如 2M'),
@@ -182,12 +188,6 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('romKeepAliveGuide', '后台运行与防杀引导', 'guide'),
   ],
   '引擎与高级': [
-    SettingSpec(
-      'douyinParseMode',
-      '抖音视频解析',
-      'choice',
-      choices: [('hd', '高清优先'), ('fast', '极速优先（720p）')],
-    ),
     SettingSpec('autoUpdateYtdlp', '启动时自动更新 yt-dlp', 'bool'),
     SettingSpec('engine', 'yt-dlp 版本与更新', 'engine'),
     SettingSpec('ytDlpArgs', 'yt-dlp 高级参数', 'multiline'),

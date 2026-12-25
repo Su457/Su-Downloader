@@ -220,25 +220,32 @@ void main() {
     },
   );
 
-  testWidgets('douyin parse mode setting saves fast mode in engine group', (
-    tester,
-  ) async {
-    final api = FakeApi();
-    await openApp(tester, api);
-    await tester.tap(find.text('设置').last);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('引擎与高级'));
-    await tester.pumpAndSettle();
-    expect(find.text('抖音视频解析'), findsOneWidget);
-    await tester.tap(find.text('高清优先'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('极速优先（720p）').last);
-    await tester.pumpAndSettle();
-    expect(api.calls.where((c) => c.$1 == 'updateSettings').single.$2, {
-      'key': 'douyinParseMode',
-      'value': 'fast',
-    });
-  });
+  testWidgets(
+    'douyin parse mode setting saves fast mode in download preferences',
+    (tester) async {
+      final api = FakeApi();
+      await openApp(tester, api);
+      await tester.tap(find.text('设置').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下载偏好'));
+      await tester.pumpAndSettle();
+      expect(find.text('抖音视频解析'), findsOneWidget);
+      await tester.tap(find.text('高清优先'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('极速优先（720p）').last);
+      await tester.pumpAndSettle();
+      expect(api.calls.where((c) => c.$1 == 'updateSettings').single.$2, {
+        'key': 'douyinParseMode',
+        'value': 'fast',
+      });
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('引擎与高级'));
+      await tester.pumpAndSettle();
+      expect(find.text('抖音视频解析'), findsNothing);
+      expect(find.text('yt-dlp 版本与更新'), findsOneWidget);
+    },
+  );
 
   testWidgets(
     'new task sheet shows HD reparse only for fast douyin video results',
