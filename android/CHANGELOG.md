@@ -4,7 +4,15 @@
 
 ## 1.6.3（2026-12-21 至 2026-12-25，本地 Flutter 正式构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `37f4a0a` 的已提交变化。
+本节汇总 `d070623`（`844e481` 文档同步）之后至 `235dafe` 的已提交变化。
+
+### 系统分享三模式、重复检测、图集逐项选择与批量下载（`235dafe`）
+
+- **系统分享三模式与引擎复用**：设置页「通知与后台」新增 `shareMode`（`sheet` 快捷确认面板 [默认] / `preview` 自动解析预览 / `quick` 极速后台直下）；极速模式处理单链接时直接后台入队并跳过 Flutter 引擎创建；`MainActivity` 与 `ShareActivity` 共用 `SuApp.flutterEngineGroup`（按需挂载透明 `FlutterFragment`）降低冷启动耗时与内存；多链接分享上限提升至 20 条，支持一键全部按默认设置串行解析入队。
+- **重复下载检测与画质升级提示**：新增 `WorkIdentity` 与 `DuplicateChecker`，解析完成后按规范平台作品 ID 与链接同时检索历史库（兼容旧记录）和活动队列，校验本地文件是否存在并识别低清升高清场景（如 720p 极速 → 1080p/4K 高清）；新建面板与分享预览均展示非阻断重复提示卡片（支持打开已有文件、仍然下载或升级画质下载），并在持久化选项中补全清晰度信息。
+- **图集逐项网格选择与失败项重试**：新增 `GalleryResources` 与 `ParsedMediaItem`，抖音、小红书与 X 集合解析透出逐项缩略图与类型清单；新建与分享预览面板新增三列缩略图勾选网格（保留原序号与快捷筛选胶囊），并将 `selectedIndices` 与 `failedIndices` 持久化至 `PendingTasks` 与 `HistoryDb`；部分成功或失败的集合任务提供「仅重试失败项」，保留原历史记录与已下载成功文件。
+- **多链接批量串行解析**：新增 `BatchParseCoordinator`，新建下载面板支持一次粘贴多条分享文本（最多 20 条去重）、逐条移除与共享下载选项，以有界串行方式依次解析并入队（单条失败隔离）；下载页实时展示批次进度、失败明细、停止（不影响已入队任务）与关闭操作。
+- **关于页完善**：关于页补充开源免责声明卡片。
 
 ### 系统分享、公共存储与安全体验（`37f4a0a`）
 
@@ -38,9 +46,10 @@
 - `67740b4` 的离线验证：Android `testDebugUnitTest` **158 项通过**，Flutter `flutter test --no-pub` **46 项通过**，`dart analyze lib test` 未发现问题。本地无声 MP4 样例验证了两项动图转 GIF、普通视频保留 MP4。
 - `5a08fe1` 的离线验证：Android `testDebugUnitTest` **162 项通过**（0 失败、0 错误、0 跳过，15 个测试套，`TwitterMediaTest` 19 项通过），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 自 `67740b4` 起未变动。
 - 2026-12-25 在 `37f4a0a` 上执行全量离线验证：Android `testDebugUnitTest` **189 项通过**（0 失败、0 错误、0 跳过，21 个测试套，新增 `ShareLinksTest`、`StoragePolicyTest`、`HistoryDbMigrationTest`、`HistoryFilePlanTest`、`EncryptedCookieStoreTest`、`DiagnosticReportTest` 并扩展 `UiBridgeContractTest` 与 `DownloadServiceTest`）；Flutter `flutter test --no-pub` **54 项通过**（新增 `share_page_test.dart` 及快捷操作、失败自愈、存储模式与剪贴板隐私开关用例）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 与 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 v2 签名校验）均通过。
-- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享跨应用交互、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产。
+- 2026-12-25 在 `235dafe` 上执行全量离线验证：Android `testDebugUnitTest` **209 项通过**（0 失败、0 错误、0 跳过，26 个测试套，新增 `PendingTasksTest`、`GallerySelectionTest`、`BatchParseCoordinatorTest`、`DuplicateCheckerTest`、`ShareModeTest` 并扩展 `TwitterMediaTest`、`ShareLinksTest` 与 `UiBridgeContractTest`）；Flutter `flutter test --no-pub` **65 项通过**（新增 `batch_download_test.dart`、`duplicate_banner_test.dart` 并扩展 `share_page_test.dart` 与 `widget_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 通过。
+- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试真机实测、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 

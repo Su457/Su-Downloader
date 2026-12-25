@@ -16,20 +16,20 @@ The [build script](../android/build.bat) loads the portable environment, runs `f
 
 ## UI and native bridge
 
-[main.dart](lib/main.dart) defers the first frame while loading native settings and dynamic colors. Timeouts and a retry screen handle initialization failures. The UI sends derived window colors back to Android via `syncLaunchTheme`. The three main pages stay mounted when switching tabs. Recreating the activity reconnects the UI to the application-owned queue. When launched via `ShareActivity` at initial route `/share`, `SuDownloaderApp` mounts only [share_page.dart](lib/pages/share_page.dart) over a transparent window without building the home navigation tree or overwriting launch theme cache.
+[main.dart](lib/main.dart) defers the first frame while loading native settings and dynamic colors. Timeouts and a retry screen handle initialization failures. The UI sends derived window colors back to Android via `syncLaunchTheme`. The three main pages stay mounted when switching tabs. Recreating the activity reconnects the UI to the application-owned queue. Both `MainActivity` and `ShareActivity` share `SuApp.flutterEngineGroup` to reuse Dart VM caches; when launched via `ShareActivity` at initial route `/share`, `SuDownloaderApp` mounts only [share_page.dart](lib/pages/share_page.dart) over a transparent window (and `shareMode = quick` with a single link enqueues natively without even creating a Flutter engine).
 
 [NativeApi](lib/native_api.dart) and [FlutterBridge](../android/app/src/main/java/com/su/downloader/platform/FlutterBridge.kt) share two channels. The revision counter belongs to the native bridge instance.
 
 | Channel | Contract |
 | --- | --- |
-| MethodChannel `com.su.downloader/ui` | Request a snapshot, parse a link, enqueue or control a task, query history, update settings or manage site credentials. |
-| EventChannel `com.su.downloader/ui_events` | Send complete snapshots with `revision`, `settings`, `tasks`, `parse` and `historyRevision`. State transitions publish immediately. Progress-only updates are combined over a 100 ms window. |
+| MethodChannel `com.su.downloader/ui` | Request a snapshot, parse a link, start/cancel/dismiss batch parsing, enqueue or control a task, query history, update settings or manage site credentials. |
+| EventChannel `com.su.downloader/ui_events` | Send complete snapshots with `revision`, `settings`, `tasks`, `parse`, `batch` and `historyRevision`. State transitions publish immediately. Progress-only updates are combined over a 100 ms window. |
 
 On startup or reconnection, Dart subscribes to events and requests a snapshot. It ignores older revisions so a late reply cannot overwrite newer state. The [history page](lib/pages/history_page.dart) watches `historyRevision` and fetches matching records separately.
 
-- **Parsing.** The [new-task sheet](lib/pages/new_task_sheet.dart) passes the current parse generation with `enqueue`. Dart clears draft options when the generation changes. [DownloadActions](../android/app/src/main/java/com/su/downloader/platform/DownloadActions.kt) rejects stale or duplicate submissions.
+- **Parsing, duplicates, gallery picking & batching.** The [new-task sheet](lib/pages/new_task_sheet.dart) passes the current parse generation with `enqueue` (including optional per-item `selectedIndices` from the 3-column thumbnail grid for Douyin, Xiaohongshu and X collections). Dart clears draft options when the generation changes. [DownloadActions](../android/app/src/main/java/com/su/downloader/platform/DownloadActions.kt) rejects stale or duplicate submissions and attaches non-blocking duplicate / quality-upgrade summaries (`DuplicateChecker`). Multi-link paste (up to 20 deduplicated links) dispatches to `BatchParseCoordinator` for serialized parsing with per-link failure isolation.
 - **X collections.** For `TWITTER_MEDIA`, [media options](lib/media_options.dart) count GIFs separately from photos and videos. `GIF_ONLY` selects animated GIFs and `MOTION_ONLY` selects ordinary videos. The GIF size target applies to each file. Other gallery backends can already include GIFs in `imageCount`; do not add `gifCount` to their totals.
-- **Task and file actions.** Queue actions use `taskId` (`pause`, `resume`, `cancel`, `retry`, `reparse`, `remove`, `open`, `share`, `saveToGallery`, `folder`). Completed cards display direct media buttons (`播放`/`查看`, `分享`, `打开目录`/`存入相册`) and move `retry`/`remove` into a visible `更多操作` menu while keeping long-press menus; failed cards render contextual diagnosis actions (`重新登录`, `重新解析`, `检查引擎更新`, `检查代理`, `存储设置`). History actions use the numeric record ID. For deletion, `withFiles` sends the previewed `confirmedFiles` list to native manifest/whitelist deletion (`HistoryFilePlan`), preserving unrelated user files. Clearing finished history preserves the media.
+- **Task and file actions.** Queue actions use `taskId` (`pause`, `resume`, `cancel`, `retry`, `retryFailedItems`, `reparse`, `remove`, `open`, `share`, `saveToGallery`, `folder`). Completed cards display direct media buttons (`播放`/`查看`, `分享`, `打开目录`/`存入相册`) and move `retry`/`remove` into a visible `更多操作` menu while keeping long-press menus; partial or failed collections expose `仅重试失败项`; failed cards render contextual diagnosis actions (`重新登录`, `重新解析`, `检查引擎更新`, `检查代理`, `存储设置`). History actions use the numeric record ID. For deletion, `withFiles` sends the previewed `confirmedFiles` list to native manifest/whitelist deletion (`HistoryFilePlan`), preserving unrelated user files. Clearing finished history preserves the media.
 - **Login.** The [login page](lib/pages/login_page.dart) embeds an Android WebView. A per-view channel, `com.su.downloader/login/<id>`, handles status, save, reload and back. The UI receives credential summaries. Keep raw cookies out of Dart, test output and logs. Use `clearSiteCookies` for one site and reserve `clearCookies` for a confirmed global clear.
 
 ## Packaging and upgrades
@@ -67,27 +67,32 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `37f4a0a` (2026-12-25).
+> Snapshot of the implementation and test results at `235dafe` (2026-12-25).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations, while
 `/share` serves the standalone transparent system-share bottom sheet
-(`SharePage`) for instant background enqueue or `NewTaskSheet` preview.
+(`SharePage`) sharing `SuApp.flutterEngineGroup` and supporting three share
+modes (`sheet`, `preview`, `quick`) plus multi-link batch sharing (up to 20
+links). New-task and share previews add non-blocking duplicate / quality-upgrade
+banners, 3-column per-item gallery selection grids, partial-failure
+`仅重试失败项` recovery, and multi-link batch paste with live progress cards.
 Appearance settings cover theme mode, AMOLED pure-black, up to 32 saved custom
 theme colors, 4 color styles, Material You dynamic color, 3 glass modes,
 `0.85`–`1.4` text scaling and mini screen previews. Settings add three zero-all-files-permission
 storage modes (`public` MediaStore, `private`, `custom` SAF tree) with space
 stats, temp cleanup and legacy private-file export, plus a `隐私与安全` group
-(`clipboardAutoDetect`, `saveHistory`, sanitized `exportDiagnostics`). Completed
-and failed cards expose direct media/share/recovery controls. The current
-Flutter/Android version configuration remains `1.6.3+12` (with `appVersion`
-read dynamically from native `BuildConfig.VERSION_NAME`).
+(`clipboardAutoDetect`, `saveHistory`, sanitized `exportDiagnostics`) and an
+in-app disclaimer card on `AboutPage`. Completed and failed cards expose direct
+media/share/recovery controls. The current Flutter/Android version configuration
+remains `1.6.3+12` (with `appVersion` read dynamically from native
+`BuildConfig.VERSION_NAME`).
 
 For the implementation timeline, legacy Compose removal, rollback packages and
 verified checks, see [Flutter migration](../docs/archive/development/android-flutter-migration.md),
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`37f4a0a` (2026-12-25), where 189 Android unit tests, 54 Flutter tests, 28
+`235dafe` (2026-12-25), where 209 Android unit tests, 65 Flutter tests, 28
 Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
 `:app:lintDebug` passed.

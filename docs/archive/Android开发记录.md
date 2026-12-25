@@ -415,6 +415,15 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
   - **快捷操作、失败自愈与服务超时保护**：已完成任务卡新增 `播放`/`查看`、`分享`（单/多文件 `ACTION_SEND_MULTIPLE`）、`打开目录`/`存入相册` 及 `更多操作` 菜单；失败卡片按诊断展示重新登录、清缓存重新解析、更新引擎等自愈入口；`DownloadService` 重写 Android 15+ `onTimeout` 安全暂停落盘，通知权限改为按需请求。
 - 离线与构建验证（2026-12-25，`37f4a0a`）：Android `testDebugUnitTest` **189 项通过**（21 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **54 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` 与签名 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 APK Signature Scheme v2 校验）均通过。真机覆盖安装、vivo `DCIM` 实况相册识别与跨应用分享回归待实测。
 
+### 系统分享三模式、重复检测、图集逐项选择与批量串行下载（2026-12-25）
+
+- `235dafe`：
+  - **系统分享增强**：新增 `shareMode`（`sheet` 快捷确认面板 / `preview` 自动解析预览 / `quick` 极速后台直下，单链接极速模式免建 Flutter 引擎），`MainActivity` 与 `ShareActivity` 共用 `SuApp.flutterEngineGroup`，多链接分享上限提升至 20 条并支持一键全部串行下载。
+  - **重复检测与画质升级**：新增 `WorkIdentity`、`DuplicateChecker` 与 `_DuplicateCard`，跨历史库（含旧记录兼容）与活动队列匹配作品 ID/链接，校验文件存在性并提示低清升高清升级下载。
+  - **图集逐项网格选择与失败项重试**：新增 `GalleryResources` 与 `ParsedMediaItem`，抖音/小红书/X 集合支持三列缩略图逐项勾选与原序号保留；持久化 `selectedIndices` 与 `failedIndices`，支持「仅重试失败项」并保留已成功文件与原历史记录。
+  - **批量链接串行解析**：新增 `BatchParseCoordinator`，支持新建面板多链接粘贴（最多 20 条去重）、逐条移除与共享下载偏好，串行解析逐条入队并在下载页展示批次进度与失败明细；关于页补充免责声明卡片。
+- 离线验证（2026-12-25，`235dafe`）：Android `testDebugUnitTest` **209 项通过**（26 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **65 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` 通过。真机跨应用分享三模式、批量串行解析与图集部分失败重试仍待实测。
+
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
 核验时间为 2026-12-21，仅使用现存产物与测试报告，没有重新构建或运行测试。
