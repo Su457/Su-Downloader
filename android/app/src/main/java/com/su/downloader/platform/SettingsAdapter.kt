@@ -125,6 +125,10 @@ internal fun updateSetting(key: String, value: Any?): (MutablePreferences) -> Un
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 prefs[ConfigStore.Keys.ytDlpArgs] = selected
             }
+            "appLanguage" -> {
+                require(value is String && value in AppConfig.APP_LANGUAGES) { "无效的应用语言" }
+                prefs[ConfigStore.Keys.appLanguage] = value
+            }
             "themeMode" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 require(selected in setOf("system","light","dark")) { "无效选项" }

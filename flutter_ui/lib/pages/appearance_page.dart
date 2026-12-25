@@ -123,16 +123,30 @@ class _AppearancePageState extends State<AppearancePage> {
       final dark = scheme(config, Brightness.dark);
       final current = context.colorScheme;
       final content = <Widget>[];
+      content.add(
+        SurfaceCard(
+          child: ListItem<String>.options(
+            title: Text(localizedLabel(context, '语言')),
+            value: config.text('appLanguage', 'system'),
+            options: [for (final choice in languageChoices) choice.$1],
+            textBuilder: (value) => localizedLabel(
+              context,
+              languageChoices.firstWhere((choice) => choice.$1 == value).$2,
+            ),
+            onChanged: (value) => update(context, 'appLanguage', value),
+          ),
+        ),
+      );
       content.add(ThemeLivePreview(config: config, scheme: current));
 
       content.add(
         PreviewChoiceGroup<String>(
-          info: const Info(label: '主题模式', glyph: AppGlyphs.sun),
+          info: Info(label: localizedLabel(context, '主题模式'), glyph: AppGlyphs.sun),
           value: config.text('themeMode', 'dark'),
           choices: [
             PreviewChoice(
               value: 'system',
-              label: '跟随系统',
+              label: localizedLabel(context, '跟随系统'),
               pictogram: MiniScreenThumb(
                 screen: MiniSplitScreen(
                   light: MiniScreen(colorScheme: light, floatingBar: true),
@@ -142,12 +156,12 @@ class _AppearancePageState extends State<AppearancePage> {
             ),
             PreviewChoice(
               value: 'light',
-              label: '浅色',
+              label: localizedLabel(context, '浅色'),
               pictogram: thumb(config, light),
             ),
             PreviewChoice(
               value: 'dark',
-              label: '深色',
+              label: localizedLabel(context, '深色'),
               pictogram: thumb(config, dark),
             ),
           ],
@@ -156,13 +170,13 @@ class _AppearancePageState extends State<AppearancePage> {
       );
       content.add(
         PreviewChoiceGroup<bool>(
-          info: const Info(label: '纯黑模式', glyph: AppGlyphs.pureBlack),
+          info: Info(label: context.tr('纯黑模式', 'Pure black mode'), glyph: AppGlyphs.pureBlack),
           value: config.flag('pureBlack'),
           choices: [
             for (final black in [false, true])
               PreviewChoice(
                 value: black,
-                label: black ? '纯黑' : '标准',
+                label: black ? context.tr('纯黑', 'Pure black') : localizedLabel(context, '标准'),
                 pictogram: thumb(
                   config,
                   scheme(config, Brightness.dark, black: black),
@@ -173,8 +187,8 @@ class _AppearancePageState extends State<AppearancePage> {
         ),
       );
       content.add(
-        const InfoHeader(
-          info: Info(label: '主题颜色', glyph: AppGlyphs.palette),
+        InfoHeader(
+          info: Info(label: localizedLabel(context, '主题颜色'), glyph: AppGlyphs.palette),
         ),
       );
       final palette = colors(config);
@@ -188,7 +202,7 @@ class _AppearancePageState extends State<AppearancePage> {
                 color: null,
                 systemColor: current.primary,
                 isSelected: config.flag('dynamicColor'),
-                label: '跟随系统取色',
+                label: context.tr('跟随系统取色', 'Use system colors'),
                 onPressed: () => update(context, 'dynamicColor', true),
               ),
               for (final color in palette)
@@ -208,19 +222,19 @@ class _AppearancePageState extends State<AppearancePage> {
                   menuItems: [
                     CommonPopupMenuItem(
                       glyph: AppGlyphs.edit,
-                      label: '编辑',
+                      label: context.tr('编辑', 'Edit'),
                       onPressed: () => custom(context, config, editing: color),
                     ),
                     CommonPopupMenuItem(
                       glyph: AppGlyphs.delete,
-                      label: '删除',
+                      label: context.tr('删除', 'Delete'),
                       danger: true,
                       onPressed: () async {
                         if (await confirm(
                               context,
-                              '删除颜色？',
-                              '从预设颜色中移除此颜色。',
-                              accept: '删除',
+                              context.tr('删除颜色？', 'Delete color?'),
+                              context.tr('从预设颜色中移除此颜色。', 'Remove this color from your presets.'),
+                              accept: context.tr('删除', 'Delete'),
                               destructive: true,
                             ) &&
                             context.mounted) {
@@ -247,7 +261,7 @@ class _AppearancePageState extends State<AppearancePage> {
       );
       content.add(
         PreviewChoiceGroup<String>(
-          info: const Info(label: '配色风格', glyph: AppGlyphs.palette),
+          info: Info(label: localizedLabel(context, '配色风格'), glyph: AppGlyphs.palette),
           value: config.text('colorStyle', 'vivid'),
           choices: [
             for (final entry in const [
@@ -258,7 +272,7 @@ class _AppearancePageState extends State<AppearancePage> {
             ])
               PreviewChoice(
                 value: entry.$1,
-                label: entry.$2,
+                label: localizedLabel(context, entry.$2),
                 pictogram: MiniScreenThumb(
                   screen: MiniScreen(
                     colorScheme: seededColorScheme(
@@ -280,9 +294,12 @@ class _AppearancePageState extends State<AppearancePage> {
           onPressed: () async {
             if (await confirm(
                   context,
-                  '恢复默认颜色？',
-                  '恢复 FlClash 默认主题色与鲜明配色风格。',
-                  accept: '恢复默认',
+                  context.tr('恢复默认颜色？', 'Reset colors?'),
+                  context.tr(
+                    '恢复 FlClash 默认主题色与鲜明配色风格。',
+                    'Restore the default FlClash theme color and vivid color style.',
+                  ),
+                  accept: context.tr('恢复默认', 'Reset'),
                 ) &&
                 context.mounted) {
               await update(context, 'themeSeed', 0xFF007AFF);
@@ -301,13 +318,13 @@ class _AppearancePageState extends State<AppearancePage> {
               }
             }
           },
-          child: const Text('恢复默认颜色'),
+          child: Text(context.tr('恢复默认颜色', 'Reset colors')),
         ),
       );
 
       content.add(
         PreviewChoiceGroup<String>(
-          info: const Info(label: '玻璃效果', glyph: AppGlyphs.liquidGlass),
+          info: Info(label: localizedLabel(context, '玻璃效果'), glyph: AppGlyphs.liquidGlass),
           value: config.text('glassMode', 'standard'),
           choices: [
             for (final entry in const [
@@ -317,7 +334,7 @@ class _AppearancePageState extends State<AppearancePage> {
             ])
               PreviewChoice(
                 value: entry.$1,
-                label: entry.$2,
+                label: localizedLabel(context, entry.$2),
                 pictogram: thumb(config, current, glass: entry.$1 != 'none'),
               ),
           ],
@@ -326,13 +343,13 @@ class _AppearancePageState extends State<AppearancePage> {
       );
       content.add(
         PreviewChoiceGroup<String>(
-          info: const Info(label: '页面切换', glyph: AppGlyphs.motion),
+          info: Info(label: localizedLabel(context, '页面切换'), glyph: AppGlyphs.motion),
           value: config.text('tabAnimation', 'fade'),
           choices: [
             for (final entry in const [('slide', '滑动'), ('fade', '淡入淡出')])
               PreviewChoice(
                 value: entry.$1,
-                label: entry.$2,
+                label: localizedLabel(context, entry.$2),
                 pictogram: MiniScreenThumb(
                   screen: MiniScreen(
                     colorScheme: current,
@@ -365,7 +382,10 @@ class _AppearancePageState extends State<AppearancePage> {
                   children: [
                     Text('Aa', style: AppTextStyle.title1.of(context)),
                     const SizedBox(height: 8),
-                    const Text('下载、历史、设置。调整到舒适的文字大小。'),
+                    Text(context.tr(
+                      '下载、历史、设置。调整到舒适的文字大小。',
+                      'Downloads, History, Settings. Choose a comfortable text size.',
+                    )),
                   ],
                 ),
               ),
@@ -385,19 +405,23 @@ class _AppearancePageState extends State<AppearancePage> {
                   },
                 ),
               ),
-              const Text('同时尊重系统字号；系统关闭动画时会减弱界面动效。'),
+              Text(context.tr(
+                '同时尊重系统字号；系统关闭动画时会减弱界面动效。',
+                'System text size also applies. Motion is reduced when system animations are off.',
+              )),
             ],
           ),
         ),
       );
       final focusIndex = switch (widget.focusKey) {
-        'themeMode' => 1,
-        'pureBlack' => 2,
-        'themeSeed' || 'dynamicColor' || 'themeColors' => 3,
-        'colorStyle' => 5,
-        'glassMode' => 7,
-        'tabAnimation' => 8,
-        'textScale' => 9,
+        'appLanguage' => 0,
+        'themeMode' => 2,
+        'pureBlack' => 3,
+        'themeSeed' || 'dynamicColor' || 'themeColors' => 4,
+        'colorStyle' => 6,
+        'glassMode' => 8,
+        'tabAnimation' => 9,
+        'textScale' => 10,
         _ => null,
       };
       if (!revealed && focusIndex != null) {
@@ -416,7 +440,7 @@ class _AppearancePageState extends State<AppearancePage> {
         });
       }
       return CommonScaffold(
-        title: '外观与交互',
+        title: localizedLabel(context, '外观与交互'),
         body: Builder(
           builder: (bodyContext) => SingleChildScrollView(
             key: const PageStorageKey('appearance'),
@@ -466,10 +490,10 @@ class _CustomThemeColorState extends State<CustomThemeColor> {
 
   @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: '自定义颜色',
+    title: context.tr('自定义颜色', 'Custom color'),
     confirmationAction: IconButtonData(
       glyph: AppGlyphs.check,
-      tooltip: '确定',
+      tooltip: context.tr('确定', 'OK'),
       onPressed: () => Navigator.of(context).pop(controller.value.toARGB32()),
     ),
     body: AppList(

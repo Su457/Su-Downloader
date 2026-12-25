@@ -15,13 +15,13 @@ class HistoryPage extends StatefulWidget {
 }
 
 class _HistoryPageState extends State<HistoryPage> {
-  static const filters = [
-    ('all', '全部'),
-    ('video', '视频'),
-    ('gallery', '图集'),
-    ('audio', '音频'),
-    ('completed', '已完成'),
-    ('failed', '失败'),
+  List<(String, String)> get filters => [
+    ('all', context.tr('全部', 'All')),
+    ('video', context.tr('视频', 'Video')),
+    ('gallery', context.tr('图集', 'Gallery')),
+    ('audio', context.tr('音频', 'Audio')),
+    ('completed', context.tr('已完成', 'Completed')),
+    ('failed', context.tr('失败', 'Failed')),
   ];
   final pages = PageController(keepPage: false);
   int filterIndex = 0;
@@ -91,28 +91,34 @@ class _HistoryPageState extends State<HistoryPage> {
         context: context,
         child: Builder(
           builder: (dialogContext) => CommonDialog(
-            title: '删除这条记录？',
+            title: context.tr('删除这条记录？', 'Delete this entry?'),
             destructive: true,
             actions: [
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext),
-                child: const Text('取消'),
+                child: Text(context.tr('取消', 'Cancel')),
               ),
               TextButton(
                 onPressed: () => Navigator.pop(dialogContext, 'record'),
-                child: const Text('仅删除记录'),
+                child: Text(context.tr('仅删除记录', 'Delete entry only')),
               ),
               if (canDeleteFiles)
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext, 'files'),
-                  child: const Text('删除记录和文件'),
+                  child: Text(context.tr('删除记录和文件', 'Delete entry and files')),
                 ),
             ],
             child: SingleChildScrollView(
               child: Text(
                 canDeleteFiles
-                    ? '仅删除记录会保留文件。选择“删除记录和文件”将删除以下 ${files.length} 个文件，操作不可恢复。\n\n${files.join('\n')}'
-                    : '未找到可删除的文件，本次仅删除历史记录。',
+                    ? context.tr(
+                      '仅删除记录会保留文件。选择“删除记录和文件”将删除以下 ${files.length} 个文件，操作不可恢复。\n\n${files.join('\n')}',
+                      'Deleting only the entry keeps your files. Deleting the entry and files permanently removes the following ${counted(files.length, 'file')}.\n\n${files.join('\n')}',
+                    )
+                    : context.tr(
+                      '未找到可删除的文件，本次仅删除历史记录。',
+                      'No files found. Only the history entry will be deleted.',
+                    ),
               ),
             ),
           ),
@@ -145,7 +151,7 @@ class _HistoryPageState extends State<HistoryPage> {
   Future<void> details(Data row) => showSheet<void>(
     context: context,
     builder: (_) => CommonScaffold(
-      title: '历史详情',
+      title: context.tr('历史详情', 'History details'),
       body: AppList(
         children: [
           SurfaceCard(
@@ -158,22 +164,34 @@ class _HistoryPageState extends State<HistoryPage> {
                   style: AppTextStyle.headline.of(context),
                 ),
                 Text(
-                  '${row.text('site')} · ${statusLabel(row.text('status'))}',
+                  '${siteLabel(context, row.text('site'))} · ${statusLabelFor(context, row.text('status'))}',
                 ),
                 SelectableText(row.text('url')),
                 SelectableText(
                   row.text('savePath').isEmpty
-                      ? '保存路径未记录'
+                      ? context.tr('保存路径未记录', 'No saved path')
                       : row.text('savePath'),
                 ),
-                Text('下载时间：${row.text('downloadTime')}'),
-                Text('文件大小：${bytes(row.number('fileSize'))}'),
+                Text(context.tr(
+                  '下载时间：${row.text('downloadTime')}',
+                  'Downloaded on ${row.text('downloadTime')}',
+                )),
+                Text(context.tr(
+                  '文件大小：${bytes(row.number('fileSize'))}',
+                  'File size: ${bytes(row.number('fileSize'))}',
+                )),
                 if (row.text('quality').isNotEmpty)
                   Text(
-                    '清晰度：${row.text('quality') == 'best' ? '自动最佳' : row.text('quality')}',
+                    context.tr(
+                      '清晰度：${row.text('quality') == 'best' ? '自动最佳' : row.text('quality')}',
+                      'Quality: ${row.text('quality') == 'best' ? 'Best available' : row.text('quality')}',
+                    ),
                   ),
                 if (row.text('fileFormat').isNotEmpty)
-                  Text('格式：${row.text('fileFormat').toUpperCase()}'),
+                  Text(context.tr(
+                    '格式：${row.text('fileFormat').toUpperCase()}',
+                    'Format: ${row.text('fileFormat').toUpperCase().replaceAll('图片', 'Images')}',
+                  )),
                 if (row.text('error').isNotEmpty)
                   SelectableText(row.text('error')),
               ],
@@ -183,26 +201,26 @@ class _HistoryPageState extends State<HistoryPage> {
             items: [
               if (row.flag('fileExists'))
                 ListItem(
-                  title: const Text('播放 / 打开'),
+                  title: Text(context.tr('播放 / 打开', 'Play / Open')),
                   onTap: () => action(row, 'open'),
                 ),
               if (canShare(row))
                 ListItem(
-                  title: const Text('分享'),
+                  title: Text(context.tr('分享', 'Share')),
                   onTap: () => action(row, 'share'),
                 ),
               if (row.flag('canSaveToGallery'))
                 ListItem(
-                  title: const Text('存入相册'),
+                  title: Text(context.tr('存入相册', 'Save to gallery')),
                   onTap: () => action(row, 'saveToGallery'),
                 ),
               ListItem(
-                title: const Text('打开所在文件夹'),
+                title: Text(context.tr('打开所在文件夹', 'Open containing folder')),
                 onTap: () => action(row, 'folder'),
               ),
               if (row.text('status') == 'failed')
                 ListItem(
-                  title: const Text('重试'),
+                  title: Text(context.tr('重试', 'Retry')),
                   onTap: () => action(row, 'retry'),
                 ),
             ],
@@ -216,20 +234,23 @@ class _HistoryPageState extends State<HistoryPage> {
   Widget build(BuildContext context) {
     return CommonScaffold(
       key: widget.scaffoldKey,
-      title: '历史',
+      title: context.tr('历史', 'History'),
       searchInBar: true,
       searchState: AppBarSearchState(onSearch: search),
       menuItems: [
         CommonPopupMenuItem(
           glyph: AppGlyphs.clearAll,
-          label: '清空历史记录',
+          label: context.tr('清空历史记录', 'Clear history'),
           danger: true,
           onPressed: () async {
             if (await confirm(
                   context,
-                  '清空历史记录？',
-                  '将清空已完成、失败和取消的记录，已下载文件会保留。',
-                  accept: '清空记录',
+                  context.tr('清空历史记录？', 'Clear history?'),
+                  context.tr(
+                    '将清空已完成、失败和取消的记录，已下载文件会保留。',
+                    'Completed, failed and cancelled entries will be removed. Downloaded files will be kept.',
+                  ),
+                  accept: context.tr('清空记录', 'Clear history'),
                   destructive: true,
                 ) &&
                 context.mounted) {
@@ -295,7 +316,7 @@ class _HistoryPageState extends State<HistoryPage> {
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Text('加载失败：$error'),
+              child: Text(context.tr('加载失败：$error', 'Could not load history: $error')),
             ),
           )
         else if (visible.isEmpty)
@@ -303,9 +324,9 @@ class _HistoryPageState extends State<HistoryPage> {
             padding: const EdgeInsets.all(16),
             sliver: SliverToBoxAdapter(
               child: switch ((query.isEmpty, filter)) {
-                (false, _) => const EmptyCard('没有匹配的记录', '换个关键词或分类试试'),
-                (true, 'all') => const EmptyCard('还没有历史记录', '完成或失败的下载会显示在这里'),
-                _ => EmptyCard('暂无$label记录', '左右滑动可查看其他分类'),
+                (false, _) => EmptyCard(context.tr('没有匹配的记录', 'No matching entries'), context.tr('换个关键词或分类试试', 'Try a different search or category')),
+                (true, 'all') => EmptyCard(context.tr('还没有历史记录', 'No history yet'), context.tr('完成或失败的下载会显示在这里', 'Completed and failed downloads will appear here')),
+                _ => EmptyCard(context.tr('暂无$label记录', 'No ${label.toLowerCase()} downloads'), context.tr('左右滑动可查看其他分类', 'Swipe to see other categories')),
               },
             ),
           ),
@@ -323,29 +344,29 @@ class _HistoryPageState extends State<HistoryPage> {
                     if (canShare(row))
                       CommonPopupMenuItem(
                         glyph: AppGlyphs.send,
-                        label: '分享',
+                        label: context.tr('分享', 'Share'),
                         onPressed: () => action(row, 'share'),
                       ),
                     if (row.flag('canSaveToGallery'))
                       CommonPopupMenuItem(
                         glyph: AppGlyphs.export,
-                        label: '存入相册',
+                        label: context.tr('存入相册', 'Save to gallery'),
                         onPressed: () => action(row, 'saveToGallery'),
                       ),
                     if (row.text('status') == 'failed')
                       CommonPopupMenuItem(
                         glyph: AppGlyphs.refresh,
-                        label: '重试',
+                        label: context.tr('重试', 'Retry'),
                         onPressed: () => action(row, 'retry'),
                       ),
                     CommonPopupMenuItem(
                       glyph: AppGlyphs.openExternal,
-                      label: '打开所在文件夹',
+                      label: context.tr('打开所在文件夹', 'Open containing folder'),
                       onPressed: () => action(row, 'folder'),
                     ),
                     CommonPopupMenuItem(
                       glyph: AppGlyphs.delete,
-                      label: '删除',
+                      label: context.tr('删除', 'Delete'),
                       danger: true,
                       onPressed: () => action(row, 'delete'),
                     ),
@@ -489,7 +510,10 @@ class _HistoryCard extends StatelessWidget {
       spacing: 12,
       children: [
         Semantics(
-          label: onOpen == null ? null : '播放或打开 ${row.text('title')}',
+          label: onOpen == null ? null : context.tr(
+            '播放或打开 ${row.text('title')}',
+            'Play or open ${row.text('title')}',
+          ),
           button: onOpen != null,
           child: GestureDetector(
             onTap: onOpen,
@@ -508,7 +532,7 @@ class _HistoryCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '${row.text('site')} · ${statusLabel(row.text('status'))}',
+                '${siteLabel(context, row.text('site'))} · ${statusLabelFor(context, row.text('status'))}',
                 style: AppTextStyle.footnote
                     .of(context)
                     .copyWith(
@@ -529,7 +553,7 @@ class _HistoryCard extends StatelessWidget {
         ),
         if (onShare != null)
           IconButton(
-            tooltip: '分享',
+            tooltip: context.tr('分享', 'Share'),
             onPressed: onShare,
             icon: const GlyphIcon(AppGlyphs.send),
           ),

@@ -12,6 +12,7 @@ import 'package:fl_clash/ui/icons/app_glyphs.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:fl_clash/ui/ui.dart';
 
+import 'l10n.dart';
 import 'native_api.dart';
 import 'ui_localizations.dart';
 import 'pages/download_page.dart';
@@ -88,7 +89,15 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
       await widget.api.start().timeout(const Duration(seconds: 5));
       _dynamicColors = await dynamicColors;
     } catch (e) {
-      if (mounted) widget.api.connectionError.value = '界面初始化失败，请点击重试';
+      if (mounted) {
+        final locale = resolveAppLocale(
+          widget.api.settings.value,
+          WidgetsBinding.instance.platformDispatcher.locale,
+        );
+        widget.api.connectionError.value = locale.languageCode == 'en'
+            ? 'Could not initialize the interface. Tap to retry.'
+            : '界面初始化失败，请点击重试';
+      }
     } finally {
       if (mounted) setState(() => _ready = true);
       _releaseFirstFrame();
@@ -137,6 +146,13 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
   }
 
   @override
+  void didChangeLocales(List<Locale>? locales) {
+    if (widget.api.settings.value.text('appLanguage') == 'system') {
+      setState(() {});
+    }
+  }
+
+  @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed) widget.api.synchronize();
   }
@@ -180,7 +196,10 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
           title: 'Su Downloader',
           debugShowCheckedModeBanner: false,
           scrollBehavior: const BaseScrollBehavior(),
-          locale: const Locale('zh'),
+          locale: resolveAppLocale(
+            settings,
+            WidgetsBinding.instance.platformDispatcher.locale,
+          ),
           supportedLocales: const [Locale('zh'), Locale('en')],
           localizationsDelegates: const [
             SuUiLocalizations.delegate,
@@ -340,15 +359,18 @@ class _HomeState extends State<_Home> {
             child: NavigationDock(
               selectedIndex: index,
               onSelected: select,
-              destinations: const [
+              destinations: [
                 NavigationDockDestination(
                   glyph: AppGlyphs.cloudDownload,
-                  label: '下载',
+                  label: context.tr('下载', 'Downloads'),
                 ),
-                NavigationDockDestination(glyph: AppGlyphs.clock, label: '历史'),
+                NavigationDockDestination(
+                  glyph: AppGlyphs.clock,
+                  label: context.tr('历史', 'History'),
+                ),
                 NavigationDockDestination(
                   glyph: AppGlyphs.settings,
-                  label: '设置',
+                  label: context.tr('设置', 'Settings'),
                 ),
               ],
             ),

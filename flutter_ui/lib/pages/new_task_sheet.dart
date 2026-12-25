@@ -238,9 +238,12 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
         estimatedSize >= threshold * 1024 * 1024) {
       final accepted = await confirm(
         context,
-        '使用移动网络下载？',
-        '当前处于移动网络，本次预计消耗 ${bytes(estimatedSize)}，是否继续下载？',
-        accept: '继续下载',
+        context.tr('使用移动网络下载？', 'Download over mobile data?'),
+        context.tr(
+          '当前处于移动网络，本次预计消耗 ${bytes(estimatedSize)}，是否继续下载？',
+          'This download will use about ${bytes(estimatedSize)} of mobile data. Continue?',
+        ),
+        accept: context.tr('继续下载', 'Continue download'),
       );
       if (!mounted) return;
       if (!accepted || widget.api.parsing.value.number('generation') != parsed.number('generation')) {
@@ -293,12 +296,15 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       children: [
         Row(
           children: [
-            Expanded(child: Text('已选择 ${selected.length} / ${items.length} 项')),
+            Expanded(child: Text(context.tr(
+              '已选择 ${selected.length} / ${items.length} 项',
+              '${selected.length} / ${items.length} selected',
+            ))),
             TextButton(
               onPressed: () => selectItems(
                 all ? const <int>[] : items.map((item) => item.number('index')),
               ),
-              child: Text(all ? '全不选' : '全选'),
+              child: Text(all ? context.tr('全不选', 'Deselect all') : context.tr('全选', 'Select all')),
             ),
           ],
         ),
@@ -318,15 +324,15 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
             final index = item.number('index');
             final checked = selected.contains(index);
             final label = switch (item.text('kind')) {
-              'live' => '实况',
+              'live' => context.tr('实况', 'Live'),
               'gif' => 'GIF',
-              'video' => '视频',
-              _ => '图片',
+              'video' => context.tr('视频', 'Video'),
+              _ => context.tr('图片', 'Image'),
             };
             final colors = context.colorScheme;
             return Semantics(
               key: ValueKey('gallery-item-$index'),
-              label: '第 ${index + 1} 项',
+              label: context.tr('第 ${index + 1} 项', 'Item ${index + 1}'),
               button: true,
               checked: checked,
               child: GestureDetector(
@@ -416,9 +422,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       padding: EdgeInsets.zero,
       options: values.map((v) => v.$1).toList(),
       value: selected,
-      textBuilder: (value) => values
-          .firstWhere((v) => v.$1 == value, orElse: () => values.first)
-          .$2,
+      textBuilder: (value) => localizedLabel(
+        context,
+        values.firstWhere((v) => v.$1 == value, orElse: () => values.first).$2,
+      ),
       onChanged: change,
     );
   }
@@ -447,6 +454,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     valueListenable: widget.api.parsing,
     builder: (context, state, _) {
       final info = batching ? <String, dynamic>{} : dataOf(state['parsed']);
+      final size = info.number('estimatedSize');
+      final estimate = size > 0
+          ? context.tr(' · 预估 ${bytes(size)}', ' · Est. ${bytes(size)}')
+          : '';
       final config = widget.api.settings.value;
       final parsing = !batching && state.flag('parsing');
       final hasResult = info.isNotEmpty;
@@ -484,20 +495,35 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       );
       final custom = Uri.tryParse(config.text('customTreeUri'))?.pathSegments;
       final directory = switch (config.text('storageMode', 'public')) {
-        'private' => '应用专属目录 · $privatePath',
+        'private' => context.tr('应用专属目录 · $privatePath', 'App folder · $privatePath'),
         'custom' => custom == null || custom.isEmpty
-            ? '自定义目录'
-            : '自定义目录 · ${custom.last}',
+            ? localizedLabel(context, '自定义目录')
+            : context.tr('自定义目录 · ${custom.last}', 'Custom folder · ${custom.last}'),
         _ when ['LIVE_PHOTO', 'MIXED_GALLERY', 'MIXED_MEDIA'].contains(kind) =>
-          '公共相册 · DCIM/Su Downloader',
+          context.tr(
+            '公共相册 · DCIM/Su Downloader',
+            'Public gallery · DCIM/Su Downloader',
+          ),
         _ when ['GALLERY', 'GIF', 'ANIMATED_GIF'].contains(kind) =>
-          '公共相册 · Pictures/Su Downloader',
-        _ when audio && !collection => '公共音乐 · Music/Su Downloader',
-        _ when !hasResult => '公共媒体目录 · 按媒体类型分类',
-        _ => '公共相册 · Movies/Su Downloader',
+          context.tr(
+            '公共相册 · Pictures/Su Downloader',
+            'Public gallery · Pictures/Su Downloader',
+          ),
+        _ when audio && !collection => context.tr(
+          '公共音乐 · Music/Su Downloader',
+          'Public music · Music/Su Downloader',
+        ),
+        _ when !hasResult => context.tr(
+          '公共媒体目录 · 按媒体类型分类',
+          'Public media folder · Grouped by media type',
+        ),
+        _ => context.tr(
+          '公共相册 · Movies/Su Downloader',
+          'Public gallery · Movies/Su Downloader',
+        ),
       };
       return CommonScaffold(
-        title: hasResult ? '选择下载内容' : '新建下载',
+        title: hasResult ? context.tr('选择下载内容', 'Choose content') : context.tr('新建下载', 'New download'),
         body: Builder(
           builder: (bodyContext) => Padding(
             padding: EdgeInsets.only(top: bodyContext.contentTopPadding),
@@ -534,7 +560,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                           crossAxisAlignment:
                                               CrossAxisAlignment.start,
                                           children: [
-                                            const Text('检测到剪贴板链接'),
+                                            Text(context.tr('检测到剪贴板链接', 'Link found on clipboard')),
                                             Text(
                                               Uri.parse(url).host,
                                               maxLines: 1,
@@ -551,7 +577,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                           setState(() => clipboardLink = null);
                                           fillLink(url);
                                         },
-                                        child: const Text('填入'),
+                                        child: Text(context.tr('填入', 'Use link')),
                                       ),
                                     ],
                                   ),
@@ -568,12 +594,12 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                   minLines: 1,
                                   maxLines: linkFocus.hasFocus || batching ? 3 : 1,
                                   decoration: InputDecoration(
-                                    labelText: '作品链接',
-                                    hintText: '粘贴图片、实况或视频作品链接',
+                                    labelText: context.tr('作品链接', 'Media link'),
+                                    hintText: context.tr('粘贴图片、实况或视频作品链接', 'Paste a photo, Live Photo or video link'),
                                     prefixIcon: const GlyphIcon(AppGlyphs.link),
                                     suffixIcon: TextButton(
                                       onPressed: submitting ? null : pasteLink,
-                                      child: const Text('粘贴'),
+                                      child: Text(context.tr('粘贴', 'Paste')),
                                     ),
                                   ),
                                   onChanged: replaceUrl,
@@ -593,9 +619,9 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                         strokeWidth: 2,
                                       ),
                                     ),
-                                    const Expanded(child: Text('正在解析，收起后继续')),
+                                    Expanded(child: Text(context.tr('正在解析，收起后继续', 'Parsing continues in the background'))),
                                     IconButton(
-                                      tooltip: '停止解析',
+                                      tooltip: context.tr('停止解析', 'Stop parsing'),
                                       icon: const GlyphIcon(AppGlyphs.block),
                                       onPressed: () => perform(
                                         context,
@@ -651,10 +677,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                         ),
                                         const SizedBox(height: 8),
                                         Text(
-                                          '${info.text('site')} · ${info.text('uploader')}',
+                                          '${siteLabel(context, info.text('site'))} · ${info.text('uploader')}',
                                         ),
                                         Text(
-                                          '${mediaSummary(info)}${info.number('estimatedSize') > 0 ? ' · 预估 ${bytes(info.number('estimatedSize'))}' : ''}',
+                                          '${mediaSummaryFor(context, info)}$estimate',
                                           style: AppTextStyle.footnote.of(
                                             context,
                                           ),
@@ -672,7 +698,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                     children: [
                                       Expanded(
                                         child: Text(
-                                          '当前为极速解析，通常最高 720p',
+                                          context.tr('当前为极速解析，通常最高 720p', 'Fast mode usually limits quality to 720p'),
                                           style: AppTextStyle.footnote.of(
                                             context,
                                           ),
@@ -686,7 +712,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                                 forceDouyinHd: true,
                                                 urlOverride: info.text('url'),
                                               ),
-                                        child: const Text('用高清重解析'),
+                                        child: Text(context.tr('用高清重解析', 'Try HD')),
                                       ),
                                     ],
                                   ),
@@ -705,15 +731,15 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             children: [
                               if (collection)
                                 choice(
-                                  '下载内容',
+                                  context.tr('下载内容', 'Content'),
                                   'gallerySelection',
                                   galleryChoices(info),
                                   defaultGallerySelection(info),
                                 )
                               else if (kind == 'ANIMATED_GIF')
-                                const Text('保存为标准 GIF 动图')
+                                Text(context.tr('保存为标准 GIF 动图', 'Save as a standard animated GIF'))
                               else
-                                choice('下载内容', 'contentType', const [
+                                choice(context.tr('下载内容', 'Content'), 'contentType', const [
                                   ('VIDEO', '视频'),
                                   ('VIDEO_SUBS', '视频＋字幕'),
                                   ('AUDIO', '音频'),
@@ -723,7 +749,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                   (!collection &&
                                       kind != 'ANIMATED_GIF' &&
                                       !audio))
-                                choice('清晰度', 'quality', const [
+                                choice(context.tr('清晰度', 'Quality'), 'quality', const [
                                   ('best', '自动最佳'),
                                   ('2160', '4K'),
                                   ('1440', '2K'),
@@ -732,17 +758,17 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                   ('480', '480p'),
                                 ], config.text('defaultQuality', 'best')),
                               if (!collection && kind != 'ANIMATED_GIF')
-                                choice('格式', 'format', formatChoices, format),
+                                choice(context.tr('格式', 'Format'), 'format', formatChoices, format),
                             ],
                           ),
                         ),
                       if (hasResult)
                         SurfaceCard(
                           onTap: () => advanced(info),
-                          child: const Row(
+                          child: Row(
                             children: [
-                              Expanded(child: Text('更多选项')),
-                              GlyphIcon(AppGlyphs.chevronForward),
+                              Expanded(child: Text(context.tr('更多选项', 'More options'))),
+                              const GlyphIcon(AppGlyphs.chevronForward),
                             ],
                           ),
                         ),
@@ -757,7 +783,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                       mainAxisSize: MainAxisSize.min,
                       children: [
                         Text(
-                          '保存到 $directory',
+                          context.tr('保存到 $directory', 'Save to $directory'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: AppTextStyle.caption1.of(context),
@@ -780,18 +806,25 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                 ),
                                 child: Text(
                                   submitting
-                                      ? '正在加入队列…'
+                                      ? context.tr('正在加入队列…', 'Adding to queue…')
                                       : batching
-                                      ? '批量解析并下载（${batchUrls.length} 条）'
+                                      ? context.tr(
+                                        '批量解析并下载（${batchUrls.length} 条）',
+                                        'Parse and download (${batchUrls.length})',
+                                      )
                                       : parsing
-                                      ? '正在解析…'
+                                      ? context.tr('正在解析…', 'Parsing…')
                                       : hasResult && duplicate.isNotEmpty
-                                      ? (upgrading ? '下载高清版本' : '仍然下载')
+                                      ? (upgrading ? context.tr('下载高清版本', 'Download HD version') : context.tr('仍然下载', 'Download anyway'))
                                       : hasResult
                                       ? showGrid
-                                            ? '下载所选 ${selected.length} 项'
+                                            ? context.tr(
+                                              '下载所选 ${selected.length} 项',
+                                              'Download selected (${selected.length})',
+                                            )
                                             : collection
-                                            ? downloadLabel(
+                                            ? downloadLabelFor(
+                                                context,
                                                 info,
                                                 option(
                                                   'gallerySelection',
@@ -799,11 +832,11 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                                 ),
                                               )
                                             : kind == 'ANIMATED_GIF'
-                                            ? '下载 GIF 动图'
-                                            : '开始下载'
+                                            ? context.tr('下载 GIF 动图', 'Download GIF')
+                                            : context.tr('开始下载', 'Start download')
                                       : state.text('error').isNotEmpty
-                                      ? '重试解析'
-                                      : '解析并选择',
+                                      ? context.tr('重试解析', 'Retry parsing')
+                                      : context.tr('解析并选择', 'Parse and choose'),
                                 ),
                               ),
                             ),
@@ -812,7 +845,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                         if (!batching && !extracting && !hasResult && !parsing && widget.sharedUrl == null)
                           TextButton(
                             onPressed: () => parse(true),
-                            child: const Text('按默认设置直接下载'),
+                            child: Text(context.tr('按默认设置直接下载', 'Download with defaults')),
                           ),
                       ],
                     ),
@@ -840,7 +873,10 @@ class _BatchLinks extends StatelessWidget {
       spacing: 8,
       children: [
         Text(
-          '批量链接模式（识别到 ${urls.length} 条不重复链接）',
+          context.tr(
+            '批量链接模式（识别到 ${urls.length} 条不重复链接）',
+            'Batch mode · ${counted(urls.length, 'unique link')}',
+          ),
           style: AppTextStyle.headline.of(context),
         ),
         ConstrainedBox(
@@ -862,7 +898,7 @@ class _BatchLinks extends StatelessWidget {
                     ),
                   ),
                   IconButton(
-                    tooltip: '移除第 ${index + 1} 条链接',
+                    tooltip: context.tr('移除第 ${index + 1} 条链接', 'Remove link ${index + 1}'),
                     onPressed: onRemove == null ? null : () => onRemove!(index),
                     icon: const GlyphIcon(AppGlyphs.close),
                   ),
@@ -890,10 +926,13 @@ class _DuplicateCard extends StatelessWidget {
     final edge = match.number('recordedEdge');
     final quality = match.text('quality');
     final title = queued
-        ? '该作品已在下载队列中'
+        ? context.tr('该作品已在下载队列中', 'Already in the download queue')
         : match.flag('canUpgradeQuality')
-        ? '已下载过低清版本，本次可升级至 ${match.number('currentBestEdge')}p'
-        : '该作品已经下载过';
+        ? context.tr(
+          '已下载过低清版本，本次可升级至 ${match.number('currentBestEdge')}p',
+          'A lower-quality copy exists. Upgrade to ${match.number('currentBestEdge')}p.',
+        )
+        : context.tr('该作品已经下载过', 'Already downloaded');
     Widget action(String label, String command) => TextButton(
       onPressed: () => perform(
         context,
@@ -928,25 +967,25 @@ class _DuplicateCard extends StatelessWidget {
             spacing: 12,
             runSpacing: 4,
             children: [
-              if (queued) Text(statusLabel(match.text('status', 'queued'))),
+              if (queued) Text(statusLabelFor(context, match.text('status', 'queued'))),
               if (match.text('downloadTime').isNotEmpty)
                 Text(match.text('downloadTime')),
               if (edge > 0)
                 Text('${edge}p')
               else if (quality.isNotEmpty)
-                Text(quality == 'best' ? '自动最佳' : quality),
+                Text(quality == 'best' ? localizedLabel(context, '自动最佳') : quality),
               if (match.number('fileSize') > 0)
                 Text(bytes(match.number('fileSize'))),
               if (!queued || match.text('status') == 'completed' || exists)
-                Text(exists ? '本地文件存在' : '本地文件已移除'),
+                Text(exists ? context.tr('本地文件存在', 'Local file available') : context.tr('本地文件已移除', 'Local file removed')),
             ],
           ),
           if (exists && historyId != null)
             Wrap(
               spacing: 8,
               children: [
-                action('查看已有文件', 'open'),
-                if (match.text('savePath').isNotEmpty) action('打开目录', 'folder'),
+                action(context.tr('查看已有文件', 'View existing file'), 'open'),
+                if (match.text('savePath').isNotEmpty) action(context.tr('打开目录', 'Open folder'), 'folder'),
               ],
             ),
         ],
@@ -982,21 +1021,8 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
     final diagnosis = dataOf(widget.state['diagnosis']);
     final kind = diagnosis.text('kind');
     final site = diagnosis.text('site');
-    final (title, hint) = switch (kind) {
-      'expired' => ('登录凭证可能已失效', '请重新登录并保存凭证，然后重试解析。'),
-      'login' => ('需要登录', '登录对应站点并保存凭证后，再试一次。'),
-      'restricted' => ('内容有访问限制', '请确认当前账号有权查看该作品。'),
-      'network' => ('网络连接失败', '请检查网络连接和代理设置，稍后重试。'),
-      'proxy' => ('代理连接失败', '请检查代理地址、端口和协议，或关闭代理后重试。'),
-      'storage' => ('无法写入文件', '请检查保存目录和存储权限。'),
-      'space' => ('存储空间不足', '请清理设备空间或更换保存目录。'),
-      'removed' => ('找不到作品', '链接可能已失效，或作品已被删除。'),
-      'rateLimit' => ('请求过于频繁', '请稍等一段时间再重试。'),
-      'forbidden' => ('站点拒绝访问', '请在原网页确认访问权限，必要时重新登录。'),
-      'unsupported' => ('无法识别链接', '请检查作品链接是否完整，或尝试更新下载引擎。'),
-      'engine' => ('无法提取作品信息', '站点可能已更新，请检查下载引擎版本。'),
-      _ => ('解析失败', '请检查链接、网络和登录状态，或更新下载引擎后重试。'),
-    };
+    final displaySite = siteLabel(context, site);
+    final (title, hint) = parseDiagnosisFor(context, kind);
     void settings(String group, String key) => BaseNavigator.push(
       context,
       SettingsGroupPage(api: widget.api, group: group, focusKey: key),
@@ -1008,7 +1034,7 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
         spacing: 8,
         children: [
           Text(
-            site.isEmpty ? title : '$site · $title',
+            site.isEmpty ? title : '$displaySite · $title',
             style: AppTextStyle.headline
                 .of(context)
                 .copyWith(color: context.colorScheme.error),
@@ -1040,16 +1066,16 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                   ),
                   child: Text(
                     site.isEmpty
-                        ? '选择登录站点'
+                        ? context.tr('选择登录站点', 'Choose a site')
                         : kind == 'login'
-                        ? '登录 $site'
-                        : '重新登录 $site',
+                        ? context.tr('登录 $site', 'Sign in to $displaySite')
+                        : context.tr('重新登录 $site', 'Sign in to $displaySite again'),
                   ),
                 ),
               if (['network', 'proxy', 'unknown', ''].contains(kind))
                 TextButton(
                   onPressed: () => settings('网络与登录', 'proxyEnabled'),
-                  child: Text(kind == 'proxy' ? '检查代理' : '网络与登录'),
+                  child: Text(kind == 'proxy' ? context.tr('检查代理', 'Check proxy') : localizedLabel(context, '网络与登录')),
                 ),
               if (kind == 'storage' || kind == 'space')
                 TextButton(
@@ -1057,12 +1083,12 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                     '存储与文件',
                     'storageMode',
                   ),
-                  child: const Text('存储设置'),
+                  child: Text(context.tr('存储设置', 'Storage settings')),
                 ),
               if (['engine', 'unsupported', 'unknown', ''].contains(kind))
                 TextButton(
                   onPressed: updating ? null : update,
-                  child: Text(updating ? '检查中…' : '检查引擎更新'),
+                  child: Text(updating ? context.tr('检查中…', 'Checking…') : context.tr('检查引擎更新', 'Check for engine updates')),
                 ),
               if (diagnosis.flag('canOpen') &&
                   [
@@ -1078,11 +1104,11 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                       'url': widget.state.text('url'),
                     }),
                   ),
-                  child: const Text('打开原链接'),
+                  child: Text(context.tr('打开原链接', 'Open original link')),
                 ),
               TextButton(
                 onPressed: () => setState(() => details = !details),
-                child: Text(details ? '收起详情' : '技术详情'),
+                child: Text(details ? context.tr('收起详情', 'Hide details') : context.tr('技术详情', 'Technical details')),
               ),
             ],
           ),
@@ -1150,10 +1176,10 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
 
   @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: '更多选项',
+    title: context.tr('更多选项', 'More options'),
     confirmationAction: IconButtonData(
       glyph: AppGlyphs.check,
-      tooltip: '完成',
+      tooltip: context.tr('完成', 'Done'),
       onPressed: save,
     ),
     body: AppList(
@@ -1164,15 +1190,15 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
             children: [
               TextField(
                 controller: filename,
-                decoration: const InputDecoration(
-                  labelText: '文件名或模板',
-                  hintText: '留空使用原始标题',
+                decoration: InputDecoration(
+                  labelText: context.tr('文件名或模板', 'Filename or template'),
+                  hintText: context.tr('留空使用原始标题', 'Leave blank to use the original title'),
                 ),
               ),
               if (widget.config.text('storageMode') == 'private')
                 TextField(
                   controller: directory,
-                  decoration: const InputDecoration(labelText: '应用内保存目录'),
+                  decoration: InputDecoration(labelText: localizedLabel(context, '应用内保存目录')),
                 ),
             ],
           ),
@@ -1189,7 +1215,7 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
               children: [
                 ListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: const Text('按目标大小压缩 GIF'),
+                  title: Text(context.tr('按目标大小压缩 GIF', 'Compress GIFs to a target size')),
                   trailing: CommonSwitch(
                     value: widget.options.flag('gifCompression'),
                     onChanged: (v) =>
@@ -1202,9 +1228,12 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
                     keyboardType: const TextInputType.numberWithOptions(
                       decimal: true,
                     ),
-                    decoration: const InputDecoration(
-                      labelText: '单个 GIF 目标大小（MB）',
-                      helperText: '支持 5 / 10 / 20 MB 或自定义大小',
+                    decoration: InputDecoration(
+                      labelText: context.tr('单个 GIF 目标大小（MB）', 'Target size per GIF (MB)'),
+                      helperText: context.tr(
+                        '支持 5 / 10 / 20 MB 或自定义大小',
+                        'Choose 5, 10, 20 MB or a custom size',
+                      ),
                     ),
                   ),
               ],
@@ -1215,14 +1244,14 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
             children: [
               TextField(
                 controller: languages,
-                decoration: const InputDecoration(
-                  labelText: '字幕语言',
-                  helperText: '以逗号分隔，例如 zh-Hans,en',
+                decoration: InputDecoration(
+                  labelText: localizedLabel(context, '字幕语言'),
+                  helperText: context.tr('以逗号分隔，例如 zh-Hans,en', 'Separate with commas, e.g. zh-Hans,en'),
                 ),
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('自动下载字幕'),
+                title: Text(localizedLabel(context, '自动下载字幕')),
                 trailing: CommonSwitch(
                   value: widget.options.flag(
                     'subtitleDownload',
@@ -1234,7 +1263,7 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
               ),
               ListTile(
                 contentPadding: EdgeInsets.zero,
-                title: const Text('字幕嵌入视频'),
+                title: Text(localizedLabel(context, '字幕嵌入视频')),
                 trailing: CommonSwitch(
                   value: widget.options.flag(
                     'subtitleEmbed',

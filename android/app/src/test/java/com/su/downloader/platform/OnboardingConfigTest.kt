@@ -10,6 +10,22 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnboardingConfigTest {
+    @Test fun languageDefaultsToSystemAndAcceptsOnlySupportedStrings() {
+        assertEquals("system", AppConfig().toUi()["appLanguage"])
+        val prefs = mutablePreferencesOf()
+        for (language in listOf("system", "zh", "en")) {
+            updateSetting("appLanguage", language)(prefs)
+            assertEquals(language, prefs[ConfigStore.Keys.appLanguage])
+            assertEquals(language, AppConfig(appLanguage = language).toUi()["appLanguage"])
+        }
+        for (invalid in listOf(null, false, 1, "", "EN", "fr")) {
+            assertThrows(IllegalArgumentException::class.java) {
+                updateSetting("appLanguage", invalid)(prefs)
+            }
+            assertEquals("en", prefs[ConfigStore.Keys.appLanguage])
+        }
+    }
+
     @Test fun onlyLegacyPreferencesImplyCompletionWhenFlagIsAbsent() {
         assertFalse(AppConfig.resolveOnboardingCompleted(null, hasAnyExistingPrefs = false))
         assertTrue(AppConfig.resolveOnboardingCompleted(null, hasAnyExistingPrefs = true))

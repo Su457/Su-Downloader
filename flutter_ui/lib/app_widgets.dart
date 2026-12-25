@@ -10,11 +10,13 @@ import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:fl_clash/ui/ui.dart';
 
+import 'l10n.dart';
 import 'native_api.dart';
 
 export 'package:material_ui/material_ui.dart';
 export 'package:fl_clash/ui/ui.dart';
 
+export 'l10n.dart';
 export 'native_api.dart';
 
 Future<T?> perform<T>(BuildContext context, Future<T> Function() action) async {
@@ -23,7 +25,7 @@ Future<T?> perform<T>(BuildContext context, Future<T> Function() action) async {
   } catch (e) {
     if (context.mounted) {
       final message = e is PlatformException
-          ? e.message ?? '操作失败'
+          ? e.message ?? context.tr('操作失败', 'Action failed')
           : e.toString();
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(message)));
@@ -38,20 +40,6 @@ String bytes(num value) {
   if (value < 1073741824) return '${(value / 1048576).toStringAsFixed(1)} MB';
   return '${(value / 1073741824).toStringAsFixed(2)} GB';
 }
-
-String statusLabel(String status) =>
-    const {
-      'queued': '等待中',
-      'starting': '准备中',
-      'downloading': '下载中',
-      'paused': '已暂停',
-      'processing': '处理中',
-      'cancelling': '正在取消',
-      'cancelled': '已取消',
-      'completed': '已完成',
-      'failed': '失败',
-    }[status] ??
-    status;
 
 class AppList extends StatelessWidget {
   const AppList({
@@ -286,7 +274,7 @@ Future<bool> confirm(
   BuildContext context,
   String title,
   String message, {
-  String accept = '确认',
+  String? accept,
   bool destructive = false,
 }) async =>
     await showFloatingDialog<bool>(
@@ -298,11 +286,11 @@ Future<bool> confirm(
           actions: [
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, false),
-              child: const Text('取消'),
+              child: Text(dialogContext.tr('取消', 'Cancel')),
             ),
             TextButton(
               onPressed: () => Navigator.pop(dialogContext, true),
-              child: Text(accept),
+              child: Text(accept ?? dialogContext.tr('确认', 'Confirm')),
             ),
           ],
           child: Text(message),
@@ -319,7 +307,7 @@ Future<void> showDetails(
     showSheet<void>(
       context: context,
       builder: (sheetContext) => CommonScaffold(
-        title: '任务详情',
+        title: sheetContext.tr('任务详情', 'Download details'),
         body: AppList(
           children: [
             SurfaceCard(
@@ -331,7 +319,7 @@ Future<void> showDetails(
                     style: AppTextStyle.headline.of(context),
                   ),
                   const SizedBox(height: 12),
-                  Text(statusLabel(task.text('status'))),
+                  Text(statusLabelFor(sheetContext, task.text('status'))),
                   const SizedBox(height: 8),
                   SelectableText(task.text('url')),
                   const SizedBox(height: 12),

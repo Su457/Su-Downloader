@@ -55,10 +55,12 @@ data class AppConfig(
     val wifiOnly: Boolean = false,
     val mobileDataWarnMb: Int = 100,
     val autoResumeOnNetwork: Boolean = true,
+    val appLanguage: String = "system",
 ) {
     val usePublicStorage: Boolean get() = storageMode == "public"
 
     companion object {
+        val APP_LANGUAGES = setOf("system", "zh", "en")
         val SHARE_MODES = setOf("sheet", "preview", "quick")
         val UPDATE_CHANNELS = setOf("stable", "prerelease")
 

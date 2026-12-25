@@ -1,6 +1,7 @@
 // Adapted from FlClash v0.9.2 lib/widgets/palette.dart, GPL-3.0.
 // Only localization and hexadecimal formatting adapters are replaced.
 
+import '../l10n.dart';
 import 'package:fl_clash/ui/ui.dart';
 import 'package:flutter/foundation.dart' show clampDouble;
 import 'package:flutter/gestures.dart';
@@ -71,7 +72,7 @@ class _PaletteState extends State<Palette> {
 
   @override
   Widget build(BuildContext context) {
-    final appLocalizations = const _PaletteStrings();
+    final appLocalizations = _PaletteStrings(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -392,7 +393,7 @@ class _HsvSliders extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final appLocalizations = const _PaletteStrings();
+    final appLocalizations = _PaletteStrings(context);
     final colorScheme = context.colorScheme;
     final color = hsv.toColor();
     final level = context.raisedSurfaceLevel;
@@ -708,7 +709,7 @@ class _HexColorFieldState extends State<HexColorField> {
         textCapitalization: TextCapitalization.characters,
         style: const TextStyle(fontFeatures: [FontFeature.tabularFigures()]),
         decoration: InputDecoration(
-          hintText: (const _PaletteStrings()).hex,
+          hintText: (_PaletteStrings(context)).hex,
           prefixText: '#',
         ),
         inputFormatters: [
@@ -730,12 +731,13 @@ class _HexColorFieldState extends State<HexColorField> {
 }
 
 class _PaletteStrings {
-  const _PaletteStrings();
-  String get grid => '网格';
-  String get spectrum => '光谱';
-  String get sliders => '滑块';
-  String get hue => '色相';
-  String get saturation => '饱和度';
-  String get brightness => '亮度';
-  String get hex => '十六进制颜色';
+  _PaletteStrings(this.context);
+  final BuildContext context;
+  String get grid => context.tr('网格', 'Grid');
+  String get spectrum => context.tr('光谱', 'Spectrum');
+  String get sliders => context.tr('滑块', 'Sliders');
+  String get hue => context.tr('色相', 'Hue');
+  String get saturation => context.tr('饱和度', 'Saturation');
+  String get brightness => context.tr('亮度', 'Brightness');
+  String get hex => context.tr('十六进制颜色', 'Hex color');
 }

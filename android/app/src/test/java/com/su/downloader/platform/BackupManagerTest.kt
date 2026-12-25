@@ -23,6 +23,19 @@ class BackupManagerTest {
         outputFiles = listOf("/downloads/video.mp4", "/downloads/video.srt"),
     )
 
+    @Test fun languageSurvivesBackupAndInvalidLanguageDoesNotReplaceIt() {
+        val prefs = mutablePreferencesOf()
+        for (language in listOf("system", "zh", "en")) {
+            val config = AppConfig(appLanguage = language)
+            val backup = BackupManager.parse(BackupManager.serialize(config, emptyList(), source, time))
+            assertEquals(language, backup.settings.getString("appLanguage"))
+            BackupManager.applySettings(backup.settings, prefs)
+            assertEquals(language, prefs[ConfigStore.Keys.appLanguage])
+        }
+        assertEquals(0, BackupManager.applySettings(JSONObject().put("appLanguage", "fr"), prefs))
+        assertEquals("en", prefs[ConfigStore.Keys.appLanguage])
+    }
+
     @Test fun exportUsesPortableSettingsAndOmitsCredentialsAndDeviceGrants() {
         val config = AppConfig(
             proxyEnabled = true, proxyUrl = "http://alice:secret@127.0.0.1:7890",

@@ -159,7 +159,7 @@ class AddColorButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final colorScheme = context.colorScheme;
     return Tooltip(
-      message: '添加颜色',
+      message: context.tr('添加颜色', 'Add color'),
       child: Semantics(
         button: true,
         child: SizedBox.square(

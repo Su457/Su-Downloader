@@ -45,6 +45,7 @@ class ConfigStore(private val context: Context) {
         val autoResumeOnNetwork = booleanPreferencesKey("network.auto_resume_on_network")
         val douyinParseMode = stringPreferencesKey("engine.douyin_parse_mode")
         val ytDlpArgs = stringPreferencesKey("advanced.yt_dlp_args")
+        val appLanguage = stringPreferencesKey("appearance.language")
         val themeMode = stringPreferencesKey("appearance.theme_mode")
         val themePreset = intPreferencesKey("appearance.theme_preset")
         val dynamicColor = booleanPreferencesKey("appearance.dynamic_color")
@@ -93,6 +94,7 @@ class ConfigStore(private val context: Context) {
                 it in setOf(AppConfig.DOUYIN_PARSE_MODE_HD, AppConfig.DOUYIN_PARSE_MODE_FAST)
             } ?: AppConfig.DOUYIN_PARSE_MODE_HD,
             ytDlpArgs = p[Keys.ytDlpArgs] ?: "",
+            appLanguage = p[Keys.appLanguage]?.takeIf { it in AppConfig.APP_LANGUAGES } ?: "system",
             themeMode = p[Keys.themeMode] ?: "dark",
             themePreset = p[Keys.themePreset] ?: 0,
             dynamicColor = p[Keys.dynamicColor] ?: false,

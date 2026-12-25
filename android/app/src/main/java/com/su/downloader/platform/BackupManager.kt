@@ -60,7 +60,7 @@ internal object BackupManager {
         "defaultDirectory", "storageMode", "defaultQuality", "defaultFormat", "defaultContentType",
         "autoUpdateYtdlp", "maxConcurrent", "retries", "autoClassify", "conflictAction", "rateLimit",
         "subtitleDownload", "subtitleEmbed", "subtitleLanguage", "proxyEnabled", "proxyType", "proxyUrl",
-        "douyinParseMode", "ytDlpArgs", "themeMode", "themePreset", "dynamicColor", "themeSeed",
+        "douyinParseMode", "ytDlpArgs", "appLanguage", "themeMode", "themePreset", "dynamicColor", "themeSeed",
         "themeColors", "colorStyle", "glassMode", "pureBlack", "tabAnimation", "textScale",
         "notifyOnComplete", "persistentProgress", "clipboardAutoDetect", "saveHistory", "shareMode",
         "updateChannel",

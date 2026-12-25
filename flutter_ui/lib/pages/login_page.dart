@@ -46,12 +46,15 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
   }
 
   Future<void> clearSite(Data site) async {
-    final name = site.text('name');
+    final name = siteLabel(context, site.text('name'));
     if (!await confirm(
           context,
-          '清除 $name 的凭证？',
-          '将清除该站点的本机凭证，并尝试退出内置浏览器中的登录。其他站点和下载文件不受影响。',
-          accept: '清除',
+          context.tr('清除 $name 的凭证？', 'Clear credentials for $name?'),
+          context.tr(
+            '将清除该站点的本机凭证，并尝试退出内置浏览器中的登录。其他站点和下载文件不受影响。',
+            'This clears local credentials for this site and tries to sign out in the built-in browser. Other sites and downloads are unaffected.',
+          ),
+          accept: context.tr('清除', 'Clear'),
           destructive: true,
         ) ||
         !mounted) {
@@ -60,14 +63,14 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
     setState(() => busy = true);
     final complete = await perform(
       context,
-      () => widget.api.call<bool>('clearSiteCookies', {'site': name}),
+      () => widget.api.call<bool>('clearSiteCookies', {'site': site.text('name')}),
     );
     if (!mounted) return;
     if (complete != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
-            complete ? '已清除 $name 的凭证' : '已清除 $name 的本机凭证。网页可能仍保持登录，请在站内确认。',
+            complete ? context.tr('已清除 $name 的凭证', 'Cleared credentials for $name') : context.tr('已清除 $name 的本机凭证。网页可能仍保持登录，请在站内确认。', 'Cleared local credentials for $name. Check the site to see if you are still signed in.'),
           ),
         ),
       );
@@ -77,11 +80,11 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
 
   @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: '登录账号',
+    title: context.tr('登录账号', 'Sign in'),
     iconActions: [
       IconButtonData(
         glyph: AppGlyphs.refresh,
-        tooltip: '重新检查凭证',
+        tooltip: context.tr('重新检查凭证', 'Recheck credentials'),
         onPressed: busy ? null : load,
       ),
     ],
@@ -95,8 +98,8 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
                 child: TextField(
                   controller: custom,
                   keyboardType: TextInputType.url,
-                  decoration: const InputDecoration(
-                    labelText: '自定义站点',
+                  decoration: InputDecoration(
+                    labelText: context.tr('自定义站点', 'Custom site'),
                     hintText: 'https://example.com',
                   ),
                 ),
@@ -116,18 +119,21 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
                         }
                         openSite({'name': uri.host, 'url': uri.toString()});
                       },
-                child: const Text('打开'),
+                child: Text(context.tr('打开', 'Open')),
               ),
             ],
           ),
         ),
         Text(
-          '点击站点登录或更新凭证。这里只检查本机记录，实际登录状态以站点为准。',
+          context.tr(
+            '点击站点登录或更新凭证。这里只检查本机记录，实际登录状态以站点为准。',
+            'Tap a site to sign in or refresh credentials. This check uses local records. Check the site to confirm your sign-in status.',
+          ),
           style: AppTextStyle.footnote.of(context),
         ),
         if (busy) const LinearProgressIndicator(),
         if (!busy && sites.isEmpty)
-          TextButton(onPressed: load, child: const Text('读取失败，重新检查')),
+          TextButton(onPressed: load, child: Text(context.tr('读取失败，重新检查', 'Could not load sites. Check again.'))),
         for (final site in sites)
           SurfaceCard(
             onTap: busy
@@ -143,7 +149,10 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
                 Expanded(child: _SiteStatus(site: site)),
                 if (site.text('status') != 'missing')
                   IconButton(
-                    tooltip: '清除 ${site.text('name')} 的凭证',
+                    tooltip: context.tr(
+                      '清除 ${site.text('name')} 的凭证',
+                      'Clear credentials for ${siteLabel(context, site.text('name'))}',
+                    ),
                     icon: const GlyphIcon(AppGlyphs.delete),
                     onPressed: busy ? null : () => clearSite(site),
                   ),
@@ -164,12 +173,12 @@ class _SiteStatus extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colorScheme;
     final (text, color, glyph) = switch (site.text('status')) {
-      'expired' => ('凭证已过期', colors.error, AppGlyphs.warning),
-      'incomplete' => ('凭证不完整', colors.error, AppGlyphs.warning),
-      'expiring' => ('7 天内到期', colors.tertiary, AppGlyphs.clock),
-      'valid' => ('本地检查通过', colors.primary, AppGlyphs.checkCircle),
-      'unverified' => ('已保存，未验证', colors.onSurfaceVariant, AppGlyphs.info),
-      _ => ('尚未登录', colors.onSurfaceVariant, AppGlyphs.lockOpen),
+      'expired' => (context.tr('凭证已过期', 'Credentials expired'), colors.error, AppGlyphs.warning),
+      'incomplete' => (context.tr('凭证不完整', 'Incomplete credentials'), colors.error, AppGlyphs.warning),
+      'expiring' => (context.tr('7 天内到期', 'Expires within 7 days'), colors.tertiary, AppGlyphs.clock),
+      'valid' => (context.tr('本地检查通过', 'Local check passed'), colors.primary, AppGlyphs.checkCircle),
+      'unverified' => (context.tr('已保存，未验证', 'Saved, unverified'), colors.onSurfaceVariant, AppGlyphs.info),
+      _ => (context.tr('尚未登录', 'Not signed in'), colors.onSurfaceVariant, AppGlyphs.lockOpen),
     };
     final seconds = site.number('expiresAt');
     final date = seconds > 0 && seconds <= 8640000000000
@@ -179,7 +188,7 @@ class _SiteStatus extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       spacing: 5,
       children: [
-        Text(site.text('name'), style: AppTextStyle.headline.of(context)),
+        Text(siteLabel(context, site.text('name')), style: AppTextStyle.headline.of(context)),
         Row(
           spacing: 5,
           children: [
@@ -194,7 +203,10 @@ class _SiteStatus extends StatelessWidget {
         ),
         if (date != null && site.text('status') != 'incomplete')
           Text(
-            '到期时间 ${date.toString().substring(0, 16)}',
+            context.tr(
+              '到期时间 ${date.toString().substring(0, 16)}',
+              'Expires ${date.toString().substring(0, 16)}',
+            ),
             style: AppTextStyle.caption1
                 .of(context)
                 .copyWith(color: colors.onSurfaceVariant),
@@ -239,11 +251,11 @@ class _LoginPageState extends State<LoginPage> {
 
   @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: widget.site.text('name'),
+    title: siteLabel(context, widget.site.text('name')),
     iconActions: [
       IconButtonData(
         glyph: AppGlyphs.refresh,
-        tooltip: '刷新网页',
+        tooltip: context.tr('刷新网页', 'Reload page'),
         onPressed: channel == null
             ? null
             : () =>
@@ -252,7 +264,7 @@ class _LoginPageState extends State<LoginPage> {
     ],
     confirmationAction: IconButtonData(
       glyph: AppGlyphs.check,
-      tooltip: state.flag('saving') ? '正在保存' : '保存登录凭证',
+      tooltip: state.flag('saving') ? context.tr('正在保存', 'Saving') : context.tr('保存登录凭证', 'Save credentials'),
       onPressed: channel == null || state.flag('saving')
           ? null
           : () => perform(context, () => channel!.invokeMethod<void>('save')),
@@ -266,7 +278,7 @@ class _LoginPageState extends State<LoginPage> {
               padding: const EdgeInsets.all(12),
               child: Text(
                 state.flag('saved')
-                    ? '登录凭证已保存'
+                    ? context.tr('登录凭证已保存', 'Credentials saved')
                     : state.text('error'),
                 style: TextStyle(
                   color: state.flag('saved')

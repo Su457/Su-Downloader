@@ -35,15 +35,15 @@ class DownloadPage extends StatelessWidget {
       final speed = active.fold<int>(0, (sum, t) => sum + t.number('speed'));
       return CommonScaffold(
         key: scaffoldKey,
-        title: '下载',
+        title: context.tr('下载', 'Downloads'),
         primaryAction: IconButtonData(
           glyph: AppGlyphs.addCircle,
-          tooltip: '新建下载',
+          tooltip: context.tr('新建下载', 'New download'),
           onPressed: () => add(context),
         ),
         menuItems: [
           CommonPopupMenuItem(
-            label: '全部暂停',
+            label: context.tr('全部暂停', 'Pause all'),
             glyph: AppGlyphs.block,
             onPressed: active.isEmpty
                 ? null
@@ -70,7 +70,10 @@ class DownloadPage extends StatelessWidget {
                               ),
                               const SizedBox(height: 6),
                               Text(
-                                '${active.length} 个活动任务',
+                                context.tr(
+                                  '${active.length} 个活动任务',
+                                  counted(active.length, 'active download'),
+                                ),
                                 style: AppTextStyle.footnote.of(context),
                               ),
                             ],
@@ -96,7 +99,7 @@ class DownloadPage extends StatelessWidget {
                         ? const SizedBox.shrink()
                         : SurfaceCard(
                             onTap: api.start,
-                            child: const Text('暂时无法加载任务，点击重试'),
+                            child: Text(context.tr('暂时无法加载任务，点击重试', 'Could not load downloads. Tap to retry.')),
                           ),
                   ),
                   ValueListenableBuilder<Data>(
@@ -119,12 +122,12 @@ class DownloadPage extends StatelessWidget {
                                 Expanded(
                                   child: Text(
                                     state.flag('parsing')
-                                        ? '正在解析，点击查看'
+                                        ? context.tr('正在解析，点击查看', 'Parsing link. Tap to view.')
                                         : state['parsed'] != null
-                                        ? '解析完成，继续选择下载内容'
+                                        ? context.tr('解析完成，继续选择下载内容', 'Ready to choose what to download')
                                         : state.text('error').isNotEmpty
-                                        ? '解析失败，点击查看'
-                                        : '继续编辑下载链接',
+                                        ? context.tr('解析失败，点击查看', 'Parsing failed. Tap for details.')
+                                        : context.tr('继续编辑下载链接', 'Continue editing the link'),
                                   ),
                                 ),
                                 const GlyphIcon(AppGlyphs.chevronForward),
@@ -135,18 +138,21 @@ class DownloadPage extends StatelessWidget {
                   _BatchBanner(api: api),
                   if (tasks.isEmpty)
                     EmptyCard(
-                      '开始你的第一个下载',
-                      '粘贴链接，选择内容，其余交给下载器。',
+                      context.tr('开始你的第一个下载', 'Start your first download'),
+                      context.tr(
+                        '粘贴链接，选择内容，其余交给下载器。',
+                        'Paste a link and choose what to download. We’ll do the rest.',
+                      ),
                       action: FilledButton(
                         onPressed: () => add(context),
-                        child: const Text('添加下载'),
+                        child: Text(context.tr('添加下载', 'Add download')),
                       ),
                     ),
                   if (active.isNotEmpty)
-                    Text('进行中', style: AppTextStyle.footnote.of(context)),
+                    Text(context.tr('进行中', 'In progress'), style: AppTextStyle.footnote.of(context)),
                   ...active.map((t) => _TaskCard(api: api, task: t)),
                   if (ended.isNotEmpty)
-                    Text('已结束', style: AppTextStyle.footnote.of(context)),
+                    Text(context.tr('已结束', 'Finished'), style: AppTextStyle.footnote.of(context)),
                   ...ended.map((t) => _TaskCard(api: api, task: t)),
                   const SizedBox(height: 72),
                 ],
@@ -158,12 +164,12 @@ class DownloadPage extends StatelessWidget {
               child: ElasticPress(
                 child: FilledButton(
                   onPressed: () => add(context),
-                  child: const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 14),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
                     child: Row(
                       mainAxisSize: MainAxisSize.min,
                       spacing: 8,
-                      children: [GlyphIcon(AppGlyphs.add), Text('新建下载')],
+                      children: [const GlyphIcon(AppGlyphs.add), Text(context.tr('新建下载', 'New download'))],
                     ),
                   ),
                 ),
@@ -183,7 +189,7 @@ class _BatchBanner extends StatelessWidget {
   void showFailures(BuildContext context, Data batch) => showSheet<void>(
     context: context,
     builder: (_) => CommonScaffold(
-      title: '批量解析失败详情',
+      title: context.tr('批量解析失败详情', 'Batch parsing failures'),
       body: AppList(
         children: [
           for (final item in rowsOf(batch['items']))
@@ -199,7 +205,7 @@ class _BatchBanner extends StatelessWidget {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                     ),
-                    Text(item.text('error', '解析失败')),
+                    Text(item.text('error', context.tr('解析失败', 'Parsing failed'))),
                   ],
                 ),
               ),
@@ -231,8 +237,14 @@ class _BatchBanner extends StatelessWidget {
             Expanded(
               child: Text(
                 active
-                    ? '批量解析中 ${batch.number('completed')} / $total（成功 $succeeded · 失败 $failed）'
-                    : '批量解析完成：$succeeded 条已入队${failed > 0 ? ' · $failed 条失败' : ''}',
+                    ? context.tr(
+                      '批量解析中 ${batch.number('completed')} / $total（成功 $succeeded · 失败 $failed）',
+                      'Parsing ${batch.number('completed')} / $total ($succeeded succeeded · $failed failed)',
+                    )
+                    : context.tr(
+                      '批量解析完成：$succeeded 条已入队${failed > 0 ? ' · $failed 条失败' : ''}',
+                      'Done · $succeeded queued${failed > 0 ? ' · $failed failed' : ''}',
+                    ),
               ),
             ),
             if (details) const GlyphIcon(AppGlyphs.chevronForward),
@@ -241,7 +253,7 @@ class _BatchBanner extends StatelessWidget {
                 context,
                 () => api.call<Object?>(active ? 'cancelBatch' : 'clearBatch'),
               ),
-              child: Text(active ? '停止' : '关闭'),
+              child: Text(active ? context.tr('停止', 'Stop') : context.tr('关闭', 'Close')),
             ),
           ],
         ),
@@ -284,19 +296,7 @@ class _TaskCard extends StatelessWidget {
     final items = [
       for (final action in actions)
         CommonPopupMenuItem(
-          label: const {
-            'pause': '暂停',
-            'resume': '继续',
-            'retry': '重新下载',
-            'retryFailedItems': '仅重试失败项',
-            'reparse': '重新解析',
-            'cancel': '取消任务',
-            'open': '播放 / 打开',
-            'share': '分享',
-            'saveToGallery': '存入相册',
-            'folder': '打开所在文件夹',
-            'remove': '从队列移除',
-          }[action] ?? action,
+          label: taskActionLabel(context, action),
           danger: action == 'remove' || action == 'cancel',
           onPressed: () => runAction(context, action),
         ),
@@ -344,7 +344,7 @@ class _TaskCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 8),
                       Text(
-                        '${task.text('site')} · ${statusLabel(task.text('status'))}',
+                        '${siteLabel(context, task.text('site'))} · ${statusLabelFor(context, task.text('status'))}',
                         style: AppTextStyle.footnote.of(context),
                       ),
                     ],
@@ -353,7 +353,7 @@ class _TaskCard extends StatelessWidget {
                 if (primary != null)
                   ElasticPress(
                     child: IconButton.filledTonal(
-                      tooltip: primary == 'pause' ? '暂停' : '继续',
+                      tooltip: primary == 'pause' ? context.tr('暂停', 'Pause') : context.tr('继续', 'Resume'),
                       onPressed: () => runAction(context, primary),
                       icon: GlyphIcon(AppGlyphs.playPause(primary == 'pause' ? 1 : 0)),
                     ),
@@ -361,7 +361,7 @@ class _TaskCard extends StatelessWidget {
                 else if (terminal && items.isNotEmpty)
                   CommonPopupBox(
                     targetBuilder: (open) => IconButton(
-                      tooltip: '更多操作',
+                      tooltip: context.tr('更多操作', 'More actions'),
                       onPressed: open,
                       icon: const GlyphIcon(AppGlyphs.more),
                     ),
@@ -382,7 +382,7 @@ class _TaskCard extends StatelessWidget {
               ),
             const SizedBox(height: 8),
             Text(
-              task.text('detail', task.text('error')),
+              taskDetailFor(context, task),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.footnote
@@ -397,16 +397,16 @@ class _TaskCard extends StatelessWidget {
               Wrap(
                 spacing: 6,
                 children: [
-                  if (actions.contains('open')) button(play ? '播放' : '查看', 'open'),
-                  if (actions.contains('share')) button('分享', 'share'),
+                  if (actions.contains('open')) button(play ? context.tr('播放', 'Play') : context.tr('查看', 'View'), 'open'),
+                  if (actions.contains('share')) button(context.tr('分享', 'Share'), 'share'),
                   if (!play && actions.contains('saveToGallery'))
-                    button('存入相册', 'saveToGallery')
+                    button(context.tr('存入相册', 'Save to gallery'), 'saveToGallery')
                   else if (actions.contains('folder'))
-                    button('打开目录', 'folder'),
+                    button(context.tr('打开目录', 'Open folder'), 'folder'),
                 ],
               ),
             if (actions.contains('retryFailedItems'))
-              button('仅重试失败项', 'retryFailedItems'),
+              button(context.tr('仅重试失败项', 'Retry failed items'), 'retryFailedItems'),
             if (status == 'failed')
               Wrap(
                 spacing: 6,
@@ -419,27 +419,31 @@ class _TaskCard extends StatelessWidget {
                             ? LoginPickerPage(api: api)
                             : LoginPage(site: {'name': site}),
                       ),
-                      child: Text(site.isEmpty ? '重新登录' : '重新登录 $site'),
+                      child: Text(
+                        site.isEmpty
+                            ? context.tr('重新登录', 'Sign in again')
+                            : context.tr('重新登录 $site', 'Sign in to ${siteLabel(context, site)} again'),
+                      ),
                     ),
                   if (['forbidden', 'partial'].contains(kind) &&
                       actions.contains('reparse'))
-                    button('重新解析', 'reparse'),
+                    button(context.tr('重新解析', 'Parse again'), 'reparse'),
                   if (kind == 'engine')
                     TextButton(
                       onPressed: () => checkEngineUpdate(context, api),
-                      child: const Text('检查引擎更新'),
+                      child: Text(context.tr('检查引擎更新', 'Check for engine updates')),
                     ),
                   if (['proxy', 'network'].contains(kind))
                     TextButton(
                       onPressed: () => settings('网络与登录', 'proxyEnabled'),
-                      child: const Text('检查代理'),
+                      child: Text(context.tr('检查代理', 'Check proxy')),
                     ),
                   if (['space', 'storage'].contains(kind))
                     TextButton(
                       onPressed: () => settings('存储与文件', 'storageMode'),
-                      child: const Text('存储设置'),
+                      child: Text(context.tr('存储设置', 'Storage settings')),
                     ),
-                  if (actions.contains('retry')) button('重试', 'retry'),
+                  if (actions.contains('retry')) button(context.tr('重试', 'Retry'), 'retry'),
                 ],
               ),
           ],

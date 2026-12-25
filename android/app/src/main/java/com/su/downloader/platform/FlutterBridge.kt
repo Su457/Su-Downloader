@@ -425,6 +425,7 @@ class FlutterBridge internal constructor(
                 null
             }
             "pickCustomDirectory" -> pickCustomDirectory()
+            "siblingInstall" -> withContext(Dispatchers.IO) { PackageMigration.inspect(app) }
             "exportBackup" -> backup(export = true)
             "importBackup" -> backup(export = false)
             "storageStats" -> app.queueManager.storageStats()

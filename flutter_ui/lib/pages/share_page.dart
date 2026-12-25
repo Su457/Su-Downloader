@@ -108,11 +108,12 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
     try {
       if (await submit()) {
         if (mounted) await _finish();
-      } else if (!preview) {
-        _error = '未能接收下载任务，请重试。';
+      } else if (mounted && !preview) {
+        _error = context.tr('未能接收下载任务，请重试。', 'Could not accept the download. Try again.');
       }
     } on PlatformException catch (error) {
-      _error = error.message ?? '暂时无法开始下载，请重试。';
+      if (!mounted) return;
+      _error = error.message ?? context.tr('暂时无法开始下载，请重试。', 'Could not start the download. Try again.');
     } finally {
       if (mounted && !_closing) setState(() => _busy = false);
     }
@@ -134,7 +135,7 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
               color: scheme.scrim.withValues(alpha: .32),
               dismissible: !_busy,
               onDismiss: _dismiss,
-              semanticsLabel: '关闭',
+              semanticsLabel: context.tr('关闭', 'Close'),
             ),
             SafeArea(
               bottom: false,
@@ -200,32 +201,41 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
                 Expanded(child: Text('Su Downloader', style: style.titleMedium)),
                 IconButton(
                   onPressed: _busy ? null : _dismiss,
-                  tooltip: '关闭',
+                  tooltip: context.tr('关闭', 'Close'),
                   icon: const GlyphIcon(AppGlyphs.close),
                 ),
               ],
             ),
             const SizedBox(height: 12),
             if (share.flag('accepted'))
-              const Text('已接收下载任务')
+              Text(context.tr('已接收下载任务', 'Download accepted'))
             else if (api.connectionError.value != null && share.isEmpty) ...[
-              const Text('无法读取分享内容，请重试。'),
-              TextButton(onPressed: api.start, child: const Text('重试')),
+              Text(context.tr(
+                '无法读取分享内容，请重试。',
+                'Could not read the shared content. Try again.',
+              )),
+              TextButton(onPressed: api.start, child: Text(context.tr('重试', 'Retry'))),
             ] else if (urls.isEmpty) ...[
-              Text('未找到作品链接', style: style.titleLarge),
+              Text(context.tr('未找到作品链接', 'No link found'), style: style.titleLarge),
               const SizedBox(height: 6),
-              const Text('请在原应用中选择「分享链接」，再发送给 Su Downloader。'),
-              TextButton(onPressed: _dismiss, child: const Text('返回')),
+              Text(context.tr(
+                '请在原应用中选择「分享链接」，再发送给 Su Downloader。',
+                'Choose Share link in the original app and send it to Su Downloader.',
+              )),
+              TextButton(onPressed: _dismiss, child: Text(context.tr('返回', 'Back'))),
             ] else ...[
               if (urls.length == 1)
                 _Summary(url: urls.single, directory: share.text('directory'), config: api.settings.value)
               else ...[
-                Text('要下载哪个链接？', style: style.titleLarge),
+                Text(context.tr('要下载哪个链接？', 'Which link do you want to download?'), style: style.titleLarge),
                 const SizedBox(height: 8),
                 FilledButton.icon(
                   onPressed: _busy ? null : () => _downloadAll(urls),
                   icon: const GlyphIcon(AppGlyphs.cloudDownload),
-                  label: Text('全部按默认设置下载（${urls.length} 条）'),
+                  label: Text(context.tr(
+                    '全部按默认设置下载（${urls.length} 条）',
+                    'Download all with defaults (${urls.length})',
+                  )),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
                 for (final url in urls)
@@ -242,9 +252,12 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
                   ),
               ],
               if (!share.flag('notifications', true))
-                const Padding(
-                  padding: EdgeInsets.only(bottom: 12),
-                  child: Text('通知未开启，可在 Su Downloader 中查看进度。'),
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 12),
+                  child: Text(context.tr(
+                    '通知未开启，可在 Su Downloader 中查看进度。',
+                    'Notifications are off. Check progress in Su Downloader.',
+                  )),
                 ),
               if (_error != null)
                 Padding(
@@ -255,15 +268,15 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
                 FilledButton.icon(
                   onPressed: _busy ? null : () => _submit(urls.single),
                   icon: const GlyphIcon(AppGlyphs.cloudDownload),
-                  label: const Text('下载并返回'),
+                  label: Text(context.tr('下载并返回', 'Download and return')),
                   style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
                 ),
                 TextButton(
                   onPressed: _busy ? null : () => _submit(urls.single, preview: true),
-                  child: const Text('先预览，选择下载内容'),
+                  child: Text(context.tr('先预览，选择下载内容', 'Preview and choose content')),
                 ),
               ] else
-                TextButton(onPressed: _busy ? null : _dismiss, child: const Text('取消')),
+                TextButton(onPressed: _busy ? null : _dismiss, child: Text(context.tr('取消', 'Cancel'))),
             ],
           ],
         ),
@@ -282,19 +295,19 @@ class _Summary extends StatelessWidget {
   Widget build(BuildContext context) {
     final host = Uri.parse(url).host;
     final title = switch (host) {
-      'v.douyin.com' || 'www.douyin.com' || 'douyin.com' => '抖音作品链接',
-      'xhslink.com' || 'xhslink.cn' || 'www.xiaohongshu.com' => '小红书作品链接',
-      'b23.tv' || 'www.bilibili.com' => '哔哩哔哩作品链接',
-      'x.com' || 'twitter.com' => 'X 作品链接',
-      'youtu.be' || 'www.youtube.com' => 'YouTube 作品链接',
-      _ => '作品链接',
+      'v.douyin.com' || 'www.douyin.com' || 'douyin.com' => context.tr('抖音作品链接', 'Douyin link'),
+      'xhslink.com' || 'xhslink.cn' || 'www.xiaohongshu.com' => context.tr('小红书作品链接', 'Xiaohongshu link'),
+      'b23.tv' || 'www.bilibili.com' => context.tr('哔哩哔哩作品链接', 'Bilibili link'),
+      'x.com' || 'twitter.com' => context.tr('X 作品链接', 'X link'),
+      'youtu.be' || 'www.youtube.com' => context.tr('YouTube 作品链接', 'YouTube link'),
+      _ => context.tr('作品链接', 'Media link'),
     };
     final audio = ['AUDIO', 'MP3'].contains(config.text('defaultContentType'));
     final format = config.text('defaultFormat', 'mp4').toUpperCase();
     final quality = config.text('defaultQuality', 'best');
     final preference = audio
         ? (format == 'FLAC' ? 'FLAC' : 'MP3')
-        : '${quality == 'best' ? '自动最佳' : '${quality}p'} · ${['MP4', 'MKV', 'WEBM'].contains(format) ? format : 'MP4'}';
+        : '${quality == 'best' ? localizedLabel(context, '自动最佳') : '${quality}p'} · ${['MP4', 'MKV', 'WEBM'].contains(format) ? format : 'MP4'}';
     final scheme = context.colorScheme;
     final style = Theme.of(context).textTheme;
     Widget row(String label, String value) => Row(
@@ -315,9 +328,9 @@ class _Summary extends StatelessWidget {
           child: SurfaceCard(
             child: Column(
               children: [
-                row(audio ? '音频偏好' : '视频偏好', preference),
+                row(audio ? context.tr('音频偏好', 'Audio settings') : context.tr('视频偏好', 'Video settings'), preference),
                 const Divider(height: 24),
-                row('保存位置', directory),
+                row(context.tr('保存位置', 'Save location'), shareDirectoryLabel(context, directory)),
               ],
             ),
           ),

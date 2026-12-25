@@ -160,6 +160,7 @@ internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "proxyUrl" to proxyUrl,
     "douyinParseMode" to douyinParseMode,
     "ytDlpArgs" to ytDlpArgs,
+    "appLanguage" to appLanguage,
     "themeMode" to themeMode,
     "themePreset" to themePreset,
     "dynamicColor" to dynamicColor,

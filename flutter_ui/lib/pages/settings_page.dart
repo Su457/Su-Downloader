@@ -1,6 +1,7 @@
 import 'appearance_page.dart';
 import '../app_widgets.dart';
 import 'login_page.dart';
+import 'package_migration.dart';
 
 class SettingSpec {
   const SettingSpec(
@@ -25,10 +26,10 @@ const _sections = {
   '网络与账号': ['网络与登录'],
   '安全与维护': ['隐私与安全', '引擎与高级'],
 };
-const _backupNotice = '备份仅包含设置与历史记录，不包含登录 Cookie、代理密码或媒体文件';
 
 const settingGroups = <String, List<SettingSpec>>{
   '外观与交互': [
+    SettingSpec('appLanguage', '语言', 'choice', choices: languageChoices),
     SettingSpec(
       'themeMode',
       '主题模式',
@@ -214,6 +215,8 @@ String settingValue(SettingSpec spec, Data config) {
   if (spec.kind == 'bool') return spec.enabled(config) ? '已开启' : '已关闭';
   final value = spec.key == 'storageMode'
       ? config.text('storageMode', 'public')
+      : spec.key == 'appLanguage'
+      ? config.text('appLanguage', 'system')
       : config[spec.key];
   for (final choice in spec.choices) {
     if (choice.$1.toString() == value?.toString()) return choice.$2;
@@ -244,7 +247,7 @@ class _SettingsPageState extends State<SettingsPage> {
     valueListenable: widget.api.settings,
     builder: (context, config, _) => CommonScaffold(
       key: widget.scaffoldKey,
-      title: '设置',
+      title: context.tr('设置', 'Settings'),
       searchInBar: true,
       searchState: AppBarSearchState(
         onSearch: (v) => setState(() => query = v),
@@ -257,7 +260,7 @@ class _SettingsPageState extends State<SettingsPage> {
               Column(
                 children: [
                   ListHeader(
-                    title: section.key,
+                    title: localizedLabel(context, section.key),
                     padding: const EdgeInsets.symmetric(horizontal: 16),
                   ),
                   generateGroup([
@@ -270,7 +273,7 @@ class _SettingsPageState extends State<SettingsPage> {
                           '引擎与高级' => AppGlyphs.wrench,
                           _ => AppGlyphs.sliders,
                         }),
-                        title: Text(group),
+                        title: Text(localizedLabel(context, group)),
                         widget: SettingsGroupPage(api: widget.api, group: group),
                       ),
                   ]),
@@ -281,13 +284,10 @@ class _SettingsPageState extends State<SettingsPage> {
               items: [
                 for (final group in settingGroups.entries)
                   for (final spec in group.value)
-                    if (spec.title.toLowerCase().contains(
-                          query.toLowerCase(),
-                        ) ||
-                        group.key.contains(query))
+                    if (matchesSetting(query, group.key, spec.title))
                       ListItem.open(
-                        title: Text(spec.title),
-                        subtitle: Text(group.key),
+                        title: Text(localizedLabel(context, spec.title)),
+                        subtitle: Text(localizedLabel(context, group.key)),
                         widget: SettingsGroupPage(
                           api: widget.api,
                           group: group.key,
@@ -297,10 +297,10 @@ class _SettingsPageState extends State<SettingsPage> {
               ],
             ),
           generateSection(
-            title: query.isEmpty ? '关于' : null,
+            title: query.isEmpty ? localizedLabel(context, '关于') : null,
             items: [
               ListItem.open(
-                title: const Text('关于与开源'),
+                title: Text(context.tr('关于与开源', 'About & Open Source')),
                 trailing: Text(config.text('appVersion', '1.6.3')),
                 widget: AboutPage(
                   api: widget.api,
@@ -333,8 +333,9 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
   final target = GlobalKey();
   late bool advancedExpanded = widget.focusKey == 'ytDlpArgs';
   bool revealed = false;
-  String? loginWarning;
+  List<Data> loginSites = const [];
   Data? stats;
+  Data? sibling;
   bool working = false;
 
   Future<void> refreshStorage() async {
@@ -349,11 +350,17 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
     if (working) return;
     final accepted = await confirm(
       context,
-      exportFiles ? '导出旧文件？' : '清理临时文件与缓存？',
+      exportFiles ? context.tr('导出旧文件？', 'Export existing files?') : context.tr('清理临时文件与缓存？', 'Clear temporary files and cache?'),
       exportFiles
-          ? '将应用目录中的媒体移到公共目录。同名文件会自动重命名，导出成功后删除应用内副本。'
-          : '清除缩略图和已移出队列的临时文件。下载中和已暂停的任务会保留。',
-      accept: exportFiles ? '导出' : '清理',
+          ? context.tr(
+            '将应用目录中的媒体移到公共目录。同名文件会自动重命名，导出成功后删除应用内副本。',
+            'Move media from the app folder to public storage. Conflicting names will be renamed automatically. App copies are deleted after successful export.',
+          )
+          : context.tr(
+            '清除缩略图和已移出队列的临时文件。下载中和已暂停的任务会保留。',
+            'Clear thumbnails and temporary files for tasks removed from the queue. Active and paused downloads will be kept.',
+          ),
+      accept: exportFiles ? context.tr('导出', 'Export') : context.tr('清理', 'Clear'),
     );
     if (!mounted || !accepted) return;
     setState(() => working = true);
@@ -370,9 +377,13 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
       final size = bytes(data.number('bytes'));
       final retained = data.number('retained');
       final message = exportFiles
-          ? '已迁移 ${data.number('count')} 个文件，共 $size'
-              '${retained > 0 ? '，另有 $retained 个副本未能删除' : ''}'
-          : '已释放 $size';
+          ? context.tr(
+              '已迁移 ${data.number('count')} 个文件，共 $size'
+              '${retained > 0 ? '，另有 $retained 个副本未能删除' : ''}',
+              'Moved ${counted(data.number('count'), 'file')} ($size)'
+              '${retained > 0 ? ' · Could not delete $retained original copies' : ''}',
+            )
+          : context.tr('已释放 $size', 'Freed $size');
       if (!exportFiles) widget.api.clearThumbnailCache();
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(message)),
@@ -389,26 +400,38 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const Text('存储空间'),
+          Text(context.tr('存储空间', 'Storage')),
           const SizedBox(height: 10),
           if (data == null || working) const LinearProgressIndicator(),
           if (data != null && total > 0) ...[
-            Text('可用 ${bytes(free)} / 共 ${bytes(total)}'),
+            Text(context.tr(
+              '可用 ${bytes(free)} / 共 ${bytes(total)}',
+              '${bytes(free)} free of ${bytes(total)}',
+            )),
             const SizedBox(height: 8),
             LinearProgressIndicator(value: 1 - free / total),
             const SizedBox(height: 12),
-            Text('应用目录 · ${data.number('privateCount')} 个文件 · ${bytes(data.number('privateBytes'))}'),
-            Text('临时文件与缓存 · ${bytes(data.number('tempBytes'))}'),
+            Text(context.tr(
+              '应用目录 · ${data.number('privateCount')} 个文件 · ${bytes(data.number('privateBytes'))}',
+              'App folder · ${counted(data.number('privateCount'), 'file')} · ${bytes(data.number('privateBytes'))}',
+            )),
+            Text(context.tr(
+              '临时文件与缓存 · ${bytes(data.number('tempBytes'))}',
+              'Temporary files and cache · ${bytes(data.number('tempBytes'))}',
+            )),
           ] else if (data != null)
-            TextButton(onPressed: refreshStorage, child: const Text('重新读取空间信息')),
+            TextButton(onPressed: refreshStorage, child: Text(context.tr('重新读取空间信息', 'Refresh storage info'))),
           const SizedBox(height: 8),
           TextButton(
             onPressed: working ? null : () => manageStorage(true),
-            child: const Text('导出应用目录中的旧文件到公共相册'),
+            child: Text(context.tr(
+              '导出应用目录中的旧文件到公共相册',
+              'Export existing app files to the public gallery',
+            )),
           ),
           TextButton(
             onPressed: working ? null : () => manageStorage(false),
-            child: const Text('清理临时文件与缓存'),
+            child: Text(context.tr('清理临时文件与缓存', 'Clear temporary files and cache')),
           ),
         ],
       ),
@@ -420,6 +443,11 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
     super.initState();
     if (widget.group == '网络与登录') refreshCredentials();
     if (widget.group == '存储与文件') refreshStorage();
+    if (widget.group == '隐私与安全') {
+      inspectSibling(widget.api).then((info) {
+        if (mounted && info != null) setState(() => sibling = info);
+      });
+    }
   }
 
   Future<void> refreshCredentials() async {
@@ -428,14 +456,20 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
       () => widget.api.call<Object?>('loginSites'),
     );
     if (!mounted) return;
-    final sites = rowsOf(result);
+    setState(() => loginSites = rowsOf(result));
+  }
+
+  String? get loginWarning {
     int count(String status) =>
-        sites.where((row) => row.text('status') == status).length;
+        loginSites.where((row) => row.text('status') == status).length;
     final warning = [
-      if (count('expired') > 0) '${count('expired')} 个已过期',
-      if (count('expiring') > 0) '${count('expiring')} 个即将到期',
+      if (count('expired') > 0) context.tr('${count('expired')} 个已过期', '${count('expired')} expired'),
+      if (count('expiring') > 0) context.tr(
+        '${count('expiring')} 个即将到期',
+        '${count('expiring')} expiring soon',
+      ),
     ].join(' · ');
-    setState(() => loginWarning = warning.isEmpty ? null : warning);
+    return warning.isEmpty ? null : warning;
   }
 
   @override
@@ -460,9 +494,16 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
               });
             }
             return CommonScaffold(
-              title: widget.group,
+              title: localizedLabel(context, widget.group),
               body: AppList(
                 children: [
+                  if (sibling case final info?)
+                    PackageMigrationCard(
+                      key: widget.focusKey == 'importBackup' ? target : null,
+                      api: widget.api,
+                      info: info,
+                      actionLabel: localizedLabel(context, '从备份恢复设置与历史'),
+                    ),
                   generateSection(
                     items: [
                       for (final spec in settingGroups[widget.group]!) ...[
@@ -470,7 +511,7 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                           Semantics(
                             expanded: advancedExpanded,
                             child: ListItem(
-                              title: const Text('高级参数'),
+                              title: Text(context.tr('高级参数', 'Advanced arguments')),
                               trailing: AnimatedRotation(
                                 turns: advancedExpanded ? .25 : 0,
                                 duration: context.motionDuration(
@@ -483,7 +524,8 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                               ),
                             ),
                           ),
-                        if ((spec.key != 'ytDlpArgs' || advancedExpanded) &&
+                        if ((spec.key != 'importBackup' || sibling == null) &&
+                            (spec.key != 'ytDlpArgs' || advancedExpanded) &&
                             (spec.key != 'defaultDirectory' ||
                                 config.text('storageMode') == 'private') &&
                             (!['proxyUrl', 'proxyType'].contains(spec.key) ||
@@ -499,23 +541,32 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                           ),
                       ],
                     ],
-                    footer: widget.group == '隐私与安全' ? _backupNotice : null,
+                    footer: widget.group == '隐私与安全' ? backupNoticeFor(context) : null,
                   ),
                   if (widget.group == '存储与文件') storageCard(),
                   if (widget.group == '隐私与安全')
-                    const SurfaceCard(
+                    SurfaceCard(
                       child: Text(
-                        '关闭自动识别后仍可手动粘贴。关闭历史记录只影响新记录，已有历史和下载文件会保留。',
+                        context.tr(
+                          '关闭自动识别后仍可手动粘贴。关闭历史记录只影响新记录，已有历史和下载文件会保留。',
+                          'You can still paste links manually when detection is off. Turning off history only affects new entries. Existing history and downloaded files are kept.',
+                        ),
                       ),
                     ),
                   if (widget.group == '网络与登录')
-                    const SurfaceCard(
-                      child: Text('国内站点和相关 CDN 按现有规则直连；Cookie 只保存在本机。'),
+                    SurfaceCard(
+                      child: Text(context.tr(
+                        '国内站点和相关 CDN 按现有规则直连；Cookie 只保存在本机。',
+                        'Chinese sites and their CDNs use direct connections under the current rules. Cookies stay on this device.',
+                      )),
                     ),
                   if (widget.group == '引擎与高级')
-                    const SurfaceCard(
+                    SurfaceCard(
                       child: Text(
-                        '抖音「高清优先」走桌面网页获取最高 4K；「极速优先」约 1 秒出结果但通常最高 720p，解析后可在新建面板单次切换高清重解析。抖音图集与实况图不受影响。',
+                        context.tr(
+                          '抖音「高清优先」走桌面网页获取最高 4K；「极速优先」约 1 秒出结果但通常最高 720p，解析后可在新建面板单次切换高清重解析。抖音图集与实况图不受影响。',
+                          'For Douyin videos, quality mode uses the desktop site for up to 4K. Fast mode usually takes about a second and is limited to 720p. You can retry in HD for individual links. Galleries and Live Photos are unaffected.',
+                        ),
                       ),
                     ),
                 ],
@@ -541,25 +592,14 @@ class _SettingRow extends StatelessWidget {
   final Data config;
   Future<void> open(BuildContext context) async {
     if (spec.kind == 'backup') {
-      final restoring = spec.key == 'importBackup';
-      if (restoring) {
-        final accepted = await confirm(
-          context,
-          '从备份恢复？',
-          '请选择可信的备份。恢复会覆盖对应设置，保留已有历史并跳过重复记录。'
-          '自定义目录需重新选择。\n\n$_backupNotice。',
-          accept: '恢复',
-        );
-        if (!context.mounted || !accepted) return;
-      }
+      if (spec.key == 'importBackup') return restoreBackup(context, api);
       final result = await perform(context, () => api.call<Object?>(spec.key));
       if (!context.mounted || result == null) return;
       final data = dataOf(result);
-      final message = restoring
-          ? '已恢复 ${data.number('settingsApplied')} 项设置，'
-              '导入 ${data.number('historyImported')} 条历史，'
-              '跳过 ${data.number('historySkipped')} 条重复记录'
-          : '已导出设置与 ${data.number('historyCount')} 条历史记录';
+      final message = context.tr(
+        '已导出设置与 ${data.number('historyCount')} 条历史记录',
+        'Exported settings and history (${data.number('historyCount')})',
+      );
       ScaffoldMessenger.of(context)
         ..hideCurrentSnackBar()
         ..showSnackBar(SnackBar(content: Text(message)));
@@ -570,15 +610,18 @@ class _SettingRow extends StatelessWidget {
       );
       if (context.mounted && copied == true) {
         ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('脱敏诊断信息已复制到剪贴板')),
+          SnackBar(content: Text(context.tr('脱敏诊断信息已复制到剪贴板', 'Redacted diagnostics copied to clipboard'))),
         );
       }
     } else if (spec.kind == 'action') {
       if (await confirm(
             context,
-            '清除 Cookie？',
-            '将清除所有站点的登录凭证，不影响已下载文件。',
-            accept: '清除',
+            context.tr('清除 Cookie？', 'Clear cookies?'),
+            context.tr(
+              '将清除所有站点的登录凭证，不影响已下载文件。',
+              'This clears credentials for all sites. Downloaded files are kept.',
+            ),
+            accept: context.tr('清除', 'Clear'),
             destructive: true,
           ) &&
           context.mounted) {
@@ -591,9 +634,9 @@ class _SettingRow extends StatelessWidget {
       final value = await showFormSheet<String>(
         context: context,
         builder: (_) => EditValueSheet(
-          title: spec.title,
+          title: localizedLabel(context, spec.title),
           value: config.text(spec.key),
-          hint: spec.hint,
+          hint: localizedLabel(context, spec.hint),
           number: spec.kind == 'number',
           multiline: spec.kind == 'multiline',
           minNumber: spec.key == 'maxConcurrent' ? 1 : 0,
@@ -622,7 +665,7 @@ class _SettingRow extends StatelessWidget {
         children: [
           for (final choice in spec.choices)
             ListItem(
-              title: Text(choice.$2),
+              title: Text(localizedLabel(context, choice.$2)),
               subtitle: choice.$1 == 'custom' && segments.isNotEmpty
                   ? Text(segments.last, maxLines: 2, overflow: TextOverflow.ellipsis)
                   : null,
@@ -642,7 +685,7 @@ class _SettingRow extends StatelessWidget {
     }
     if (spec.kind == 'bool') {
       return ListItem.toggle(
-        title: Text(spec.title),
+        title: Text(localizedLabel(context, spec.title)),
         value: spec.enabled(config),
         onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
       );
@@ -656,25 +699,31 @@ class _SettingRow extends StatelessWidget {
         orElse: () => spec.choices.first,
       );
       return ListItem<Object>.options(
-        title: Text(spec.title),
+        title: Text(localizedLabel(context, spec.title)),
         value: selected.$1,
         options: spec.choices.map((c) => c.$1).toList(),
-        textBuilder: (v) => spec.choices.firstWhere((c) => c.$1 == v).$2,
+        textBuilder: (v) => localizedLabel(
+          context,
+          spec.choices.firstWhere((c) => c.$1 == v).$2,
+        ),
         onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
       );
     }
     if (spec.kind == 'guide') {
       return ListItem.open(
-        title: Text(spec.title),
-        subtitle: const Text('查看电池优化状态和本机后台设置步骤'),
+        title: Text(localizedLabel(context, spec.title)),
+        subtitle: Text(context.tr(
+          '查看电池优化状态和本机后台设置步骤',
+          'Check battery optimization and background settings for this device',
+        )),
         widget: _KeepAlivePage(api: api),
       );
     }
     if (spec.kind == 'login') {
       return ListItem.open(
-        title: Text(spec.title),
+        title: Text(localizedLabel(context, spec.title)),
         subtitle: Text(
-          loginWarning ?? settingValue(spec, config),
+          loginWarning ?? localizedLabel(context, settingValue(spec, config)),
           style: loginWarning == null
               ? null
               : TextStyle(color: context.colorScheme.error),
@@ -684,9 +733,12 @@ class _SettingRow extends StatelessWidget {
       );
     }
     return ListItem(
-      title: Text(spec.title),
+      title: Text(localizedLabel(context, spec.title)),
       subtitle: Text(
-        settingValue(spec, config),
+        config.text(spec.key).isNotEmpty &&
+                const ['input', 'multiline', 'number'].contains(spec.kind)
+            ? config.text(spec.key)
+            : localizedLabel(context, settingValue(spec, config)),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
       ),
@@ -742,33 +794,33 @@ class _KeepAlivePageState extends State<_KeepAlivePage> with WidgetsBindingObser
   @override
   Widget build(BuildContext context) {
     final data = guide;
-    final steps = (data?['steps'] as List?)?.whereType<String>().toList() ?? const <String>[];
+    final guideText = backgroundGuideFor(context, data ?? const {});
     return CommonScaffold(
-      title: '后台运行与防杀引导',
+      title: localizedLabel(context, '后台运行与防杀引导'),
       body: AppList(
         children: [
           if (data == null)
             const LinearProgressIndicator()
           else if (data.isEmpty)
-            TextButton(onPressed: refresh, child: const Text('重新读取后台设置'))
+            TextButton(onPressed: refresh, child: Text(context.tr('重新读取后台设置', 'Refresh background settings')))
           else ...[
             SurfaceCard(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Text(data.text('vendorTitle'), style: AppTextStyle.headline.of(context)),
+                  Text(guideText.title, style: AppTextStyle.headline.of(context)),
                   const SizedBox(height: 8),
                   Text(data.flag('ignoringBatteryOptimizations')
-                      ? '已不受电池优化限制'
-                      : '可能受系统省电限制'),
+                      ? context.tr('已不受电池优化限制', 'Battery optimization is off for this app')
+                      : context.tr('可能受系统省电限制', 'Battery saver may restrict this app')),
                   const SizedBox(height: 16),
                   FilledButton(
                     onPressed: () => open('battery'),
-                    child: const Text('打开电池设置'),
+                    child: Text(context.tr('打开电池设置', 'Open battery settings')),
                   ),
                   OutlinedButton(
                     onPressed: () => open('details'),
-                    child: const Text('打开应用详情'),
+                    child: Text(context.tr('打开应用详情', 'Open app info')),
                   ),
                 ],
               ),
@@ -777,7 +829,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage> with WidgetsBindingObser
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  for (final (index, step) in steps.indexed)
+                  for (final (index, step) in guideText.steps.indexed)
                     Padding(
                       padding: const EdgeInsets.only(bottom: 12),
                       child: Row(
@@ -788,7 +840,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage> with WidgetsBindingObser
                         ],
                       ),
                     ),
-                  Text(data.text('note'), style: AppTextStyle.footnote.of(context)),
+                  Text(guideText.note, style: AppTextStyle.footnote.of(context)),
                 ],
               ),
             ),
@@ -807,9 +859,15 @@ Future<void> checkEngineUpdate(BuildContext context, NativeApi api) async {
   if (!context.mounted) return;
   if (await confirm(
         context,
-        'yt-dlp ${version ?? "内置版本"}',
-        '检查并安装可用的引擎更新。',
-        accept: '检查更新',
+        context.tr(
+          'yt-dlp ${version ?? "内置版本"}',
+          'yt-dlp ${version ?? "bundled version"}',
+        ),
+        context.tr(
+          '检查并安装可用的引擎更新。',
+          'Check for and install an available engine update.',
+        ),
+        accept: context.tr('检查更新', 'Check for updates'),
       ) &&
       context.mounted) {
     final result = await perform(
@@ -819,7 +877,11 @@ Future<void> checkEngineUpdate(BuildContext context, NativeApi api) async {
     if (context.mounted && result != null) {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text(result == '已是最新版本' ? result : '已更新到 yt-dlp $result'),
+          content: Text(
+            result == '已是最新版本'
+                ? context.tr(result, 'Already up to date')
+                : context.tr('已更新到 yt-dlp $result', 'Updated to yt-dlp $result'),
+          ),
         ),
       );
     }
@@ -860,7 +922,10 @@ class _EditValueSheetState extends State<EditValueSheet> {
           value < widget.minNumber ||
           value > widget.maxNumber) {
         setState(
-          () => error = '请输入 ${widget.minNumber}–${widget.maxNumber} 之间的整数',
+          () => error = context.tr(
+            '请输入 ${widget.minNumber}–${widget.maxNumber} 之间的整数',
+            'Enter a whole number from ${widget.minNumber} to ${widget.maxNumber}',
+          ),
         );
         return;
       }
@@ -873,7 +938,7 @@ class _EditValueSheetState extends State<EditValueSheet> {
     title: widget.title,
     confirmationAction: IconButtonData(
       glyph: AppGlyphs.check,
-      tooltip: '保存',
+      tooltip: context.tr('保存', 'Save'),
       onPressed: save,
     ),
     body: Builder(
@@ -938,7 +1003,10 @@ class _AppUpdateCard extends StatelessWidget {
     );
     if (result == 'needs_permission' && context.mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('请允许安装此来源的应用，返回后再次点按“安装更新”')),
+        SnackBar(content: Text(context.tr(
+          '请允许安装此来源的应用，返回后再次点按“安装更新”',
+          'Allow installation from this source, then return and tap Install update again.',
+        ))),
       );
     }
   }
@@ -966,14 +1034,14 @@ class _AppUpdateCard extends StatelessWidget {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Text('应用更新', style: AppTextStyle.headline.of(context)),
+            Text(context.tr('应用更新', 'App updates'), style: AppTextStyle.headline.of(context)),
             const SizedBox(height: 4),
             Text('Su Downloader $version'),
             const SizedBox(height: 12),
             IgnorePointer(
               ignoring: busy,
               child: ScrollingSegments<String>(
-                segments: const [('stable', '稳定版'), ('prerelease', '测试版')],
+                segments: [('stable', context.tr('稳定版', 'Stable')), ('prerelease', context.tr('测试版', 'Beta'))],
                 value: channel,
                 onChanged: (value) => perform(
                   context,
@@ -998,7 +1066,10 @@ class _AppUpdateCard extends StatelessWidget {
                         vertical: 4,
                       ),
                       child: Text(
-                        '新版本 ${update.text('latestVersion')}',
+                        context.tr(
+                          '新版本 ${update.text('latestVersion')}',
+                          'New version ${update.text('latestVersion')}',
+                        ),
                         style: TextStyle(color: scheme.onPrimaryContainer),
                       ),
                     ),
@@ -1016,7 +1087,7 @@ class _AppUpdateCard extends StatelessWidget {
                   context,
                   () => api.call<Object?>('downloadAppUpdate'),
                 ),
-                child: const Text('下载更新'),
+                child: Text(context.tr('下载更新', 'Download update')),
               ),
             ] else if (status == 'downloading') ...[
               LinearProgressIndicator(
@@ -1026,7 +1097,10 @@ class _AppUpdateCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                '${bytes(update.number('downloadedBytes'))} / ${size > 0 ? bytes(size) : '未知大小'}',
+                context.tr(
+                  '${bytes(update.number('downloadedBytes'))} / ${size > 0 ? bytes(size) : '未知大小'}',
+                  '${bytes(update.number('downloadedBytes'))} / ${size > 0 ? bytes(size) : 'Unknown size'}',
+                ),
                 textAlign: TextAlign.center,
               ),
               TextButton(
@@ -1034,30 +1108,30 @@ class _AppUpdateCard extends StatelessWidget {
                   context,
                   () => api.call<Object?>('cancelAppUpdate'),
                 ),
-                child: const Text('取消'),
+                child: Text(context.tr('取消', 'Cancel')),
               ),
             ] else if (status == 'ready') ...[
-              const Text('安装包已校验通过'),
+              Text(context.tr('安装包已校验通过', 'Installer verified')),
               const SizedBox(height: 8),
               FilledButton(
                 onPressed: () => _install(context),
-                child: const Text('安装更新'),
+                child: Text(context.tr('安装更新', 'Install update')),
               ),
             ] else if (status == 'error') ...[
               Text(
-                update.text('error', '检查更新失败，请稍后重试'),
+                update.text('error', context.tr('检查更新失败，请稍后重试', 'Update check failed. Try again later.')),
                 style: TextStyle(color: scheme.error),
               ),
               const SizedBox(height: 8),
-              FilledButton(onPressed: check, child: const Text('重试')),
+              FilledButton(onPressed: check, child: Text(context.tr('重试', 'Retry'))),
             ] else ...[
               if (status == 'upToDate') ...[
-                const Text('当前已是最新版本'),
+                Text(context.tr('当前已是最新版本', 'You’re up to date')),
                 const SizedBox(height: 8),
               ],
               FilledButton(
                 onPressed: busy ? null : check,
-                child: Text(busy ? '正在检查…' : '检查应用更新'),
+                child: Text(busy ? context.tr('正在检查…', 'Checking…') : context.tr('检查应用更新', 'Check for updates')),
               ),
             ],
             if (status == 'available' || status == 'ready' || status == 'error')
@@ -1065,11 +1139,11 @@ class _AppUpdateCard extends StatelessWidget {
                 alignment: WrapAlignment.center,
                 children: [
                   if (status != 'error')
-                    TextButton(onPressed: check, child: const Text('检查应用更新')),
+                    TextButton(onPressed: check, child: Text(context.tr('检查应用更新', 'Check for updates'))),
                   _projectLink(
                     context,
                     api,
-                    '查看发布页',
+                    context.tr('查看发布页', 'View release'),
                     update.text('releaseUrl', '$_repository/releases'),
                   ),
                 ],
@@ -1087,17 +1161,17 @@ class AboutPage extends StatelessWidget {
   final String version;
   @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: '关于与开源',
+    title: context.tr('关于与开源', 'About & Open Source'),
     body: AppList(
       children: [
         if (api case final native?) ...[
           _AppUpdateCard(api: native, version: version),
           SurfaceCard(
             onTap: () => checkEngineUpdate(context, native),
-            child: const Row(
+            child: Row(
               children: [
-                Expanded(child: Text('下载引擎（yt-dlp）')),
-                Text('检查更新'),
+                Expanded(child: Text(context.tr('下载引擎（yt-dlp）', 'Download engine (yt-dlp)'))),
+                Flexible(child: Text(context.tr('检查更新', 'Engine updates'))),
               ],
             ),
           ),
@@ -1107,13 +1181,19 @@ class AboutPage extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text('免责声明', style: AppTextStyle.headline.of(context)),
+              Text(context.tr('免责声明', 'Disclaimer'), style: AppTextStyle.headline.of(context)),
               const SizedBox(height: 8),
-              const SelectableText(
-                '1. 本应用为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，与任何第三方平台均无隶属或合作关系。\n'
-                '2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n'
-                '3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n'
-                '4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。',
+              SelectableText(
+                context.tr(
+                  '1. 本应用为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，与任何第三方平台均无隶属或合作关系。\n'
+                  '2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n'
+                  '3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n'
+                  '4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。',
+                  '1. Su Downloader is an open-source tool for managing local media downloads. It is intended for technical learning and lawful personal use. It is independent of third-party platforms.\n'
+                  '2. Only download content you own, have permission to download or are allowed to save by the platform. Do not infringe copyright, bypass DRM or paywalls, or violate platform terms or local laws.\n'
+                  '3. Credentials, cookies and download history are stored only on this device and are never uploaded to a server.\n'
+                  '4. This app is provided as is, without warranty. You are responsible for your use of the app and its consequences.',
+                ),
               ),
             ],
           ),
@@ -1124,11 +1204,17 @@ class AboutPage extends StatelessWidget {
             children: [
               Text('FlClash', style: AppTextStyle.headline.of(context)),
               const SizedBox(height: 8),
-              const SelectableText(
-                '通用界面组件来自 FlClash v0.9.2\n7fd417fb9a9a277c6a9339a8ac87f907df7c25f7\nhttps://github.com/chen08209/FlClash\n版权所有归上游贡献者；Su Downloader 于 2026-10-26 提取并适配。',
+              SelectableText(
+                context.tr(
+                  '通用界面组件来自 FlClash v0.9.2\n7fd417fb9a9a277c6a9339a8ac87f907df7c25f7\nhttps://github.com/chen08209/FlClash\n版权所有归上游贡献者；Su Downloader 于 2026-10-26 提取并适配。',
+                  'Shared interface components from FlClash v0.9.2\n7fd417fb9a9a277c6a9339a8ac87f907df7c25f7\nhttps://github.com/chen08209/FlClash\nCopyright belongs to the upstream contributors. Extracted and adapted by Su Downloader on 2026-10-26.',
+                ),
               ),
               const SizedBox(height: 12),
-              const Text('本安卓改版按 GPL-3.0 提供。对应源码与构建脚本：'),
+              Text(context.tr(
+                '本安卓改版按 GPL-3.0 提供。对应源码与构建脚本：',
+                'This Android adaptation is licensed under GPL-3.0. Source code and build scripts are available at',
+              )),
               const SelectableText('https://github.com/Su457/Su-Downloader'),
               TextButton(
                 onPressed: () => showLicensePage(
@@ -1136,15 +1222,20 @@ class AboutPage extends StatelessWidget {
                   applicationName: 'Su Downloader',
                   applicationVersion: version,
                 ),
-                child: const Text('查看开源许可证'),
+                child: Text(context.tr('查看开源许可证', 'View open-source licenses')),
               ),
               const SizedBox(height: 12),
-              Text('开源致谢', style: AppTextStyle.headline.of(context)),
+              Text(context.tr('开源致谢', 'Open-source credits'), style: AppTextStyle.headline.of(context)),
               const SizedBox(height: 8),
-              const Text(
-                '下载与封装 · yt-dlp、FFmpeg、youtubedl-android\n'
-                '媒体处理 · AndroidX Media3、video-to-live-photo\n'
-                '界面与配色 · FlClash、dynamic_color',
+              Text(
+                context.tr(
+                  '下载与封装 · yt-dlp、FFmpeg、youtubedl-android\n'
+                  '媒体处理 · AndroidX Media3、video-to-live-photo\n'
+                  '界面与配色 · FlClash、dynamic_color',
+                  'Downloads and muxing · yt-dlp, FFmpeg, youtubedl-android\n'
+                  'Media processing · AndroidX Media3, video-to-live-photo\n'
+                  'Interface and colors · FlClash, dynamic_color',
+                ),
               ),
             ],
           ),
@@ -1154,8 +1245,8 @@ class AboutPage extends StatelessWidget {
             child: Wrap(
               alignment: WrapAlignment.spaceEvenly,
               children: [
-                _projectLink(context, native, 'GitHub 仓库', _repository),
-                _projectLink(context, native, '问题反馈', '$_repository/issues'),
+                _projectLink(context, native, context.tr('GitHub 仓库', 'GitHub repository'), _repository),
+                _projectLink(context, native, context.tr('问题反馈', 'Report an issue'), '$_repository/issues'),
               ],
             ),
           ),
