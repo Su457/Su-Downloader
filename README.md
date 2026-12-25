@@ -57,4 +57,22 @@ Su Downloader/
 - [历史资料索引](docs/archive/README.md) 收录 [Android 开发记录](docs/archive/Android开发记录.md)、[Windows 开发记录](docs/archive/Windows开发记录.md)、[Flutter 迁移记录](docs/archive/development/android-flutter-migration.md)及专项验证。
 - [抖音高清解析实验](experiments/douyin-hd-test/README.md) 可独立复现网页候选选择和无损合并。
 
-请只下载你有权保存的内容，并遵守内容平台条款、版权规定及所在地法律。
+## 免责声明 / Disclaimer
+
+1. **工具定位**：本项目（Su Downloader）为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，不托管、不分发任何第三方媒体资源，与任何内容平台均无隶属或合作关系。
+2. **合法使用**：请仅使用本软件下载您本人拥有版权、已获得合法授权或平台明确允许保存的内容。严禁将本软件用于侵犯他人知识产权、绕过数字版权管理（DRM）或付费限制，以及任何违反内容平台服务条款或当地法律法规的用途。
+3. **隐私与本地运行**：本软件在用户本地设备运行，账号凭据、Cookie 与下载记录均保存在本机，不会收集或上传至任何服务器；请妥善保管您的登录信息。
+4. **责任限制**：本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保。因使用或滥用本软件所产生的一切后果及法律责任，均由使用者自行承担，开发者不承担任何直接或间接责任。
+5. **侵权反馈**：如您认为本项目的相关代码或文档涉及您的合法权益，请通过 GitHub Issues 联系开发者，我们将在核实后及时处理。
+
+> **Disclaimer (English)**
+>
+> 1. **Purpose**: Su Downloader is an open-source local media download manager intended solely for technical learning and personal, lawful media management. It does not host or distribute any third-party media and is not affiliated with or endorsed by any content platform.
+> 2. **Lawful Use**: Only download content for which you own the copyright, hold explicit authorization, or are permitted by the platform to save. Do not use this software to infringe intellectual property rights, circumvent DRM or paywalls, or violate any platform's Terms of Service or applicable laws.
+> 3. **Privacy & Local Execution**: This software runs locally on the user's device. Credentials, cookies, and download history remain local and are not collected or uploaded by this project.
+> 4. **No Warranty & Liability**: This software is provided "AS IS", without warranty of any kind, express or implied. Users bear sole responsibility for all consequences and legal liabilities arising from their use or misuse of this software.
+> 5. **Rights Holders**: If you believe any code or documentation in this repository affects your legal rights, please open a GitHub Issue or contact the maintainer for prompt review.
+
+## 开源许可
+
+[Android 端](android/LICENSE) 与 [Flutter 界面](flutter_ui/LICENSE) 现按 **GPL-3.0** 协议提供（包含来自 [FlClash](flutter_ui/packages/flclash_ui/UPSTREAM.md) 的 GPL-3.0 公共界面组件与 [dynamic_color](flutter_ui/packages/dynamic_color/UPSTREAM.md) 的 Apache-2.0 组件）。仓库根目录与 Windows 端独立许可文件待发布前统一确认。

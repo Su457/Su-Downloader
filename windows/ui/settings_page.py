@@ -114,6 +114,7 @@ class SettingsPage(QWidget):
         content_layout.addWidget(self._build_download_card())
         content_layout.addWidget(self._build_network_card())
         content_layout.addWidget(self._build_advanced_card())
+        content_layout.addWidget(self._build_about_card())
         content_layout.addStretch()
 
         scroll.setWidget(content)
@@ -368,6 +369,32 @@ class SettingsPage(QWidget):
             "支持常用的元数据、字幕、重试、限速与超时参数。"
         )
         layout.addWidget(self.advanced_args_input)
+        return card
+
+    def _build_about_card(self) -> GlassCard:
+        card = GlassCard()
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(18, 17, 18, 18)
+        layout.setSpacing(10)
+
+        title = QLabel("关于与免责声明")
+        title.setObjectName("SectionTitle")
+        layout.addWidget(title)
+
+        summary = QLabel("Su Downloader · Windows 桌面版（基于 Python、PySide6、yt-dlp 与 FFmpeg）")
+        summary.setObjectName("Muted")
+        summary.setWordWrap(True)
+        layout.addWidget(summary)
+
+        disclaimer = QLabel(
+            "1. 本应用为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，与任何第三方平台均无隶属或合作关系。\n"
+            "2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n"
+            "3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n"
+            "4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。"
+        )
+        disclaimer.setWordWrap(True)
+        disclaimer.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        layout.addWidget(disclaimer)
         return card
 
     @staticmethod
