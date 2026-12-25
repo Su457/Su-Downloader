@@ -11,13 +11,13 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 | 本地 Flutter 签名 Release | `com.su.downloader.preview` | 沿用 Flutter 预览版的应用身份和原签名，支持兼容版本覆盖升级 |
 | [旧 Compose v1.6.0 发布包](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) | `com.su.downloader` | 私有目录独立，安装 Flutter 版不会自动迁移旧版配置、历史和任务 |
 
-**保留 Flutter 数据时不要先卸载或清除数据。** 如果系统提示签名或版本冲突，先核对包名、版本和签名。Debug 也使用基础应用 ID `com.su.downloader`，可能与旧 Compose 安装包冲突，建议在隔离的模拟器上调试。
+**保留 Flutter 数据时不要先卸载或清除数据。** 如果系统提示签名或版本冲突，先核对包名、版本和签名。Debug 使用独立的 `com.su.downloader.debug`，可与旧 Compose 版和 Flutter Release 并存。
 
 [应用构建配置](app/build.gradle.kts)和 [Flutter 包配置](../flutter_ui/pubspec.yaml)记录源码版本。以 `1.6.3` / `versionCode 12` 为例，封装成功时会得到 `SuDownloader-Flutter-v1.6.3.apk`。构建配置、实际生成的 APK 和 GitHub 发布资产需分别核实，历史核验见[变更记录](CHANGELOG.md)。
 
 ## 新建下载
 
-1. 在“下载”页打开“新建下载”，粘贴链接或分享文本。输入为空时可选择剪贴板中的链接建议。
+1. 在其他应用中点击系统分享并选择 Su Downloader，可一键按默认偏好后台下载并立即返回原应用，或点“先预览，选择下载内容”；也可在应用“下载”页打开“新建下载”，粘贴链接或分享文本（输入为空且启用剪贴板检测时提供一键填入建议）。
 2. 解析后核对标题、作者、站点和媒体类型。图集会列出图片、视频、实况或动图数量。可直接按默认设置下载，或先调整本次任务的选项。
 3. 普通媒体可选视频、视频＋字幕或音频。视频支持自动最佳、4K、2K、1080p、720p、480p 和 MP4、MKV、WEBM 容器，音频可选 MP3 或 FLAC。实际可用清晰度取决于源站和作品。
 4. 在“更多选项”中修改文件名或模板、保存目录、字幕语言、自动下载和嵌入选项。文件名留空时使用作品标题。经常使用的偏好可在“设置 → 下载偏好”和“字幕”中保存。
@@ -41,10 +41,10 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 ## 队列、通知与历史
 
 - “下载偏好”中同时下载数量默认为 2，可选 1～10。失败重试次数默认为 3，可选 0～20。限速可填 `2M` 等值，留空不限速。独立的图集下载器不一定使用 yt-dlp 的限速设置。
-- 长按任务卡片查看当前状态可执行的操作。普通 yt-dlp 任务暂停时结束下载进程并保留部分文件，继续时重新入队，能否续传取决于源站和保留的分片。合并、转码等处理阶段不提供暂停。取消可能清理分片，计划稍后继续时请使用暂停。
-- 解析和下载期间由前台服务维护进度。通知可显示解析结果、完成或失败信息，下载中可直接暂停或取消。Android 13 及以上请允许通知，并检查“设置 → 通知与后台”。锁屏后能否持续运行还受系统后台策略影响。再次启动应用时会尝试恢复已保存的未完成任务。
-- 底部导航保留下载、历史和设置页面状态。历史支持搜索、左右滑动分类和独立滚动位置。可按视频、图集、音频、已完成或失败筛选。点击封面打开媒体，点击正文查看详情，长按可查看可用操作。
-- 从队列移除已结束任务与删除历史分别处理。清空历史或仅删除记录会保留下载文件。**选择“删除记录和文件”前请核对媒体、关联字幕和图集目录。** 删除的文件无法自动撤销。
+- 已完成任务卡片直接提供播放/查看、系统单文件或多文件分享（单次上限 18 项）、打开目录（应用专属目录文件可点“存入相册”）及右上角“更多操作”菜单；失败卡片按分类诊断展示重新登录对应站点、重新解析刷新过期直链、检查引擎更新、检查代理或存储设置等自愈按钮。长按卡片仍保留完整操作菜单。普通 yt-dlp 任务暂停时结束下载进程并保留部分文件，继续时重新入队，能否续传取决于源站和保留的分片。合并、转码等处理阶段不提供暂停。取消可能清理分片，计划稍后继续时请使用暂停。
+- 解析和下载期间由前台服务维护进度（通知权限在首次发起任务或开启通知设置时按需请求）。通知可显示解析结果、完成或失败信息，下载中可直接暂停或取消；Android 15 及以上达到系统 `dataSync` 后台时限时会自动安全暂停任务、落盘进度并发送恢复通知。锁屏后能否持续运行还受系统后台策略影响。再次启动应用时会尝试恢复已保存的未完成任务。
+- 底部导航保留下载、历史和设置页面状态。历史支持搜索、左右滑动分类和独立滚动位置。可按视频、图集、音频、已完成或失败筛选。点击封面打开媒体，点击正文查看详情，支持直接分享与长按菜单。
+- 从队列移除已结束任务与删除历史分别处理。清空历史或仅删除记录会保留下载文件。**选择“删除记录和文件”时仅按记录的产物清单（旧记录按生成器编号白名单）与确认列表精准删除任务文件及关联外挂字幕，保留目录内用户另存的其他文件及非空目录。** 删除的文件无法自动撤销。
 
 ## 外观与交互
 
@@ -56,22 +56,23 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 
 ### 保存位置
 
-默认目录为 `Download/Su Downloader`，默认开启按站点分类。相对路径的起点由“设置 → 存储与文件”控制。
+应用不再申请“所有文件访问权限（`MANAGE_EXTERNAL_STORAGE`）”，下载和后处理先在应用专属暂存目录完成后再原子发布。可在“设置 → 存储与文件”选择三种保存模式（默认开启按站点分类建子目录，同名冲突可选自动重命名、覆盖或跳过）：
 
-| 条件 | 相对路径的起点 |
+| 模式 | 保存行为与权限 |
 | --- | --- |
-| 默认设置、Android 11 以下，或公共存储授权不足 | 应用专属目录，无需授予所有文件访问权限 |
-| Android 11 及以上，开启“保存到公共下载目录”并授予“所有文件访问” | 共享存储根目录，默认写入公共 Download 下的 Su Downloader |
+| 公共媒体目录（默认） | Android 10 及以上通过 `MediaStore` 免权限写入（Android 7～9 按需申请传统外部存储写权限并触发媒体扫描）：实况照片与图文视频混排集合存 `DCIM/Su Downloader`（保障 vivo/iQOO 同目录同名 `JPG + MP4` 配对），纯视频存 `Movies/Su Downloader`，纯图片与 GIF 存 `Pictures/Su Downloader`，纯音频存 `Music/Su Downloader`，独立外挂字幕存 `Download/Su Downloader`。卸载应用不会删除已发布的公共媒体 |
+| 应用专属目录 | 保存在应用私有外部目录，不进入系统相册；卸载应用时会被系统一并清理 |
+| 自定义目录 | 通过系统目录选择器（SAF `ACTION_OPEN_DOCUMENT_TREE`）授权任意目标目录并持久化访问权限 |
 
-开启公共目录时，系统可能跳转到授权页。绝对路径按指定位置处理，仍须具有写入权限。可在“存储与文件”选择自动重命名、覆盖或跳过同名文件。默认自动重命名。卸载前请另行备份应用专属目录中的重要下载文件。
+“存储与文件”页面同时展示剩余空间、应用目录媒体与临时缓存占用，支持**一键导出应用目录中的旧文件到公共媒体目录**（自动重命名防覆盖并同步更新历史路径）及**清理临时文件与缩略图缓存**（保护队列中活动与暂停任务的暂存分片）。
 
-### 登录和凭证
+### 登录、凭证与隐私
 
 在“设置 → 网络与登录 → 登录账号与 Cookie”选择 YouTube、Bilibili、X、抖音、小红书或自定义站点，通过内置 WebView 登录。必要时点击“保存登录凭证”。抖音与小红书使用匹配本机 WebView 的桌面浏览器标识，抖音登录页使用宽视口显示扫码区域，可双指缩放。
 
-凭据保存到应用私有目录中的 Netscape 格式文件。支持完整属性读取的 WebView 可保留 HttpOnly、Secure、路径和过期时间，旧版本可获取的属性较少。下载进程使用独立的临时副本。Android 端没有桌面浏览器 Cookie 读取或外部 Cookie 文件导入入口。
+凭据保存在 `noBackupFilesDir/cookies/cookies.enc`，使用 Android Keystore 管理的 `AES-256-GCM` 密钥静态加密（启动时自动合并迁移旧明文 Cookie 并删除原件），并通过 `backup_rules.xml` 与 `data_extraction_rules.xml` 排除云备份与换机迁移。支持完整属性读取的 WebView 可保留 HttpOnly、Secure、路径和过期时间；解析与下载进程仅使用短期解密的临时快照并在结束时清理。Android 端没有桌面浏览器 Cookie 读取或外部 Cookie 文件导入入口。
 
-登录页显示本机凭证状态和 7 天内到期提示，实际登录状态仍以站点为准。按站点清除会尝试同步清理内置浏览器中的对应数据。若页面仍显示登录，请在站内确认。“清除已保存的 Cookie”会清理所有站点的本机凭证。
+登录页显示本机凭证状态和 7 天内到期提示，实际登录状态仍以站点为准。按站点清除会尝试同步清理内置浏览器中的对应数据。“清除已保存的 Cookie”会清理所有站点的本机加密凭证、快照与 WebView 状态。在“设置 → 隐私与安全”中可按需关闭打开新建面板时的剪贴板链接自动识别、关闭下载历史记录，或一键复制不含链接、账号、口令、Cookie 与本机路径的脱敏诊断摘要。
 
 ### 代理和排障
 
@@ -91,9 +92,9 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 
 仓库不分发 `tools/`、`local.properties`、密钥库和 APK。以下命令在仓库根目录的 PowerShell 中运行。
 
-1. 按 [env.bat](env.bat) 指定的位置准备 JDK 21、Android SDK 和 Gradle 9.7.1。脚本期望 JDK 位于 `android/tools/jdk/jdk-21.0.12.1+1`，Gradle 位于 `android/tools/gradle/gradle-9.7.1`，SDK 位于 `android/tools/android-sdk`。安装 SDK Platform 36、Build Tools 和 Platform Tools，检查本地 SDK 路径。
-2. 按 [Flutter 环境说明](../flutter_ui/README.md) 将[锁定版本](../flutter_ui/.flutter-version)的 SDK 放在 `android/tools/flutter`。首次解析依赖需要网络。
-3. [build.bat](build.bat) 先执行 Flutter 的 `pub get`，再将 Gradle 参数转给便携工具链。[settings.gradle.kts](settings.gradle.kts) 引用 Flutter 生成的集成文件。[仓库初始化脚本](gradle/flutter-repositories.init.gradle) 配置阿里云镜像、Flutter 镜像、Google 和 Maven Central 等依赖源。Gradle 缓存在 `android/tools/gradle-home/`。
+1. 按 [env.bat](env.bat) 指定的位置准备 JDK 21、Android SDK 和 Gradle 9.7.1。脚本优先使用便携工具链，JDK 位于 `android/tools/jdk/jdk-21.0.12.1+1`，Gradle 位于 `android/tools/gradle/gradle-9.7.1`，SDK 位于 `android/tools/android-sdk`。缺少对应工具时，脚本使用 `JAVA_HOME`、`ANDROID_HOME` 或 `ANDROID_SDK_ROOT`，Gradle 依次回退到 `gradlew.bat` 和 `PATH` 中的 `gradle`。请安装 SDK Platform 36、Build Tools 和 Platform Tools。
+2. 按 [Flutter 环境说明](../flutter_ui/README.md) 将[锁定版本](../flutter_ui/.flutter-version)的 SDK 放在 `android/tools/flutter`，或将 `flutter` 加入 `PATH`。首次解析依赖需要网络。
+3. [build.bat](build.bat) 先执行 Flutter 的 `pub get`，再调用 Gradle。[settings.gradle.kts](settings.gradle.kts) 引用 Flutter 生成的集成文件。[仓库初始化脚本](gradle/flutter-repositories.init.gradle) 配置阿里云镜像、Flutter 镜像、Google 和 Maven Central 等依赖源。若 `android/tools/gradle-home/` 已存在，脚本会优先用它作 Gradle 缓存。
 
 ### 调试和验证
 
@@ -107,7 +108,7 @@ Debug 额外支持 x86_64 模拟器，APK 位于 `android/app/build/outputs/apk/
 
 ### 签名和交付
 
-签名构建需要原有本地密钥库 `android/keystore/su-downloader.jks` 及对应凭据。通过安全渠道获取授权材料，勿提交、粘贴或打印密钥与口令。缺少发布密钥时仍可开发和测试 Debug 版本。
+签名构建需要原有本地密钥库 `android/keystore/su-downloader.jks` 及对应凭据。复制 [keystore.properties.example](keystore.properties.example) 为 `android/keystore.properties` 并在本地填写，或在没有该文件时设置示例所列的四个环境变量。勿提交、粘贴或打印密钥与口令。缺少配置或密钥库时，`.\android\build.bat :app:assembleRelease` 会生成 `app-release-unsigned.apk`，封装脚本会报错退出。
 
 ```powershell
 .\android\封装.bat
@@ -127,7 +128,7 @@ android/
 │   ├── build.gradle.kts                 应用身份、SDK、ABI、依赖和构建变体
 │   └── src/
 │       ├── main/java/com/su/downloader/
-│       │   ├── MainActivity.kt          FlutterActivity 入口
+│       │   ├── MainActivity.kt / ShareActivity.kt  主界面与系统分享透明入口
 │       │   ├── SuApp.kt                 共享服务、任务恢复与引擎初始化
 │       │   ├── data/                    DataStore、SQLite、凭据与恢复快照
 │       │   ├── engine/                  解析、下载队列、代理与媒体后处理

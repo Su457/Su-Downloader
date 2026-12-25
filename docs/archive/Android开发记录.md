@@ -1,11 +1,11 @@
 # Android 开发记录（归档）
 
-> 本文保留截至 2026-12-23 的开发和验证快照。现行说明见 [Android 指南](../../android/README.md)和[架构说明](../架构说明.md)。
+> 本文保留截至 2026-12-25 的开发和验证快照。现行说明见 [Android 指南](../../android/README.md)和[架构说明](../架构说明.md)。
 
 ## 记录基线
 
-- 2026-12-23 更新。已提交实现核对至代码提交 `5a08fe1`（当前分支 `codex/android-flutter-ui`）。
-- 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`；当前仓库版本配置已升至 `1.6.3` / `12`，数据与旧 Compose 包独立。
+- 2026-12-25 更新。已提交实现核对至代码提交 `37f4a0a`（当前分支 `codex/android-flutter-ui`）。
+- 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`（Debug 自 `37f4a0a` 起隔离为 `com.su.downloader.debug`）；当前仓库版本配置为 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
 - `v1.5.0` 的小红书集合媒体、统一代理分流、WebView/Coil/更新器代理覆盖和 vivo/iQOO 实况兼容仍为当前架构基础，发布提交为 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`。
@@ -404,6 +404,17 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 - 本地验证：在隔离临时目录通过本机 HTTP 服务提供无声 MP4，用桌面 yt-dlp 和 FFmpeg 按“GIF、视频、GIF”顺序验证下载与转换参数，得到两个 GIF 和一个 MP4。用户反馈可用，未记录具体真机样本、覆盖组合或 APK 校验值。
 - `5a08fe1`：集合 MP4 视频与 GIF 源流改走 `HttpURLConnection` 直链下载（仅 `.m3u8` 回退 `yt-dlp`），支持取消断连、进度节流（`nanoTime` 差值）与截断流重试；GraphQL 与 FxTwitter 补齐 `/tweet_video/`、`/tweet_video_thumb/` 路径 GIF 兜底及外层无媒体时的引用推文回退；统一 `moveFile` 安全保存并补齐 `downloadPhoto` 失败/异常 `.part` 清理。离线验证：Android `testDebugUnitTest` 162 项通过（0 失败、0 错误、0 跳过，`TwitterMediaTest` 19 项通过，含本地 `ServerSocket` 回环 HTTP 测试），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 未变动；未执行真机打包或线上 X 样本测试。
 
+### 系统分享、零权限公共存储、清单安全删文件、Cookie 加密与快捷自愈（2026-12-25）
+
+- `37f4a0a`：
+  - **构建与包名隔离**：签名凭据由 `android/app/build.gradle.kts` 迁至忽略的 `android/keystore.properties`（提供 `keystore.properties.example`、环境变量回退及无签名 Release 构建支持）；Debug 应用 ID 隔离为 `com.su.downloader.debug`；`env.bat` 与 `build.bat` 优先便携工具链并兼容系统环境回退。
+  - **系统分享直接下载**：新增透明 `ShareActivity`、`ShareLinks`、`ShareSession` 与独立 `/share` 路由（`SharePage`），净化外部 `ACTION_SEND` Intent 并提取最多 16 条公开 HTTP(S) 链接，支持单链接一键后台下载返回或预览选参。
+  - **零权限 `MediaStore` 公共存储与实况保护**：移除 `MANAGE_EXTERNAL_STORAGE`；新增 `StoragePolicy`、`StoragePublisher` 与 `StorageMaintenance`，先在应用私有 `.staging/<taskId>` 完成下载与后处理再原子发布（实况与混排入 `DCIM/Su Downloader` 并预留校验 vivo `JPG + MP4` 共享基础名，纯视频入 `Movies`，纯图/GIF 入 `Pictures`，纯音频入 `Music`，外挂字幕入 `Download`），同时支持应用专属目录、SAF 自定义目录、空间统计、临时缓存清理与旧私有媒体一键导出至公共媒体库。
+  - **历史库 v2 与清单防误删**：`HistoryDb` 升级至 v2（新增 `media_id`、`output_files_json` 及索引）；`HistoryFilePlan` 移除 `deleteRecursively()`，仅按产物清单或生成器白名单结合 `confirmedFiles` 删除任务文件并保留用户其他文件；`file_paths.xml` 移除 `<root-path>` 与根级 `<files-path>`。
+  - **Cookie 加密与隐私控制**：`CookieCipher` + `CookieStore` 将凭据迁入 `noBackupFilesDir/cookies/cookies.enc`（Android Keystore `AES-256-GCM` 静态加密、自动迁移旧明文并支持 `.bak` 原子替换恢复），新增 `backup_rules.xml` 与 `data_extraction_rules.xml` 排除云备份和换机迁移，新增 `clipboardAutoDetect`、`saveHistory` 开关与 `DiagnosticReport` 脱敏诊断复制。
+  - **快捷操作、失败自愈与服务超时保护**：已完成任务卡新增 `播放`/`查看`、`分享`（单/多文件 `ACTION_SEND_MULTIPLE`）、`打开目录`/`存入相册` 及 `更多操作` 菜单；失败卡片按诊断展示重新登录、清缓存重新解析、更新引擎等自愈入口；`DownloadService` 重写 Android 15+ `onTimeout` 安全暂停落盘，通知权限改为按需请求。
+- 离线与构建验证（2026-12-25，`37f4a0a`）：Android `testDebugUnitTest` **189 项通过**（21 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **54 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` 与签名 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 APK Signature Scheme v2 校验）均通过。真机覆盖安装、vivo `DCIM` 实况相册识别与跨应用分享回归待实测。
+
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
 核验时间为 2026-12-21，仅使用现存产物与测试报告，没有重新构建或运行测试。
@@ -477,6 +488,7 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-22 22:19 | `6634ca4` | `WebViewProxyPolicy` 改为按需租约制，`ProxyPolicy` 补齐国内字节系直连并改用作用域 `ProxySelector` 修复冷启动污染，`DouyinWebResolver` 新增静默验证空壳双采样提前重载与 `Log.i` 耗时日志。 |
 | 2026-12-23 00:22 | `67740b4` | 修复 X 多 GIF 误识别及混排漏下载，按清单逐项匹配、转换和校验，同步更新 Flutter 筛选、任务恢复与历史格式。 |
 | 2026-12-23 01:38 | `5a08fe1` | 优化 X 集合 MP4 直链下载（仅 `.m3u8` 回退 `yt-dlp`），补充 GIF 路径兜底、引用推文媒体回退、`moveFile` 安全保存与 `.part` 清理，并完善回环 HTTP 与解析回归测试。 |
+| 2026-12-25 10:41 | `37f4a0a` | 接入系统分享 `ShareActivity`（`/share`）、零权限 `MediaStore`/SAF 暂存发布与 `DCIM` vivo 实况配对保护、`HistoryDb` v2 清单精准防误删、`noBackup` AES-256-GCM Cookie 静态加密与备份排除、完成态快捷操作/分享、失败自愈诊断、Android 15+ `DownloadService.onTimeout` 保护，以及签名凭据外置和 `com.su.downloader.debug` 隔离。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

@@ -11,7 +11,7 @@ UI reference: FlClash v0.9.2, commit `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7`.
 
 ## Implementation and delivery timeline
 
-Updated 2026-12-23 against the committed code at `67740b4`.
+Updated 2026-12-25 against the committed code at `37f4a0a`.
 
 | Date | Commit | Implementation |
 | --- | --- | --- |
@@ -35,6 +35,8 @@ Updated 2026-12-23 against the committed code at `67740b4`.
 | 2026-12-22 | `c390c73` | Switched Douyin short-link resolution to manual hop-by-hop preflight (early stop for HD/gallery, bounded HTML capture and reuse for fast mode with 4s/6s timeouts), reused cached mobile fallback during download resolve, and passed canonical URLs on one-shot HD re-parse. |
 | 2026-12-22 | `6634ca4` | Converted `WebViewProxyPolicy` to a lease-based controller (enabling WebView proxy only for overseas login), added domestic ByteDance CDN/SDK bypass suffixes and switched `ProxyPolicy.withUpdateProxy` to a scoped `ProxySelector` to eliminate cold-start Chromium proxy poisoning, added double-sampled early reload (`silentVerifyShell`) for Douyin desktop silent-verify shells, and upgraded `DouyinTiming`/`WebViewWarmUp` logs to `Log.i`. |
 | 2026-12-23 | `67740b4` | Separated GIF and video counts in X collections. The new-task sheet supports `GIF_ONLY` and per-file compression. Kotlin matches selected items by media identity and preserves their original numbering across retries. |
+| 2026-12-23 | `5a08fe1` | Switched X collection MP4 video and GIF sources to direct HTTP streaming (falling back to `yt-dlp` only for `.m3u8`), added `/tweet_video/` GIF fallback, quoted-tweet media fallback, shared `moveFile` atomic save and `.part` cleanup. |
+| 2026-12-25 | `37f4a0a` | Added transparent system-share `ShareActivity` (`/share`), zero-all-files-permission stage-then-publish `MediaStore`/SAF storage (`DCIM` vivo `JPG+MP4` shared-stem reservation, space stats, temp cleanup, legacy private export), `HistoryDb` v2 manifest-based safe file deletion & tightened `FileProvider`, `noBackup` AES-256-GCM encrypted `CookieStore` with backup/transfer exclusion rules and privacy toggles/sanitized diagnostics, completed-card quick media/share actions, failed-card diagnosis recovery (`reparse`), Android 15+ `DownloadService.onTimeout` protection, externalized `keystore.properties` signing, and isolated `com.su.downloader.debug`. |
 
 ## Current integration
 
@@ -60,11 +62,14 @@ record](../Android开发记录.md), and the [Flutter README](../../../flutter_ui
 
 From `8442813`, `android/封装.bat` invokes the signed Android Release build,
 reads its output metadata and writes `android/dist/SuDownloader-Flutter-v<version>.apk`.
-The current version configuration is `1.6.3` / `12`. Release keeps the
+The current version configuration is `1.6.3` / `12` (signing credentials read
+from ignored local `android/keystore.properties` or `SU_KEYSTORE_*` environment
+variables, with unsigned Release fallback). Release keeps the
 `com.su.downloader.preview` application ID and former preview signing key,
 with the launcher label `Su Downloader`. This permits in-place upgrades of
-the previously installed Flutter app. The original Compose GitHub `v1.6.0`
-package `com.su.downloader` and its application data remain separate.
+the previously installed Flutter app. Debug uses `com.su.downloader.debug`, and
+the original Compose GitHub `v1.6.0` package `com.su.downloader` and its
+application data remain separate.
 
 The rollback baseline and October preview checks above are historical
 records. The tagged preview build instructions in the two linked October
@@ -110,5 +115,11 @@ reports refer to the build variants available at those commits.
   `ServerSocket` HTTP checks for direct MP4, HTTP 403, invalid payloads,
   truncated stream retry cleanup, photo overwrite and `moveFile`) and
   `:app:lintDebug` passed with zero errors/warnings and zero findings in the
-  modified files. `flutter_ui/` is unchanged since `67740b4`. Live X device
-  testing, `.m3u8` fallback and APK packaging remain open.
+  modified files. `flutter_ui/` is unchanged since `67740b4`.
+- For `37f4a0a` (2026-12-25), 189 Android unit tests (`0` failures, `0` errors,
+  `0` skipped across 21 suites), 54 Flutter widget/unit tests, 28 Douyin JS
+  tests, `flutter analyze --no-pub lib test` (0 issues), `:app:lintDebug`, and
+  signed `:app:assembleRelease` (R8, resource shrinking, `:app:lintVitalRelease`,
+  and APK Signature Scheme v2 verification) all passed. Real-device vivo/iQOO
+  `DCIM/Su Downloader` Live Photo gallery recognition, cross-app system share,
+  in-place upgrade migration and live overseas site regression remain open.

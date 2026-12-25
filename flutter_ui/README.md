@@ -4,7 +4,7 @@ This module supplies the Android interface. Kotlin owns downloads, persistence, 
 
 ## SDK and setup
 
-[.flutter-version](.flutter-version) pins Flutter **3.47.6**, which bundles Dart **3.13.5**. [pubspec.yaml](pubspec.yaml) declares the compatible Dart range and local packages. The Android build expects the SDK at `android/tools/flutter`. On a fresh checkout, run these commands in PowerShell from the repository root after preparing the [Android toolchain](../android/README.md).
+[.flutter-version](.flutter-version) pins Flutter **3.47.6**, which bundles Dart **3.13.5**. [pubspec.yaml](pubspec.yaml) declares the compatible Dart range and local packages. The Android build prefers `android/tools/flutter` and falls back to `flutter` on `PATH`. On a fresh checkout, run these commands in PowerShell from the repository root after preparing the [Android toolchain](../android/README.md).
 
 ```powershell
 $tag = (Get-Content -Raw .\flutter_ui\.flutter-version).Trim()
@@ -16,7 +16,7 @@ The [build script](../android/build.bat) loads the portable environment, runs `f
 
 ## UI and native bridge
 
-[main.dart](lib/main.dart) defers the first frame while loading native settings and dynamic colors. Timeouts and a retry screen handle initialization failures. The UI sends derived window colors back to Android via `syncLaunchTheme`. The three main pages stay mounted when switching tabs. Recreating the activity reconnects the UI to the application-owned queue.
+[main.dart](lib/main.dart) defers the first frame while loading native settings and dynamic colors. Timeouts and a retry screen handle initialization failures. The UI sends derived window colors back to Android via `syncLaunchTheme`. The three main pages stay mounted when switching tabs. Recreating the activity reconnects the UI to the application-owned queue. When launched via `ShareActivity` at initial route `/share`, `SuDownloaderApp` mounts only [share_page.dart](lib/pages/share_page.dart) over a transparent window without building the home navigation tree or overwriting launch theme cache.
 
 [NativeApi](lib/native_api.dart) and [FlutterBridge](../android/app/src/main/java/com/su/downloader/platform/FlutterBridge.kt) share two channels. The revision counter belongs to the native bridge instance.
 
@@ -29,14 +29,14 @@ On startup or reconnection, Dart subscribes to events and requests a snapshot. I
 
 - **Parsing.** The [new-task sheet](lib/pages/new_task_sheet.dart) passes the current parse generation with `enqueue`. Dart clears draft options when the generation changes. [DownloadActions](../android/app/src/main/java/com/su/downloader/platform/DownloadActions.kt) rejects stale or duplicate submissions.
 - **X collections.** For `TWITTER_MEDIA`, [media options](lib/media_options.dart) count GIFs separately from photos and videos. `GIF_ONLY` selects animated GIFs and `MOTION_ONLY` selects ordinary videos. The GIF size target applies to each file. Other gallery backends can already include GIFs in `imageCount`; do not add `gifCount` to their totals.
-- **Task and file actions.** Queue actions use `taskId`. History actions use the numeric record ID. For deletion, `withFiles` is a separate user choice. Kotlin looks up the stored path and checks for active use before deleting files. Clearing finished history preserves the media.
+- **Task and file actions.** Queue actions use `taskId` (`pause`, `resume`, `cancel`, `retry`, `reparse`, `remove`, `open`, `share`, `saveToGallery`, `folder`). Completed cards display direct media buttons (`播放`/`查看`, `分享`, `打开目录`/`存入相册`) and move `retry`/`remove` into a visible `更多操作` menu while keeping long-press menus; failed cards render contextual diagnosis actions (`重新登录`, `重新解析`, `检查引擎更新`, `检查代理`, `存储设置`). History actions use the numeric record ID. For deletion, `withFiles` sends the previewed `confirmedFiles` list to native manifest/whitelist deletion (`HistoryFilePlan`), preserving unrelated user files. Clearing finished history preserves the media.
 - **Login.** The [login page](lib/pages/login_page.dart) embeds an Android WebView. A per-view channel, `com.su.downloader/login/<id>`, handles status, save, reload and back. The UI receives credential summaries. Keep raw cookies out of Dart, test output and logs. Use `clearSiteCookies` for one site and reserve `clearCookies` for a confirmed global clear.
 
 ## Packaging and upgrades
 
 With the original signing materials available locally, run `.\android\封装.bat` from the repository root. The [packaging script](../android/封装.bat) reads the release version from Gradle output metadata and copies the signed APK to `android/dist/SuDownloader-Flutter-v<versionName>.apk`.
 
-The launcher displays `Su Downloader`. Release retains the Flutter preview ID `com.su.downloader.preview` and signing identity so compatible in-place updates preserve app data. Do not uninstall or clear data before upgrading. The old Compose release used `com.su.downloader` with separate storage. Debug also uses this base ID, so use a separate emulator to avoid installation conflicts.
+The launcher displays `Su Downloader`. Release retains the Flutter preview ID `com.su.downloader.preview` and signing identity so compatible in-place updates preserve app data. Do not uninstall or clear data before upgrading. The old Compose release used `com.su.downloader` with separate storage. Debug uses `com.su.downloader.debug` and has its own app data.
 
 ## Checks
 
@@ -67,29 +67,27 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `5a08fe1` (2026-12-23).
+> Snapshot of the implementation and test results at `37f4a0a` (2026-12-25).
 
 The three destinations (downloads, history, settings) stay mounted under
-`NavigationDock` with configurable fade/slide transition animations. Appearance
-settings cover theme mode, AMOLED pure-black, up to 32 saved custom theme
-colors, 4 color styles, Material You dynamic color, 3 glass modes, `0.85`–`1.4`
-text scaling and mini screen previews. History uses its own `PageView` and
-scrolling segmented control with a stretchy indicator, preserving search state
-and each category's scroll position. Download and history cards share the
-long-press menu; the new-task sheet restores a single-line URL field with a
-paste button, optional clipboard link suggestion when empty, a categorized
-`_ParseFailureCard` with contextual quick actions and expandable details, and
-a one-shot HD re-parse button for Douyin fast-mode video results. Login pages
-show per-site local credential status, expiry warnings, scoped clearing and use
-`EagerGestureRecognizer` so WebView drags and pinch-zoom do not trigger page
-back gestures. The current Flutter/Android version configuration is `1.6.3+12`.
+`NavigationDock` with configurable fade/slide transition animations, while
+`/share` serves the standalone transparent system-share bottom sheet
+(`SharePage`) for instant background enqueue or `NewTaskSheet` preview.
+Appearance settings cover theme mode, AMOLED pure-black, up to 32 saved custom
+theme colors, 4 color styles, Material You dynamic color, 3 glass modes,
+`0.85`–`1.4` text scaling and mini screen previews. Settings add three zero-all-files-permission
+storage modes (`public` MediaStore, `private`, `custom` SAF tree) with space
+stats, temp cleanup and legacy private-file export, plus a `隐私与安全` group
+(`clipboardAutoDetect`, `saveHistory`, sanitized `exportDiagnostics`). Completed
+and failed cards expose direct media/share/recovery controls. The current
+Flutter/Android version configuration remains `1.6.3+12` (with `appVersion`
+read dynamically from native `BuildConfig.VERSION_NAME`).
 
 For the implementation timeline, legacy Compose removal, rollback packages and
 verified checks, see [Flutter migration](../docs/archive/development/android-flutter-migration.md),
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
 and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`5a08fe1` (2026-12-23). `flutter_ui/` is unchanged since `67740b4` (46 Flutter
-tests and `dart analyze lib test` passed there). At `5a08fe1`, 162 Android unit
-tests and `:app:lintDebug` passed with zero errors/warnings. Earlier Douyin JS
-and device checks apply to the revisions listed in the migration record.
+`37f4a0a` (2026-12-25), where 189 Android unit tests, 54 Flutter tests, 28
+Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
+`:app:lintDebug` passed.

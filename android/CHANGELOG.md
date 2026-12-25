@@ -2,9 +2,17 @@
 
 本文件记录 Android 客户端的用户可见变化。当前仓库版本配置为 `1.6.3`（`versionCode = 12`），Flutter 正式构建沿用原预览应用身份（`com.su.downloader.preview`）。最近可追溯的 GitHub 发布为 2026-08-30 的旧 Compose `v1.6.0`（`com.su.downloader`）。
 
-## 1.6.3（2026-12-21 至 2026-12-23，本地 Flutter 正式构建配置）
+## 1.6.3（2026-12-21 至 2026-12-25，本地 Flutter 正式构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `5a08fe1` 的已提交变化。
+本节汇总 `d070623`（`844e481` 文档同步）之后至 `37f4a0a` 的已提交变化。
+
+### 系统分享、公共存储与安全体验（`37f4a0a`）
+
+- **系统分享直接下载**：新增透明 `ShareActivity`（`ACTION_SEND` `text/plain`）、`ShareLinks`、`ShareSession` 与独立 Flutter `/share` 路由（`SharePage`），净化外部 Intent 防止注入引擎/路由参数，提取最多 16 条公开 HTTP(S) 链接；单链接支持一键「下载并返回」（后台解析入队并通过通知反馈进度）或「先预览，选择下载内容」，多链接支持选择目标预览下载。
+- **零权限 `MediaStore` 公共存储与实况保护**：移除 `MANAGE_EXTERNAL_STORAGE` 全文件访问权限（Android 7～9 仅在公共模式下按需申请 `WRITE_EXTERNAL_STORAGE` 并触发 `MediaScannerConnection`）；新增 `StoragePolicy`、`StoragePublisher` 与 `StorageMaintenance`，所有任务先在应用私有 `.staging/<taskId>` 完成下载与后处理再原子发布。公共媒体模式默认按类型分流：实况照片与混排集合写入 `DCIM/Su Downloader`（对 vivo/iQOO `JPG + MP4` 双文件预留同一可用基础文件名并校验提交后名称，防止单侧重命名破坏配对；保留 Motion Photo `_MP` 后缀），纯视频写入 `Movies/Su Downloader`，纯图片与 GIF 写入 `Pictures/Su Downloader`，纯音频写入 `Music/Su Downloader`，独立外挂字幕写入 `Download/Su Downloader`。支持切换应用专属目录、SAF 自定义目录（`ACTION_OPEN_DOCUMENT_TREE` 持久化授权），并提供空间占用统计、保护活动/暂停任务的临时文件清理及一键导出旧私有目录文件至公共媒体库（同步迁移历史记录路径）。
+- **历史库 v2 与清单精准防误删**：`HistoryDb` 无损升级至 v2（新增 `media_id`、`output_files_json` 及索引）；重构 `HistoryFilePlan` 与 `DownloadActions.deleteHistory`，彻底移除 `deleteRecursively()`，仅按产物清单（旧图集记录按生成器命名白名单）及弹窗确认列表（`confirmedFiles`）删除任务文件与同名字幕，校验真实父目录防止符号链接越界，非空图集目录及用户自行放入的文件完整保留；`file_paths.xml` 移除 `<root-path>` 与根级 `<files-path>`。
+- **Cookie 静态加密、备份隔离与隐私控制**：新增 `CookieCipher` 并将凭据迁至 `noBackupFilesDir/cookies/cookies.enc`，采用 Android Keystore `AES-256-GCM` 静态加密（自动合并清理旧明文 `cookies.txt`/`.bak`，兼容 Windows 原子替换与 `.bak` 加密恢复），解析与下载仅使用 `cacheDir/yt-cookie-snapshots` 短期快照；新增 `backup_rules.xml` 与 `data_extraction_rules.xml` 排除应用数据（含代理凭据、Cookie、WebView、历史与恢复文件）进入云备份或换机迁移；设置页新增「隐私与安全」分组（`clipboardAutoDetect` 新建面板剪贴板自动识别开关、`saveHistory` 历史记录开关及 `DiagnosticReport` 不含 URL/凭据/路径的一键脱敏诊断复制）。
+- **完成卡片快捷操作、失败自愈与后台/构建加固**：已完成任务卡展示直接操作按钮（`播放`/`查看`、`分享` 单文件与最多 18 项 `ACTION_SEND_MULTIPLE` 多文件分享、`打开目录` 或私有文件 `存入相册`）及右上角显式 `更多操作` 菜单（历史页同步支持分享）；失败任务卡复用扩展后的分类诊断提供 `重新登录`、`重新解析`（清理解析缓存刷新过期直链）、`检查引擎更新`、`检查代理` 与 `存储设置` 按钮；`DownloadService` 重写 Android 15+ `onTimeout` 在达到系统 `dataSync` 后台时限时安全暂停并落盘队列；通知权限改为用户首次发起解析/入队或开启通知开关时按需请求；构建配置将签名凭据外置至忽略的 `android/keystore.properties`（提供 `keystore.properties.example`、环境变量回退与无签名 Release 支持），Debug 包名隔离为 `com.su.downloader.debug`，`env.bat`/`build.bat` 支持便携工具链优先与系统环境回退。
 
 ### 解析与网络
 
@@ -28,10 +36,11 @@
 - 分批验证：`5b3ecb5`、`5fc7b96` 与 `aa1671f` 均已通过各自阶段的 Android 与 Flutter 离线测试。
 - 2026-12-22 在 `6634ca4` 上执行离线验证与真机抖音实测：Android `testDebugUnitTest` **153 项通过**（0 失败）、`lintDebug` **0 错误 0 警告**、Douyin JS 单测 **28 项通过**；签名 Release APK 覆盖安装至测试机（`com.su.downloader.preview`，保留用户数据，`base.apk` SHA-256 `ad2ae2f5...`），在应用内代理持续开启下抖音冷/热高清解析均通过（`ready:loading, render:0` 与 `yt-dlp` 更新报错归零）。
 - `67740b4` 的离线验证：Android `testDebugUnitTest` **158 项通过**，Flutter `flutter test --no-pub` **46 项通过**，`dart analyze lib test` 未发现问题。本地无声 MP4 样例验证了两项动图转 GIF、普通视频保留 MP4。
-- `5a08fe1` 的离线验证：Android `testDebugUnitTest` **162 项通过**（0 失败、0 错误、0 跳过，15 个测试套，`TwitterMediaTest` 19 项通过），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 自 `67740b4` 起未变动；真机打包与线上 X 样本回归仍待完成。
-- 待补充：X / YouTube / TikTok 等外网站点真机回归与 GitHub Release 资产。
+- `5a08fe1` 的离线验证：Android `testDebugUnitTest` **162 项通过**（0 失败、0 错误、0 跳过，15 个测试套，`TwitterMediaTest` 19 项通过），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 自 `67740b4` 起未变动。
+- 2026-12-25 在 `37f4a0a` 上执行全量离线验证：Android `testDebugUnitTest` **189 项通过**（0 失败、0 错误、0 跳过，21 个测试套，新增 `ShareLinksTest`、`StoragePolicyTest`、`HistoryDbMigrationTest`、`HistoryFilePlanTest`、`EncryptedCookieStoreTest`、`DiagnosticReportTest` 并扩展 `UiBridgeContractTest` 与 `DownloadServiceTest`）；Flutter `flutter test --no-pub` **54 项通过**（新增 `share_page_test.dart` 及快捷操作、失败自愈、存储模式与剪贴板隐私开关用例）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 与 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 v2 签名校验）均通过。
+- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享跨应用交互、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 
