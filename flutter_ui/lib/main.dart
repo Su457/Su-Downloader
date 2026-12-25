@@ -113,7 +113,7 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
   void _cacheLaunchTheme(Data settings, ThemeData light, ThemeData dark) {
     if (!widget.api.connect) return;
     final data = <String, dynamic>{
-      'mode': settings.text('themeMode', 'dark'),
+      'mode': settings.text('themeMode', 'system'),
       'lightBackground': light.scaffoldBackgroundColor.toARGB32(),
       'darkBackground': dark.scaffoldBackgroundColor.toARGB32(),
     };
@@ -207,10 +207,10 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
           ],
           theme: lightTheme,
           darkTheme: darkTheme,
-          themeMode: switch (settings.text('themeMode', 'dark')) {
+          themeMode: switch (settings.text('themeMode', 'system')) {
             'light' => ThemeMode.light,
-            'system' => ThemeMode.system,
-            _ => ThemeMode.dark,
+            'dark' => ThemeMode.dark,
+            _ => ThemeMode.system,
           },
           themeAnimationDuration: Duration.zero,
           builder: (context, child) {

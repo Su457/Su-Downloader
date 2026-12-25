@@ -13,7 +13,7 @@ data class AppConfig(
     val defaultFormat: String = "mp4",
     /** 新建任务的默认下载内容:VIDEO / VIDEO_SUBS / AUDIO / MP3 */
     val defaultContentType: String = "VIDEO",
-    val autoUpdateYtdlp: Boolean = true,
+    val autoUpdateYtdlp: Boolean = false,
     val maxConcurrent: Int = 2,
     val retries: Int = 3,
     // 与用户桌面版配置一致:默认按站点分类建文件夹
@@ -29,10 +29,10 @@ data class AppConfig(
     val proxyType: String = "http",
     val proxyUrl: String = "",
     // advanced
-    val douyinParseMode: String = DOUYIN_PARSE_MODE_HD,
+    val douyinParseMode: String = DOUYIN_PARSE_MODE_FAST,
     val ytDlpArgs: String = "",
     // appearance
-    val themeMode: String = "dark",
+    val themeMode: String = "system",
     val themePreset: Int = 0,
     val dynamicColor: Boolean = false,
     // Flutter appearance additions; existing keys remain readable by the old UI.
@@ -74,8 +74,8 @@ data class AppConfig(
         const val DOUYIN_PARSE_MODE_HD = "hd"
         const val DOUYIN_PARSE_MODE_FAST = "fast"
         val DOUYIN_PARSE_MODE_CHOICES = listOf(
-            DOUYIN_PARSE_MODE_HD to "高清优先",
             DOUYIN_PARSE_MODE_FAST to "极速优先（720p）",
+            DOUYIN_PARSE_MODE_HD to "高清优先",
         )
         val QUALITY_CHOICES = listOf("best", "2160", "1440", "1080", "720", "480")
         val QUALITY_LABELS = mapOf(

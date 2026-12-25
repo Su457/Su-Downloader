@@ -10,6 +10,17 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class OnboardingConfigTest {
+    @Test fun freshInstallDefaultsMatchRecommendedBehavior() {
+        val defaults = AppConfig()
+        assertEquals(AppConfig.DOUYIN_PARSE_MODE_FAST, defaults.douyinParseMode)
+        assertEquals("system", defaults.themeMode)
+        assertFalse(defaults.autoUpdateYtdlp)
+        val ui = defaults.toUi()
+        assertEquals(AppConfig.DOUYIN_PARSE_MODE_FAST, ui["douyinParseMode"])
+        assertEquals("system", ui["themeMode"])
+        assertEquals(false, ui["autoUpdateYtdlp"])
+    }
+
     @Test fun languageDefaultsToSystemAndAcceptsOnlySupportedStrings() {
         assertEquals("system", AppConfig().toUi()["appLanguage"])
         val prefs = mutablePreferencesOf()

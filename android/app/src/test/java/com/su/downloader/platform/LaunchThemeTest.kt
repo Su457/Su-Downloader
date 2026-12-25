@@ -15,6 +15,7 @@ class LaunchThemeTest {
         assertEquals(system.darkBackground, system.background(true))
     }
     @Test fun systemModeClearsTheApplicationNightOverride() {
+        assertEquals("system", LaunchColors().mode)
         assertEquals(UiModeManager.MODE_NIGHT_NO, LaunchColors("light").applicationNightMode())
         assertEquals(UiModeManager.MODE_NIGHT_YES, LaunchColors("dark").applicationNightMode())
         assertEquals(UiModeManager.MODE_NIGHT_AUTO, LaunchColors("system").applicationNightMode())

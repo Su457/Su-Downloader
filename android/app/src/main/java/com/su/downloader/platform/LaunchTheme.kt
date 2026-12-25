@@ -10,7 +10,7 @@ import androidx.core.view.WindowCompat
 
 /** A derived display cache only; DataStore remains the source of appearance settings. */
 internal data class LaunchColors(
-    val mode: String = "dark",
+    val mode: String = "system",
     val lightBackground: Int = 0xFFEEEEEF.toInt(),
     val darkBackground: Int = 0xFF131315.toInt(),
 ) {
@@ -45,7 +45,7 @@ internal object LaunchTheme {
     private fun read(context: Context): LaunchColors {
         val prefs = context.getSharedPreferences(CACHE, Context.MODE_PRIVATE)
         return LaunchColors(
-            prefs.getString("mode", "dark") ?: "dark",
+            prefs.getString("mode", "system") ?: "system",
             prefs.getInt("light", 0xFFEEEEEF.toInt()),
             prefs.getInt("dark", 0xFF131315.toInt()),
         )

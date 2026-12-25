@@ -142,7 +142,7 @@ class _AppearancePageState extends State<AppearancePage> {
       content.add(
         PreviewChoiceGroup<String>(
           info: Info(label: localizedLabel(context, '主题模式'), glyph: AppGlyphs.sun),
-          value: config.text('themeMode', 'dark'),
+          value: config.text('themeMode', 'system'),
           choices: [
             PreviewChoice(
               value: 'system',

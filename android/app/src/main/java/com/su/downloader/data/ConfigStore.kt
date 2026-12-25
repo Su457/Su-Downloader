@@ -75,7 +75,7 @@ class ConfigStore(private val context: Context) {
             defaultQuality = p[Keys.defaultQuality] ?: "best",
             defaultFormat = p[Keys.defaultFormat] ?: "mp4",
             defaultContentType = p[Keys.defaultContentType] ?: "VIDEO",
-            autoUpdateYtdlp = p[Keys.autoUpdateYtdlp] ?: true,
+            autoUpdateYtdlp = p[Keys.autoUpdateYtdlp] ?: false,
             maxConcurrent = (p[Keys.maxConcurrent] ?: 2).coerceIn(1, 10),
             retries = (p[Keys.retries] ?: 3).coerceIn(0, 20),
             autoClassify = p[Keys.autoClassify] ?: true,
@@ -92,10 +92,10 @@ class ConfigStore(private val context: Context) {
             autoResumeOnNetwork = p[Keys.autoResumeOnNetwork] ?: true,
             douyinParseMode = p[Keys.douyinParseMode]?.takeIf {
                 it in setOf(AppConfig.DOUYIN_PARSE_MODE_HD, AppConfig.DOUYIN_PARSE_MODE_FAST)
-            } ?: AppConfig.DOUYIN_PARSE_MODE_HD,
+            } ?: AppConfig.DOUYIN_PARSE_MODE_FAST,
             ytDlpArgs = p[Keys.ytDlpArgs] ?: "",
             appLanguage = p[Keys.appLanguage]?.takeIf { it in AppConfig.APP_LANGUAGES } ?: "system",
-            themeMode = p[Keys.themeMode] ?: "dark",
+            themeMode = p[Keys.themeMode] ?: "system",
             themePreset = p[Keys.themePreset] ?: 0,
             dynamicColor = p[Keys.dynamicColor] ?: false,
             themeSeed = p[Keys.themeSeed],

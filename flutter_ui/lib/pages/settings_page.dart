@@ -16,7 +16,15 @@ class SettingSpec {
 
   bool enabled(Data config) => config.flag(
     key,
-    const ['clipboardAutoDetect', 'saveHistory', 'autoResumeOnNetwork'].contains(key),
+    const [
+      'autoClassify',
+      'subtitleEmbed',
+      'notifyOnComplete',
+      'persistentProgress',
+      'clipboardAutoDetect',
+      'saveHistory',
+      'autoResumeOnNetwork',
+    ].contains(key),
   );
 }
 
@@ -110,7 +118,7 @@ const settingGroups = <String, List<SettingSpec>>{
       'douyinParseMode',
       '抖音视频解析',
       'choice',
-      choices: [('hd', '高清优先'), ('fast', '极速优先（720p）')],
+      choices: [('fast', '极速优先（720p）'), ('hd', '高清优先')],
     ),
     SettingSpec('maxConcurrent', '同时下载数量', 'number', hint: '1–10'),
     SettingSpec('retries', '失败重试次数', 'number', hint: '0–20'),
