@@ -7,10 +7,19 @@ import androidx.core.app.NotificationManagerCompat
 import com.su.downloader.SuApp
 import com.su.downloader.data.model.AppConfig
 
-/** One explicit user confirmation per incoming share. All calls are on the platform thread. */
+internal fun shouldAutoDownloadShare(
+    config: AppConfig,
+    urls: List<String>,
+    accepted: Boolean,
+    sdk: Int,
+    hasWritePermission: Boolean,
+): Boolean = config.shareMode == "quick" && urls.size == 1 && !accepted &&
+    (sdk >= 29 || !config.usePublicStorage || hasWritePermission)
+
+/** At most one submission per incoming share. All calls are on the platform thread. */
 internal class ShareSession(
     private val context: Context,
-    private val urls: List<String>,
+    val urls: List<String>,
     alreadyAccepted: Boolean = false,
 ) {
     val actions = DownloadActions(context, isShare = true)
@@ -37,6 +46,7 @@ internal class ShareSession(
             }
         }
         return mapOf("urls" to urls, "notifications" to notifications,
+            "mode" to config.shareMode, "shareMode" to config.shareMode,
             "directory" to directory, "accepted" to accepted)
     }
 
@@ -55,6 +65,12 @@ internal class ShareSession(
         actions.parse(url, autoDownload = true)
         accepted = true
         return true
+    }
+
+    fun downloadAll(selectedUrls: List<String>): Int {
+        check(!accepted) { "分享已处理" }
+        require(selectedUrls.isNotEmpty() && selectedUrls.all { it in urls }) { "请选择分享中的作品链接" }
+        return SuApp.instance.batchParseCoordinator.enqueueAll(selectedUrls.distinct()).also { accepted = true }
     }
 
     suspend fun enqueue(options: Map<String, Any?>, generation: Long): String {

@@ -142,6 +142,16 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('clearCookies', '清除已保存的 Cookie', 'action'),
   ],
   '通知与后台': [
+    SettingSpec(
+      'shareMode',
+      '系统分享方式',
+      'choice',
+      choices: [
+        ('sheet', '快捷确认面板'),
+        ('preview', '自动解析预览'),
+        ('quick', '极速后台直下'),
+      ],
+    ),
     SettingSpec('notifyOnComplete', '下载完成通知', 'bool'),
     SettingSpec('persistentProgress', '常驻进度通知', 'bool'),
   ],
@@ -726,6 +736,21 @@ class AboutPage extends StatelessWidget {
         SurfaceCard(
           child: Text(
             'Su Downloader $version\nAndroid Flutter 界面\n下载引擎：yt-dlp / FFmpeg',
+          ),
+        ),
+        SurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('免责声明', style: AppTextStyle.headline.of(context)),
+              const SizedBox(height: 8),
+              const SelectableText(
+                '1. 本应用为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，与任何第三方平台均无隶属或合作关系。\n'
+                '2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n'
+                '3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n'
+                '4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。',
+              ),
+            ],
           ),
         ),
         SurfaceCard(

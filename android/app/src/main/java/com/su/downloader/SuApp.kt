@@ -15,7 +15,9 @@ import com.su.downloader.engine.ProxyPolicy
 import com.su.downloader.engine.QueueManager
 import com.su.downloader.engine.WebViewProxyPolicy
 import com.su.downloader.engine.YdlEngine
+import com.su.downloader.platform.BatchParseCoordinator
 import com.su.downloader.service.DownloadService
+import io.flutter.embedding.engine.FlutterEngineGroup
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -35,6 +37,8 @@ class SuApp : Application(), ImageLoaderFactory {
         private set
 
     val downloadActions by lazy { com.su.downloader.platform.DownloadActions(this) }
+    internal val batchParseCoordinator by lazy { BatchParseCoordinator(this) }
+    val flutterEngineGroup: FlutterEngineGroup by lazy { FlutterEngineGroup(this) }
 
     override fun onCreate() {
         super.onCreate()

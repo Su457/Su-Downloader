@@ -27,6 +27,23 @@ import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
 
+internal fun batchOptions(raw: Any?): Map<String, Any?> {
+    if (raw == null) return emptyMap()
+    require(raw is Map<*, *>) { "无效的批量下载选项" }
+    return raw.entries.associate { (key, value) ->
+        require(key is String && value is String && value.isNotBlank()) { "无效的批量下载选项" }
+        val valid = when (key) {
+            "contentType" -> value in setOf("VIDEO", "VIDEO_SUBS", "AUDIO", "MP3")
+            "quality" -> value in setOf("best", "2160", "1440", "1080", "720", "480")
+            "format" -> value in setOf("mp4", "mkv", "webm", "mp3", "flac")
+            "directory" -> '\u0000' !in value && value.split('/', '\\').none { it.trim() == ".." }
+            else -> false
+        }
+        require(valid) { "无效的批量下载选项" }
+        key to value
+    }
+}
+
 /** UI lifecycle owns subscriptions only; the application owns parsing, persistence and downloads. */
 class FlutterBridge internal constructor(
     private val activity: Activity,
@@ -65,6 +82,7 @@ class FlutterBridge internal constructor(
         put("settings", config.toUi())
         put("tasks", app.queueManager.tasks.value.map { it.toUi(privateRoot) })
         put("parse", actions.parsing.value.toUi())
+        put("batch", app.batchParseCoordinator.state.value.toUi())
         put("historyRevision", app.historyDb.revisionFlow.value)
         if (share != null) put("share", share.snapshot(config))
     }
@@ -72,12 +90,14 @@ class FlutterBridge internal constructor(
         subscription?.cancel(); pendingProgress?.cancel(); sink = eventSink; lastIdentity = null
         subscription = scope.launch {
             combine(app.queueManager.tasks, app.configStore.config,
-                actions.parsing, app.historyDb.revisionFlow) { tasks, config, parse, history ->
+                actions.parsing, app.historyDb.revisionFlow, app.batchParseCoordinator.state
+            ) { tasks, config, parse, history, batch ->
                 Triple(
                     listOf(
                         tasks.map { listOf(it.taskId, it.status, it.error, it.resultPath) },
                         config,
                         parse,
+                        batch,
                         history,
                         share?.snapshot(config),
                     ),
@@ -197,6 +217,21 @@ class FlutterBridge internal constructor(
                 app.downloadActions.replaceUrl(text("url")).let { null }
             }
             "cancelParse" -> actions.stop().let { null }
+            "extractLinks" -> extractManualLinks(text("text"))
+            "batchDownload" -> {
+                require(share == null) { "分享页请通过确认按钮开始下载" }
+                val raw = args["urls"] as? List<*>
+                require(raw != null && raw.size in 1..MAX_BATCH_URLS) { "请选择 1 至 $MAX_BATCH_URLS 条链接" }
+                val urls = raw.map {
+                    requireNotNull((it as? String)?.let(::publicHttpUrl)) { "请提供有效的公开 HTTP(S) 链接" }
+                }
+                val options = batchOptions(args["options"])
+                requestNotificationsOnce()
+                ensureWriteAccess()
+                app.batchParseCoordinator.enqueueAll(urls, options)
+            }
+            "cancelBatch" -> app.batchParseCoordinator.cancel().let { null }
+            "clearBatch" -> app.batchParseCoordinator.clear().let { null }
             "enqueue" -> {
                 requestNotificationsOnce()
                 ensureWriteAccess()
@@ -210,6 +245,15 @@ class FlutterBridge internal constructor(
                 ensureWriteAccess()
                 requireNotNull(share) { "当前不是分享会话" }.download(text("url"))
             }
+            "shareDownloadAll" -> {
+                val session = requireNotNull(share) { "当前不是分享会话" }
+                val urls = (args["urls"] as? List<*>)?.map {
+                    requireNotNull(it as? String) { "分享链接无效" }
+                }.orEmpty()
+                requestNotificationsOnce()
+                ensureWriteAccess()
+                session.downloadAll(urls)
+            }
             "closeShare" -> {
                 requireNotNull(share) { "当前不是分享会话" }.close()
                 activity.finish()
@@ -220,7 +264,7 @@ class FlutterBridge internal constructor(
                 val task = requireNotNull(app.queueManager.task(text("taskId"))) { "任务已移除" }
                 val action = text("action")
                 require(action in taskActions(task, privateRoot)) { "任务状态已变化，请重试" }
-                if (action == "resume" || action == "retry") {
+                if (action in setOf("resume", "retry", "retryFailedItems")) {
                     requestNotificationsOnce()
                     ensureWriteAccess(task.storageMode)
                 }
@@ -229,6 +273,10 @@ class FlutterBridge internal constructor(
                     "resume" -> { app.queueManager.resume(task.taskId); DownloadService.start(activity) }
                     "cancel" -> app.queueManager.cancel(task.taskId)
                     "retry" -> { app.queueManager.retry(task.taskId); DownloadService.start(activity) }
+                    "retryFailedItems" -> {
+                        app.queueManager.retryFailedItems(task.taskId)
+                        DownloadService.start(activity)
+                    }
                     "reparse" -> {
                         require(share == null && !actions.parsing.value.parsing) { "请先完成当前解析" }
                         requestNotificationsOnce()

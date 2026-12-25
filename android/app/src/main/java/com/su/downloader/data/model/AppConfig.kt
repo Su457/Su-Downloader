@@ -49,10 +49,13 @@ data class AppConfig(
     // privacy
     val clipboardAutoDetect: Boolean = true,
     val saveHistory: Boolean = true,
+    val shareMode: String = "sheet",
 ) {
     val usePublicStorage: Boolean get() = storageMode == "public"
 
     companion object {
+        val SHARE_MODES = setOf("sheet", "preview", "quick")
+
         fun resolveStorageMode(mode: String?, legacy: Boolean?): String =
             mode?.takeIf { it in setOf("public", "private", "custom") }
                 ?: if (legacy == false) "private" else "public"

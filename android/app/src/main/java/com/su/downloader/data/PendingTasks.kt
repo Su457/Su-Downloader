@@ -20,6 +20,18 @@ import java.io.File
  */
 object PendingTasks {
 
+    internal fun JSONObject.putItemIndices(task: DownloadTask) {
+        put("selected_indices", JSONArray(task.selectedIndices.distinct().sorted()))
+        put("failed_indices", JSONArray(task.failedIndices.distinct().sorted()))
+    }
+
+    internal fun JSONObject.itemIndices(key: String): List<Int> {
+        if (!has(key)) return emptyList()
+        val array = getJSONArray(key)
+        return List(array.length()) { array.getInt(it).also { index -> require(index >= 0) } }
+            .distinct().sorted()
+    }
+
     data class RestoreResult(
         val tasks: List<DownloadTask>,
         /** false 表示损坏快照也无法另存保护，此时禁止空队列覆盖原文件。 */
@@ -80,6 +92,8 @@ object PendingTasks {
                     put("filename", t.filename)
                     put("download_type", t.downloadType.name)
                     put("quality", t.quality)
+                    put("best_video_edge", t.bestVideoEdge)
+                    put("douyin_fast_result", t.douyinFastResult)
                     put("file_format", t.fileFormat)
                     put("gif_compression_enabled", t.gifCompressionEnabled)
                     put("gif_target_bytes", t.gifTargetBytes)
@@ -91,6 +105,7 @@ object PendingTasks {
                     put("media_kind", t.mediaKind.name)
                     put("download_backend", t.downloadBackend.name)
                     put("gallery_selection", t.gallerySelection.name)
+                    putItemIndices(t)
                     put("image_count", t.imageCount)
                     put("video_count", t.videoCount)
                     put("motion_count", t.motionCount)
@@ -145,6 +160,14 @@ object PendingTasks {
                 if (langArray != null) for (j in 0 until langArray.length()) langs += langArray.optString(j)
                 val mediaKind = MediaKind.from(o.optString("media_kind"))
                 val site = o.optString("site").ifBlank { "Other" }
+                // Never broaden a damaged subset to the empty ("all") preset.
+                val selections = runCatching {
+                    o.itemIndices("selected_indices") to o.itemIndices("failed_indices")
+                }.getOrNull()
+                if (selections == null) {
+                    hadInvalidEntry = true
+                    continue
+                }
                 restored += DownloadTask(
                     taskId = o.optString("task_id").ifBlank {
                         java.util.UUID.randomUUID().toString().replace("-", "")
@@ -163,6 +186,8 @@ object PendingTasks {
                     filename = filename,
                     downloadType = DownloadType.from(o.optString("download_type")),
                     quality = o.optString("quality").ifBlank { "best" },
+                    bestVideoEdge = o.optInt("best_video_edge"),
+                    douyinFastResult = o.optBoolean("douyin_fast_result"),
                     fileFormat = o.optString("file_format").ifBlank { "mp4" },
                     gifCompressionEnabled = o.optBoolean("gif_compression_enabled", false),
                     gifTargetBytes = o.optLong(
@@ -181,6 +206,8 @@ object PendingTasks {
                         mediaKind,
                     ),
                     gallerySelection = GallerySelection.from(o.optString("gallery_selection")),
+                    selectedIndices = selections.first,
+                    failedIndices = selections.second,
                     imageCount = o.optInt("image_count", 0).coerceAtLeast(0),
                     videoCount = o.optInt("video_count", 0).coerceAtLeast(0),
                     motionCount = o.optInt("motion_count", 0).coerceAtLeast(0),

@@ -161,11 +161,17 @@ data class DownloadTask(
     val outputFiles: List<String> = emptyList(),
     val outputFolderUri: String = "",
     val mediaId: String = "",
+    val bestVideoEdge: Int = 0,
+    val douyinFastResult: Boolean = false,
+    /** Original zero-based positions. An empty selection uses the gallery preset. */
+    val selectedIndices: List<Int> = emptyList(),
+    val failedIndices: List<Int> = emptyList(),
 ) {
     val isActive: Boolean get() = status in TaskStatus.ACTIVE
 
     private val selectedItems: Int
-        get() = if (downloadBackend != DownloadBackend.TWITTER_MEDIA) imageCount + videoCount
+        get() = if (selectedIndices.isNotEmpty()) selectedIndices.size
+        else if (downloadBackend != DownloadBackend.TWITTER_MEDIA) imageCount + videoCount
         else if (twitterKeys.isNotEmpty()) twitterKeys.count { gallerySelection.includesTwitterType(it.substringBefore(':')) }
         else imageCount + videoCount + gifCount
 
@@ -176,7 +182,8 @@ data class DownloadTask(
         TaskStatus.PROCESSING ->
             if (stageNote.isNotBlank()) "下载完成,正在$stageNote…" else "下载完成,正在合并音视频或转换格式…"
         TaskStatus.COMPLETED -> if (mediaKind.isGallery) {
-            "下载完成 · $resultFileCount 个文件 · ${Formatter.humanBytes(totalBytes)}"
+            "下载完成 · $resultFileCount 个文件 · ${Formatter.humanBytes(totalBytes)}" +
+                if (failedIndices.isEmpty()) "" else " · ${failedIndices.size} 项失败"
         } else if (stageNote.isNotBlank()) {
             "下载完成 · 文件大小 ${Formatter.humanBytes(totalBytes)} · $stageNote"
         } else {
@@ -224,6 +231,16 @@ data class FormatInfo(
     val acodec: String,
 )
 
+data class ParsedMediaItem(
+    val index: Int,
+    val key: String = "",
+    val kind: String,
+    val thumbnail: String = "",
+    val duration: Long = 0L,
+    val width: Int = 0,
+    val height: Int = 0,
+)
+
 /** 解析结果,字段与桌面版 core/parser.py _normalize 对齐 */
 data class ParsedVideo(
     val id: String,
@@ -247,6 +264,7 @@ data class ParsedVideo(
     val gifCount: Int = 0,
     val douyinFastResult: Boolean = false,
     val twitterKeys: List<String> = emptyList(),
+    val items: List<ParsedMediaItem> = emptyList(),
 )
 
 /** 人类可读格式化,与桌面版 core/formatter.py 一致(1024 进制) */

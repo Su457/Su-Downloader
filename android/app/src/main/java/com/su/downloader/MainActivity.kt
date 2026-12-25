@@ -1,5 +1,6 @@
 package com.su.downloader
 
+import android.content.Context
 import android.content.res.Configuration
 import android.os.Bundle
 import androidx.core.view.WindowCompat
@@ -9,11 +10,19 @@ import com.su.downloader.platform.LaunchTheme
 import com.su.downloader.service.DownloadService
 import io.flutter.embedding.android.FlutterActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.embedding.engine.FlutterEngineGroup
 import kotlinx.coroutines.launch
 
 class MainActivity : FlutterActivity() {
     private var bridge: FlutterBridge? = null
     private val webViewWarmUp = WebViewWarmUp()
+
+    override fun provideFlutterEngine(context: Context): FlutterEngine =
+        SuApp.instance.flutterEngineGroup.createAndRunEngine(
+            FlutterEngineGroup.Options(context).setInitialRoute(initialRoute),
+        )
+
+    override fun shouldDestroyEngineWithHost() = true
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

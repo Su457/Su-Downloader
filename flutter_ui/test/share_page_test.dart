@@ -2,6 +2,7 @@ import 'package:dynamic_color/dynamic_color.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_ui/app_widgets.dart';
 import 'package:flutter_ui/main.dart';
+import 'package:flutter_ui/pages/new_task_sheet.dart';
 import 'package:flutter_ui/pages/share_page.dart';
 
 import 'widget_test.dart' show FakeApi;
@@ -28,6 +29,7 @@ class _ShareApi extends FakeApi {
   Future<T?> call<T>(String method, [Data args = const {}]) async {
     await super.call<T>(method, args);
     if (method == 'shareDownload') return shareDownloadResult as T;
+    if (method == 'shareDownloadAll') return (args['urls'] as List).length as T;
     if (method == 'enqueue') return enqueueResult as T;
     return null;
   }
@@ -54,6 +56,73 @@ Future<void> _openShareApp(WidgetTester tester, _ShareApi api) async {
 }
 
 void main() {
+  testWidgets('share preview offers an HD upgrade over the saved version', (
+    tester,
+  ) async {
+    const url = 'https://v.douyin.com/upgrade/';
+    final api = _ShareApi(urls: const [url]);
+    api.settings.value = {...api.settings.value, 'defaultQuality': '720'};
+    api.parsing.value = {
+      'url': url,
+      'generation': 4,
+      'parsed': {'site': 'Douyin', 'title': '视频预览', 'mediaKind': 'VIDEO'},
+      'duplicate': {
+        'source': 'history',
+        'downloadTime': '2026-10-22',
+        'recordedEdge': 720,
+        'currentBestEdge': 2160,
+        'fileExists': false,
+        'canUpgradeQuality': true,
+      },
+    };
+    await _openShareApp(tester, api);
+    await tester.tap(find.text('先预览，选择下载内容'));
+    await tester.pumpAndSettle();
+    expect(find.text('已下载过低清版本，本次可升级至 2160p'), findsOneWidget);
+    expect(find.text('本地文件已移除'), findsOneWidget);
+    await tester.tap(find.text('下载高清版本'));
+    await tester.pumpAndSettle();
+    final args = api.calls.singleWhere((call) => call.$1 == 'enqueue').$2;
+    expect(dataOf(args['options']).text('quality'), 'best');
+    expect(api.calls.last.$1, 'closeShare');
+  });
+
+  testWidgets('preview mode opens a single shared link exactly once', (tester) async {
+    const url = 'https://b23.tv/one';
+    final api = _ShareApi(urls: const [url]);
+    api.settings.value = {...api.settings.value, 'shareMode': 'preview'};
+    await _openShareApp(tester, api);
+
+    expect(api.calls.single.$1, 'parse');
+    expect(api.calls.single.$2, {'url': url, 'autoDownload': false});
+    expect(tester.widget<NewTaskSheet>(find.byType(NewTaskSheet)).sharedUrl, url);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    api.share.value = {...api.share.value, 'notifications': false};
+    await tester.pumpAndSettle();
+    expect(api.calls.map((c) => c.$1), ['parse', 'cancelParse']);
+    expect(find.byType(NewTaskSheet), findsNothing);
+  });
+
+  testWidgets('multiple links submit one batch before closing', (tester) async {
+    const urls = ['https://b23.tv/one', 'https://youtu.be/two'];
+    final api = _ShareApi(urls: urls);
+    api.share.value = {...api.share.value, 'mode': 'preview'};
+    await _openShareApp(tester, api);
+    expect(api.calls, isEmpty);
+    await tester.tap(find.text('全部按默认设置下载（2 条）'));
+    await tester.pumpAndSettle();
+    expect(api.calls.map((c) => c.$1), ['shareDownloadAll', 'closeShare']);
+    expect(api.calls.first.$2, {'urls': urls});
+  });
+
+  testWidgets('an accepted preview share closes without parsing again', (tester) async {
+    final api = _ShareApi(urls: const ['https://b23.tv/one'], accepted: true);
+    api.share.value = {...api.share.value, 'mode': 'preview'};
+    await _openShareApp(tester, api);
+    expect(api.calls.single.$1, 'closeShare');
+  });
+
   testWidgets('share route renders only SharePage without home UI or theme sync', (
     tester,
   ) async {

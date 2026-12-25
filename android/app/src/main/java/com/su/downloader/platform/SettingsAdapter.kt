@@ -1,10 +1,17 @@
 package com.su.downloader.platform
 
 import com.su.downloader.data.ConfigStore
+import com.su.downloader.data.model.AppConfig
+
+internal fun validatedShareMode(value: Any?): String {
+    require(value is String && value in AppConfig.SHARE_MODES) { "无效的系统分享方式" }
+    return value
+}
 
 internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?) {
     store.update { prefs ->
         when (key) {
+            "shareMode" -> prefs[ConfigStore.Keys.shareMode] = validatedShareMode(value)
             "defaultDirectory" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 require(selected.isNotBlank()) { "保存目录不能为空" }

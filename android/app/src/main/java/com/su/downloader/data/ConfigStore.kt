@@ -54,6 +54,7 @@ class ConfigStore(private val context: Context) {
         val persistentProgress = booleanPreferencesKey("notify.persistent")
         val clipboardAutoDetect = booleanPreferencesKey("privacy.clipboard_auto_detect")
         val saveHistory = booleanPreferencesKey("privacy.save_history")
+        val shareMode = stringPreferencesKey("share.mode")
     }
 
     val config: Flow<AppConfig> = context.dataStore.data.map { p ->
@@ -94,6 +95,7 @@ class ConfigStore(private val context: Context) {
             persistentProgress = p[Keys.persistentProgress] ?: true,
             clipboardAutoDetect = p[Keys.clipboardAutoDetect] ?: true,
             saveHistory = p[Keys.saveHistory] ?: true,
+            shareMode = p[Keys.shareMode]?.takeIf { it in AppConfig.SHARE_MODES } ?: "sheet",
         )
     }
 

@@ -31,6 +31,7 @@ class NativeApi {
   final settings = ValueNotifier<Data>({});
   final tasks = ValueNotifier<List<Data>>([]);
   final parsing = ValueNotifier<Data>({});
+  final batch = ValueNotifier<Data>(const {});
   final share = ValueNotifier<Data>({});
   final historyRevision = ValueNotifier<int>(0);
   final connectionError = ValueNotifier<String?>(null);
@@ -76,6 +77,10 @@ class NativeApi {
     if (!_equality.equals(tasks.value, incomingTasks)) {
       tasks.value = incomingTasks;
     }
+    final incomingBatch = dataOf(event['batch']);
+    if (!_equality.equals(batch.value, incomingBatch)) {
+      batch.value = incomingBatch;
+    }
     final incomingParse = dataOf(event['parse']);
     if (_draftGeneration != incomingParse.number('generation')) {
       _draftGeneration = incomingParse.number('generation');
@@ -115,6 +120,7 @@ class NativeApi {
     settings.dispose();
     tasks.dispose();
     parsing.dispose();
+    batch.dispose();
     share.dispose();
     historyRevision.dispose();
     connectionError.dispose();

@@ -56,6 +56,24 @@ class TwitterMediaTest {
     }
 
     @Test
+    fun `item metadata and sparse selection follow original keys through refresh`() = runBlocking {
+        val original = graph("photo", "animated_gif", "photo", "video")
+        val status = original.copy(assets = original.assets.map { it.copy(durationMillis = 2500L) })
+        val items = requireNotNull(TwitterMedia.parsedVideo(status, url)).items
+        assertEquals(listOf("image", "gif", "image", "video"), items.map { it.kind })
+        assertEquals(status.assets.map { it.url }, items.map { it.thumbnail })
+        assertEquals(status.assets.map { it.key }, items.map { it.key })
+        assertEquals(2L, items.last().duration)
+        val subset = task(status).copy(selectedIndices = listOf(1, 3))
+        val selected = listOf(status.assets[3], status.assets[1])
+        assertEquals(listOf("02_gif", "04_video"), TwitterMedia.plan(subset, selected).map { it.stem })
+        val missing = sortedSetOf<Int>()
+        val partial = TwitterMedia.resolvePlan(subset, listOf({ selected.take(1) }), missing)
+        assertEquals("04_video", partial.single().stem)
+        assertEquals(listOf(1), missing.toList())
+    }
+
+    @Test
     fun `graphql GIF collections do not fall back or count animations as videos`() {
         val gif = "animated_gif"
         for (count in 2..4) {

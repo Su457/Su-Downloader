@@ -4,12 +4,14 @@ import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import com.su.downloader.data.PendingTasks.putItemIndices
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.DownloadType
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.data.model.HistoryRecord
 import com.su.downloader.data.model.TaskStatus
+import com.su.downloader.data.model.WorkIdentity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
@@ -57,6 +59,8 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         val json = JSONObject()
         json.put("download_type", task.downloadType.name)
         json.put("quality", task.quality)
+        json.put("best_video_edge", task.bestVideoEdge)
+        json.put("douyin_fast_result", task.douyinFastResult)
         json.put("file_format", task.fileFormat)
         json.put("gif_compression_enabled", task.gifCompressionEnabled)
         json.put("gif_target_bytes", task.gifTargetBytes)
@@ -71,6 +75,7 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("media_kind", task.mediaKind.name)
         json.put("download_backend", task.downloadBackend.name)
         json.put("gallery_selection", task.gallerySelection.name)
+        json.putItemIndices(task)
         json.put("image_count", task.imageCount)
         json.put("video_count", task.videoCount)
         json.put("motion_count", task.motionCount)
@@ -198,6 +203,36 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
             }
         }
         list
+    }
+
+    fun findCompletedDuplicates(site: String, mediaId: String, webpageUrl: String): List<HistoryRecord> {
+        val identity = WorkIdentity(site, mediaId, webpageUrl)
+        val sites = identity.siteAliases
+        val siteFilter = "site IN (${sites.joinToString { "?" }})"
+        val matches = mutableMapOf<Long, HistoryRecord>()
+        val db = readableDatabase
+        fun lookup(filter: String, args: List<String>, limit: String? = null) {
+            db.query("downloads", null, "status=? AND $filter", (listOf(TaskStatus.COMPLETED) + args).toTypedArray(),
+                null, null, "id DESC", limit).use { cursor ->
+                val siteColumn = cursor.getColumnIndexOrThrow("site")
+                val mediaColumn = cursor.getColumnIndexOrThrow("media_id")
+                val urlColumn = cursor.getColumnIndexOrThrow("url")
+                while (cursor.moveToNext()) {
+                    val id = cursor.getLong(0)
+                    if (id !in matches && identity.matches(cursor.getString(siteColumn),
+                            cursor.getString(mediaColumn), cursor.getString(urlColumn))) {
+                        matches[id] = readRecord(cursor)
+                    }
+                }
+            }
+        }
+        if (identity.id.isNotEmpty()) lookup("$siteFilter AND media_id=?", sites + identity.id)
+        if (webpageUrl.isNotBlank()) lookup("url IN (?, ?)", listOf(webpageUrl, identity.url))
+        if (identity.id.isNotEmpty() || identity.url.isNotEmpty()) {
+            val legacy = if (identity.id.isNotEmpty()) " AND media_id=''" else ""
+            lookup(siteFilter + legacy, sites, "150")
+        }
+        return matches.values.sortedByDescending { it.id }
     }
 
     suspend fun recordById(id: Long): HistoryRecord? = withContext(Dispatchers.IO) {

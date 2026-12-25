@@ -17,6 +17,9 @@ internal fun taskActions(task: DownloadTask, privateRoot: String? = null): List<
     else if (task.status in TaskStatus.ACTIVE && task.status != TaskStatus.PROCESSING) add("pause")
     if (task.status in TaskStatus.ACTIVE || task.status == TaskStatus.QUEUED) add("cancel")
     if (task.status in TaskStatus.TERMINAL) { add("retry"); add("remove") }
+    if (task.failedIndices.isNotEmpty() &&
+        (task.status == TaskStatus.COMPLETED || task.status == TaskStatus.FAILED)
+    ) add("retryFailedItems")
     if (task.status == TaskStatus.FAILED && task.url.isNotBlank()) add("reparse")
     val outputs = task.outputFiles.ifEmpty { listOfNotNull(task.resultPath.takeIf(String::isNotBlank)) }
     if (task.status == TaskStatus.COMPLETED && outputs.isNotEmpty()) {
@@ -38,6 +41,7 @@ internal fun DownloadTask.toUi(privateRoot: String? = null) = mapOf(
     "diagnosis" to if (status == TaskStatus.FAILED) diagnoseParseFailure(url, error) else null,
     "isAudio" to (downloadType == DownloadType.AUDIO || downloadType == DownloadType.MP3),
     "isCollection" to downloadBackend.isCollection,
+    "selectedIndices" to selectedIndices, "failedIndices" to failedIndices,
     "storageMode" to storageMode,
     "quality" to quality, "fileFormat" to fileFormat, "actions" to taskActions(this, privateRoot),
 )
@@ -49,11 +53,31 @@ internal fun ParsedVideo.toUi() = mapOf(
     "sourceExtension" to sourceExtension, "imageCount" to imageCount,
     "videoCount" to videoCount, "motionCount" to motionCount, "gifCount" to gifCount,
     "douyinFastResult" to douyinFastResult,
+    "items" to items.map {
+        mapOf(
+            "index" to it.index, "key" to it.key, "kind" to it.kind, "thumbnail" to it.thumbnail,
+            "duration" to it.duration, "width" to it.width, "height" to it.height,
+        )
+    },
+)
+internal fun DuplicateMatch.toUi() = mapOf(
+    "source" to source, "historyId" to historyId, "taskId" to taskId, "title" to title,
+    "status" to status, "downloadTime" to downloadTime, "quality" to quality, "recordedEdge" to recordedEdge,
+    "fileSize" to fileSize, "savePath" to savePath, "fileExists" to fileExists,
+    "canUpgradeQuality" to canUpgradeQuality, "currentBestEdge" to currentBestEdge,
+)
+internal fun BatchParseState.toUi() = mapOf(
+    "active" to active, "total" to total, "completed" to completed,
+    "succeeded" to succeeded, "failed" to failed, "currentUrl" to currentUrl,
+    "items" to items.map {
+        mapOf("url" to it.url, "status" to it.status.name.lowercase(), "title" to it.title, "error" to it.error)
+    },
 )
 internal fun ParseSnapshot.toUi() = mapOf(
     "generation" to generation, "url" to url, "parsing" to parsing,
     "error" to error, "parsed" to parsed?.toUi(), "autoDownload" to autoDownload,
     "diagnosis" to diagnosis,
+    "duplicate" to if (parsed != null) duplicate?.toUi() else null,
 )
 internal fun CookieStore.SiteStatus.toUi() = mapOf(
     "name" to name, "domain" to domain, "saved" to saved,
@@ -65,6 +89,10 @@ internal fun contentExists(uri: Uri): Boolean? = runCatching {
         ?.use { it.moveToFirst() }
 }.getOrNull()
 
+internal fun HistoryRecord.hasExistingFiles(outputs: List<String> = associatedFiles(this)) =
+    outputs.isNotEmpty() || (outputFiles.isEmpty() && savePath.startsWith("content://") &&
+        contentExists(Uri.parse(savePath)) == true)
+
 internal fun HistoryRecord.toUi(
     outputs: List<String> = associatedFiles(this), privateRoot: String? = null,
 ): Map<String, Any?> = mapOf(
@@ -73,8 +101,7 @@ internal fun HistoryRecord.toUi(
     "status" to status, "site" to site, "thumbnail" to thumbnail, "error" to error,
     "mediaKind" to HistoryDb.mediaKindOf(optionsJson).name,
     "isAudio" to (HistoryDb.downloadTypeOf(optionsJson) in setOf(DownloadType.AUDIO, DownloadType.MP3)),
-    "fileExists" to (outputs.isNotEmpty() || (outputFiles.isEmpty() && savePath.startsWith("content://") &&
-        contentExists(Uri.parse(savePath)) == true)),
+    "fileExists" to hasExistingFiles(outputs),
     "canSaveToGallery" to (status == TaskStatus.COMPLETED && outputs.insidePrivateRoot(privateRoot)),
     "associatedFiles" to outputs,
     "quality" to runCatching { JSONObject(optionsJson).optString("quality") }.getOrDefault(""),
@@ -96,6 +123,7 @@ internal fun associatedFiles(record: HistoryRecord): List<String> = historyFileP
 
 internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "appVersion" to BuildConfig.VERSION_NAME,
+    "shareMode" to shareMode,
     "defaultDirectory" to defaultDirectory,
     "usePublicStorage" to usePublicStorage,
     "storageMode" to storageMode,

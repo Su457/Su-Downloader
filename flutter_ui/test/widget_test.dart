@@ -56,6 +56,80 @@ Future<void> openApp(WidgetTester tester, FakeApi api) async {
 }
 
 void main() {
+  testWidgets('gallery grid enqueues just the checked original positions', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    api.parsing.value = {
+      'generation': 8,
+      'url': 'https://x.com/example/status/123',
+      'parsed': {
+        'title': '混合媒体',
+        'downloadBackend': 'TWITTER_MEDIA',
+        'mediaKind': 'MIXED_MEDIA',
+        'imageCount': 2,
+        'videoCount': 1,
+        'gifCount': 1,
+        'items': [
+          {'index': 0, 'kind': 'image'},
+          {'index': 1, 'kind': 'gif'},
+          {'index': 2, 'kind': 'image'},
+          {'index': 3, 'kind': 'video'},
+        ],
+      },
+    };
+    await openApp(tester, api);
+    await tester.tap(find.text('新建下载').hitTestable().first);
+    await tester.pumpAndSettle();
+    final grid = tester.widget<GridView>(find.byType(GridView));
+    final delegate = grid.gridDelegate as SliverGridDelegateWithFixedCrossAxisCount;
+    expect(delegate.crossAxisCount, 3);
+    expect(find.text('已选择 4 / 4 项'), findsOneWidget);
+    Future<void> tapVisible(Finder finder) async {
+      if (finder.hitTestable().evaluate().isEmpty) {
+        await tester.ensureVisible(finder);
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(finder);
+      await tester.pumpAndSettle();
+    }
+
+    await tapVisible(find.text('全不选'));
+    expect(find.text('已选择 0 / 4 项'), findsOneWidget);
+    final submit = find.widgetWithText(FilledButton, '下载所选 0 项');
+    expect(tester.widget<FilledButton>(submit).onPressed, isNull);
+    await tapVisible(find.text('全选'));
+    await tapVisible(find.byKey(const ValueKey('gallery-item-0')));
+    expect(find.text('已选择 3 / 4 项'), findsOneWidget);
+    await tapVisible(find.byKey(const ValueKey('gallery-item-2')));
+    expect(find.text('已选择 2 / 4 项'), findsOneWidget);
+    await tester.tap(find.text('下载所选 2 项'));
+    await tester.pumpAndSettle();
+    final args = api.calls.singleWhere((call) => call.$1 == 'enqueue').$2;
+    expect(dataOf(args['options'])['selectedIndices'], [1, 3]);
+  });
+
+  testWidgets('completed and failed cards retry only failed items', (tester) async {
+    final api = FakeApi();
+    await openApp(tester, api);
+    for (final status in ['completed', 'failed']) {
+      api.tasks.value = [
+        {
+          'taskId': status,
+          'title': '图集',
+          'status': status,
+          'isCollection': true,
+          'actions': ['retry', 'retryFailedItems'],
+        },
+      ];
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('仅重试失败项').hitTestable());
+      await tester.pumpAndSettle();
+      expect(api.calls.last.$1, 'taskAction');
+      expect(api.calls.last.$2, {'taskId': status, 'action': 'retryFailedItems'});
+    }
+  });
+
   testWidgets('completed cards expose media actions and keep retry in More', (
     tester,
   ) async {
@@ -479,5 +553,23 @@ void main() {
     expect(rect.contains(center), isTrue);
     expect(center.dx, greaterThan(rect.center.dx));
     expect(tester.widget<TextField>(field).maxLines, 1);
+  });
+
+  testWidgets('about page shows disclaimer and open source notices', (
+    tester,
+  ) async {
+    await openApp(tester, FakeApi());
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('关于与开源'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('关于与开源'));
+    await tester.pumpAndSettle();
+    expect(find.text('关于与开源'), findsWidgets);
+    expect(find.text('免责声明'), findsOneWidget);
+    expect(find.textContaining('仅用于技术学习与个人合法内容管理'), findsOneWidget);
+    expect(find.text('FlClash'), findsOneWidget);
+    expect(find.text('查看开源许可证'), findsOneWidget);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -42,8 +42,8 @@ class ShareLinksTest {
             listOf("https://youtu.be/b"),
             extractSharedLinks("https://example.com/" + "x".repeat(8192) + " https://youtu.be/b"),
         )
-        val links = (1..20).map { "https://b23.tv/$it" }
-        assertEquals(links.take(16), extractSharedLinks(links.joinToString(" ")))
+        val links = (1..21).map { "https://b23.tv/$it" }
+        assertEquals(links.take(20), extractSharedLinks(links.joinToString(" ")))
     }
 
     @Test fun shareParsePreservesSignedQueriesAndBalancedParentheses() {

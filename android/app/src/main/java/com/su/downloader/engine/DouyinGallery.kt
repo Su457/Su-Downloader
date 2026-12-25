@@ -7,6 +7,7 @@ import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
+import com.su.downloader.data.model.ParsedMediaItem
 import com.su.downloader.data.model.ParsedVideo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.CancellationException
@@ -70,6 +71,7 @@ object DouyinGallery {
         val imageCount: Int,
         val motionPhotoCount: Int = 0,
         val fallbackPairCount: Int = 0,
+        val failedIndices: List<Int> = emptyList(),
     )
 
     internal fun mediaKindForCounts(imageCount: Int, motionCount: Int, gifCount: Int): MediaKind =
@@ -153,6 +155,10 @@ object DouyinGallery {
         }
     }
 
+    internal fun plan(task: DownloadTask, assets: List<Asset>) = galleryResources(
+        task, assets.map { GalleryAsset(it.imageCandidates, it.motionCandidates, it.isGif) },
+    )
+
     suspend fun download(
         context: Context,
         task: DownloadTask,
@@ -166,38 +172,34 @@ object DouyinGallery {
         val assets = extractAssets(detail)
         if (assets.isEmpty()) throw GalleryException("作品没有返回可下载的图片内容")
 
-        val resources = buildList {
-            assets.forEachIndexed { index, asset ->
-                if (task.gallerySelection != GallerySelection.MOTION_ONLY && asset.imageCandidates.isNotEmpty()) {
-                    add(Resource(index, asset.imageCandidates, motion = false, gif = asset.isGif))
-                }
-                if (task.gallerySelection != GallerySelection.STATIC_ONLY && asset.motionCandidates.isNotEmpty()) {
-                    add(Resource(index, asset.motionCandidates, motion = true, gif = false))
-                }
-            }
-        }
-        if (resources.isEmpty()) throw GalleryException("当前下载内容选择没有可用资源")
+        val resources = plan(task, assets)
+        if (resources.isEmpty()) throw CollectionDownloadException("当前下载内容选择没有可用资源", task.selectedIndices)
 
         withContext(Dispatchers.IO) { folder.mkdirs() }
         val startedAt = System.nanoTime()
         val width = maxOf(2, assets.size.toString().length)
+        val failed = (task.selectedIndices - resources.map { it.index }.toSet()).toSortedSet()
         var downloadedBytes = 0L
         val downloaded = mutableListOf<DownloadedResource>()
+        var lastError = ""
         for ((completedBefore, resource) in resources.withIndex()) {
             coroutineContext.ensureActive()
-            val stem = (resource.index + 1).toString().padStart(width, '0') +
-                if (resource.motion) "_live" else ""
-            val file = downloadOne(
-                resource.candidates,
-                folder,
-                stem,
-                resource.motion,
-                resource.gif,
-                config,
-                cookieFile,
-            )
-            downloaded += DownloadedResource(resource, file)
-            downloadedBytes += file.length()
+            val stem = resource.stem(width)
+            try {
+                val file = downloadOne(
+                    resource.candidates, folder, stem, resource.motion, resource.gif, config, cookieFile,
+                )
+                downloaded += DownloadedResource(resource, file)
+                downloadedBytes += file.length()
+            } catch (error: CancellationException) {
+                throw error
+            } catch (error: Exception) {
+                coroutineContext.ensureActive()
+                failed += resource.index
+                lastError = error.message.orEmpty()
+                folder.listFiles()?.filter { it.isFile && it.name.startsWith("$stem.") && it.name.endsWith(".part") }
+                    ?.forEach(File::delete)
+            }
             val elapsedSeconds = ((System.nanoTime() - startedAt) / 1_000_000_000.0).coerceAtLeast(0.001)
             onProgress(
                 DownloadProgress(
@@ -207,6 +209,9 @@ object DouyinGallery {
                     speed = (downloadedBytes / elapsedSeconds).toLong(),
                 ),
             )
+        }
+        if (downloaded.isEmpty()) {
+            throw CollectionDownloadException("抖音全部资源下载失败：$lastError", failed.toList())
         }
         val finalized = if (task.gallerySelection == GallerySelection.SMART) {
             finalizeMotionPhotos(context, downloaded, folder, width, onComposeProgress)
@@ -221,17 +226,11 @@ object DouyinGallery {
             imageCount = assets.size,
             motionPhotoCount = finalized.motionPhotoCount,
             fallbackPairCount = finalized.fallbackPairCount,
+            failedIndices = failed.toList(),
         )
     }
 
-    private data class Resource(
-        val index: Int,
-        val candidates: List<String>,
-        val motion: Boolean,
-        val gif: Boolean,
-    )
-
-    private data class DownloadedResource(val resource: Resource, val file: File)
+    private data class DownloadedResource(val resource: GalleryResource, val file: File)
 
     private data class FinalizedDownload(
         val files: List<File>,
@@ -349,6 +348,17 @@ object DouyinGallery {
             bestVideoEdge = 0,
             mediaKind = kind,
             downloadBackend = DownloadBackend.DOUYIN_GALLERY,
+            items = assets.mapIndexed { index, asset ->
+                ParsedMediaItem(
+                    index = index,
+                    kind = when {
+                        asset.motionCandidates.isNotEmpty() -> "live"
+                        asset.isGif -> "gif"
+                        else -> "image"
+                    },
+                    thumbnail = asset.imageCandidates.firstOrNull().orEmpty(),
+                )
+            },
             imageCount = assets.size,
             motionCount = motionCount,
             gifCount = gifCount,

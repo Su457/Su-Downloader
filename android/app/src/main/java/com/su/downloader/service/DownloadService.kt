@@ -491,6 +491,7 @@ class DownloadService : Service() {
             message: String,
             autoDownload: Boolean = false,
             isShare: Boolean = false,
+            title: String = if (success) "解析成功" else "解析失败",
         ) {
             val appContext = context.applicationContext
             val notifId = if (isShare) 1901 + (shareParseNotifSequence.getAndIncrement() % 99) else PARSE_RESULT_NOTIF_ID
@@ -503,7 +504,7 @@ class DownloadService : Service() {
                     if (success) android.R.drawable.stat_sys_download_done
                     else android.R.drawable.stat_notify_error,
                 )
-                .setContentTitle(if (success) "解析成功" else "解析失败")
+                .setContentTitle(title)
                 .setContentText(detail.lineSequence().firstOrNull().orEmpty())
                 .setStyle(NotificationCompat.BigTextStyle().bigText(detail))
                 .setAutoCancel(true)

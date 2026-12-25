@@ -132,6 +132,7 @@ class DownloadPage extends StatelessWidget {
                             ),
                           ),
                   ),
+                  _BatchBanner(api: api),
                   if (tasks.isEmpty)
                     EmptyCard(
                       '开始你的第一个下载',
@@ -167,6 +168,80 @@ class DownloadPage extends StatelessWidget {
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      );
+    },
+  );
+}
+
+class _BatchBanner extends StatelessWidget {
+  const _BatchBanner({required this.api});
+  final NativeApi api;
+
+  void showFailures(BuildContext context, Data batch) => showSheet<void>(
+    context: context,
+    builder: (_) => CommonScaffold(
+      title: '批量解析失败详情',
+      body: AppList(
+        children: [
+          for (final item in rowsOf(batch['items']))
+            if (item.text('status') == 'failed')
+              SurfaceCard(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  spacing: 6,
+                  children: [
+                    if (item.text('title').isNotEmpty) Text(item.text('title')),
+                    Text(
+                      item.text('url'),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    Text(item.text('error', '解析失败')),
+                  ],
+                ),
+              ),
+        ],
+      ),
+    ),
+  );
+
+  @override
+  Widget build(BuildContext context) => ValueListenableBuilder<Data>(
+    valueListenable: api.batch,
+    builder: (context, batch, _) {
+      final total = batch.number('total');
+      if (total <= 0) return const SizedBox.shrink();
+      final active = batch.flag('active');
+      final succeeded = batch.number('succeeded');
+      final failed = batch.number('failed');
+      final details = !active && failed > 0;
+      return SurfaceCard(
+        onTap: details ? () => showFailures(context, batch) : null,
+        child: Row(
+          spacing: 8,
+          children: [
+            if (active)
+              const SizedBox.square(
+                dimension: 18,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            Expanded(
+              child: Text(
+                active
+                    ? '批量解析中 ${batch.number('completed')} / $total（成功 $succeeded · 失败 $failed）'
+                    : '批量解析完成：$succeeded 条已入队${failed > 0 ? ' · $failed 条失败' : ''}',
+              ),
+            ),
+            if (details) const GlyphIcon(AppGlyphs.chevronForward),
+            TextButton(
+              onPressed: () => perform(
+                context,
+                () => api.call<Object?>(active ? 'cancelBatch' : 'clearBatch'),
+              ),
+              child: Text(active ? '停止' : '关闭'),
             ),
           ],
         ),
@@ -213,6 +288,7 @@ class _TaskCard extends StatelessWidget {
             'pause': '暂停',
             'resume': '继续',
             'retry': '重新下载',
+            'retryFailedItems': '仅重试失败项',
             'reparse': '重新解析',
             'cancel': '取消任务',
             'open': '播放 / 打开',
@@ -329,6 +405,8 @@ class _TaskCard extends StatelessWidget {
                     button('打开目录', 'folder'),
                 ],
               ),
+            if (actions.contains('retryFailedItems'))
+              button('仅重试失败项', 'retryFailedItems'),
             if (status == 'failed')
               Wrap(
                 spacing: 6,

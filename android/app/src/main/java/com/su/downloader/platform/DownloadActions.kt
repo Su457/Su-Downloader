@@ -5,6 +5,7 @@ import android.net.Uri
 import android.provider.DocumentsContract
 import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
+import com.su.downloader.data.PendingTasks.itemIndices
 import com.su.downloader.data.model.*
 import com.su.downloader.engine.GifCompression
 import com.su.downloader.engine.YdlEngine
@@ -21,6 +22,7 @@ data class ParseSnapshot(
     val error: String? = null,
     val parsed: ParsedVideo? = null,
     val autoDownload: Boolean = false,
+    val duplicate: DuplicateMatch? = null,
 ) {
     internal val diagnosis = error?.takeIf(String::isNotBlank)?.let { diagnoseParseFailure(url, it) }
 }
@@ -40,7 +42,7 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
     fun replaceUrl(url: String) {
         if (url == parsing.value.url) return
         stop()
-        parsing.value = parsing.value.copy(url = url, parsed = null, error = null)
+        parsing.value = parsing.value.copy(url = url, parsed = null, error = null, duplicate = null)
     }
 
     fun stop() {
@@ -81,7 +83,14 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
                 val cookies = CookieStore.savedFile(context)
                 val result = YdlEngine.parse(cleaned, config, cookies, pid, forceDouyinHd = forceDouyinHd)
                 if (attempt != generation || processId != pid) return@launch
-                parsing.value = parsing.value.copy(parsed = result)
+                val duplicate = withContext(Dispatchers.IO) {
+                    val history = runCatching {
+                        SuApp.historyDb.findCompletedDuplicates(result.site, result.id, result.webpageUrl)
+                    }.getOrDefault(emptyList())
+                    DuplicateChecker.find(result, SuApp.queueManager.tasks.value, history)
+                }
+                if (attempt != generation || processId != pid) return@launch
+                parsing.value = parsing.value.copy(parsed = result, duplicate = duplicate)
                 if (autoDownload) enqueue(emptyMap(), attempt)
                 if (!isShare || autoDownload) {
                     DownloadService.notifyParsingResult(context, true, result.title, autoDownload, isShare)
@@ -117,6 +126,31 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
         val config = SuApp.configStore.config.first()
         // DataStore may suspend: recheck after resuming on the platform thread.
         require(expectedGeneration == generation && enqueuedGeneration != generation) { "解析已变化或任务已加入队列" }
+        val task = buildTask(info, config, options, state.autoDownload)
+        enqueuedGeneration = generation
+        parsing.value = ParseSnapshot(generation = generation)
+        SuApp.queueManager.addTaskAndWait(task)
+        if (!DownloadService.isRunning()) runCatching { DownloadService.start(context) }
+        return task.taskId
+    }
+
+    /** The batch owns the foreground service and result notification for all its links. */
+    internal suspend fun prepareBatchTask(
+        url: String, options: Map<String, Any?>, processId: String,
+    ): DownloadTask {
+        YdlEngine.awaitReady()
+        val config = SuApp.configStore.config.first()
+        val info = YdlEngine.parse(url, config, CookieStore.savedFile(context), processId)
+        currentCoroutineContext().ensureActive()
+        return buildTask(info, config, options, autoDownload = true)
+    }
+
+    private fun buildTask(
+        info: ParsedVideo,
+        config: AppConfig,
+        options: Map<String, Any?>,
+        autoDownload: Boolean,
+    ): DownloadTask {
         fun text(key: String, fallback: String) = options[key]?.toString()?.trim()?.takeIf { it.isNotEmpty() } ?: fallback
         fun flag(key: String, fallback: Boolean) = options[key] as? Boolean ?: fallback
         val baseDir = text("directory", config.defaultDirectory)
@@ -124,8 +158,15 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
         val requestedType = DownloadType.from(text("contentType", config.defaultContentType))
         val isGif = info.mediaKind == MediaKind.ANIMATED_GIF
         val isCollection = info.downloadBackend == DownloadBackend.TWITTER_MEDIA
+        val selectedIndices = (options["selectedIndices"] as? List<*>).orEmpty().map { raw ->
+            val index = raw as? Int ?: error("无效的图集序号")
+            require(index in info.items.indices) { "图集内容已变化，请重新解析" }
+            index
+        }.distinct().sorted()
         val selection = GallerySelection.from(text("gallerySelection", if (info.motionCount > 0) "SMART" else "ALL"))
-        val gifOnly = isCollection && (info.mediaKind == MediaKind.GIF || selection == GallerySelection.GIF_ONLY)
+        val gifOnly = isCollection && if (selectedIndices.isNotEmpty()) {
+            selectedIndices.all { info.items[it].kind == "gif" }
+        } else info.mediaKind == MediaKind.GIF || selection == GallerySelection.GIF_ONLY
         val audio = requestedType in setOf(DownloadType.AUDIO, DownloadType.MP3)
         val requestedFormat = text("format", config.defaultFormat).lowercase()
         val format = when {
@@ -134,9 +175,11 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
             audio -> requestedFormat.takeIf { it in setOf("mp3", "flac") } ?: "mp3"
             else -> requestedFormat.takeIf { it in setOf("mp4", "mkv", "webm") } ?: "mp4"
         }
-        val task = DownloadTask(
+        return DownloadTask(
             url = info.webpageUrl,
             mediaId = info.id,
+            bestVideoEdge = info.bestVideoEdge,
+            douyinFastResult = info.douyinFastResult,
             title = info.title,
             outputDir = dir,
             storageMode = config.storageMode,
@@ -148,7 +191,7 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
             fileFormat = format,
             gifCompressionEnabled = (isGif || (isCollection && info.gifCount > 0)) &&
                 !info.sourceExtension.equals("gif", true) &&
-                !state.autoDownload && flag("gifCompression", false),
+                !autoDownload && flag("gifCompression", false),
             gifTargetBytes = GifCompression.targetBytes(text("gifTargetMb", "10").toDoubleOrNull() ?: 10.0),
             subtitleLanguages = text("subtitleLanguages", config.subtitleLanguage).split(',')
                 .map { it.trim() }.filter { it.isNotEmpty() }.ifEmpty { listOf("zh-Hans", "en") },
@@ -157,16 +200,12 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
             site = info.site, thumbnail = info.thumbnail,
             mediaKind = info.mediaKind, downloadBackend = info.downloadBackend,
             gallerySelection = selection,
+            selectedIndices = selectedIndices,
             imageCount = info.imageCount, videoCount = info.videoCount,
             motionCount = info.motionCount, gifCount = info.gifCount,
             twitterKeys = info.twitterKeys,
             conflictAction = config.conflictAction,
         )
-        enqueuedGeneration = generation
-        parsing.value = ParseSnapshot(generation = generation)
-        SuApp.queueManager.addTaskAndWait(task)
-        if (!DownloadService.isRunning()) runCatching { DownloadService.start(context) }
-        return task.taskId
     }
 
     suspend fun retryHistory(record: HistoryRecord) {
@@ -185,6 +224,8 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
             SuApp.queueManager.addTask(DownloadTask(
                 taskId = record.taskId, url = record.url, title = record.title,
                 mediaId = record.mediaId,
+                bestVideoEdge = options.optInt("best_video_edge"),
+                douyinFastResult = options.optBoolean("douyin_fast_result"),
                 outputDir = if (config.autoClassify) "${config.defaultDirectory}/${SiteDirectories.forSite(record.site)}"
                     else config.defaultDirectory,
                 storageMode = config.storageMode,
@@ -200,6 +241,7 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
                 mediaKind = kind,
                 downloadBackend = DownloadBackend.from(options.optString("download_backend"), record.site, kind),
                 gallerySelection = GallerySelection.from(options.optString("gallery_selection")),
+                selectedIndices = options.itemIndices("selected_indices"),
                 imageCount = options.optInt("image_count"), videoCount = options.optInt("video_count"),
                 motionCount = options.optInt("motion_count"), gifCount = options.optInt("gif_count"),
                 twitterKeys = options.optJSONArray("twitter_keys")?.let { keys ->

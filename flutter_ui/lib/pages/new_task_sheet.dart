@@ -15,7 +15,19 @@ class NewTaskSheet extends StatefulWidget {
 
 class _NewTaskSheetState extends State<NewTaskSheet> {
   late final TextEditingController link;
-  late final Data options = widget.api.draftOptions;
+  final linkFocus = FocusNode();
+  List<String> batchUrls = const [];
+  final Data batchOptions = {};
+  bool get batching => batchUrls.length >= 2;
+  Data get options => batching ? batchOptions : widget.api.draftOptions;
+  bool extracting = false;
+  // Only cross the channel for potential batches. Native extraction owns URL validation.
+  static final invisible = RegExp(r'[\u200b-\u200d\ufeff]');
+  static final linkStart = RegExp(
+    r'https?://|(?<![/\w.])(?:www\.|'
+    r'(?:v\.douyin\.com|xhslink\.(?:com|cn)|b23\.tv|youtu\.be|t\.co|x\.com)/)',
+    caseSensitive: false,
+  );
   bool submitting = false;
   bool wasAutomatic = false;
   String? submittedText;
@@ -58,20 +70,55 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     setState(() => clipboardLink = url);
   }
 
-  Future<void> replaceUrl(String url) async {
+  Future<void> replaceUrl(String url, {List<String>? remaining}) async {
     submittedText = null;
+    var urls = remaining ?? const <String>[];
+    final candidates = linkStart.allMatches(url.replaceAll(invisible, ''));
+    if (remaining == null && candidates.skip(1).isNotEmpty) {
+      setState(() => extracting = true);
+      final result = await perform(
+        context,
+        () => widget.api.call<List<dynamic>>('extractLinks', {'text': url}),
+      );
+      if (!mounted || link.text != url) return;
+      urls = result?.whereType<String>().toList() ?? const [];
+    }
+    if (extracting || batching || urls.length >= 2) {
+      setState(() {
+        extracting = false;
+        if (!batching && urls.length >= 2) {
+          final config = widget.api.settings.value;
+          batchOptions
+            ..clear()
+            ..addAll({
+              'contentType': config.text('defaultContentType', 'VIDEO'),
+              'quality': config.text('defaultQuality', 'best'),
+              'format': config.text('defaultFormat', 'mp4'),
+              if (config.text('defaultDirectory').isNotEmpty)
+                'directory': config.text('defaultDirectory'),
+            });
+          final audio = ['AUDIO', 'MP3'].contains(batchOptions['contentType']);
+          final formats = audio ? ['mp3', 'flac'] : ['mp4', 'mkv', 'webm'];
+          if (!formats.contains(batchOptions['format'])) {
+            batchOptions['format'] = formats.first;
+          }
+        }
+        batchUrls = urls;
+      });
+    }
+    // A batch is local to the sheet until submission. Retire the single-link draft.
     await perform(
       context,
-      () => widget.api.call<Object?>('replaceUrl', {'url': url}),
+      () => widget.api.call<Object?>('replaceUrl', {'url': batching ? '' : url}),
     );
   }
 
-  Future<void> fillLink(String url) {
+  Future<void> fillLink(String url, {List<String>? remaining}) {
     link.value = TextEditingValue(
       text: url,
       selection: TextSelection.collapsed(offset: url.length),
     );
-    return replaceUrl(url);
+    return replaceUrl(url, remaining: remaining);
   }
 
   Future<void> pasteLink() async {
@@ -83,6 +130,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   }
 
   void onParseChanged() {
+    if (batching || extracting) return;
     final state = widget.api.parsing.value;
     if (submittedText != null &&
         (state.flag('parsing') || state['parsed'] != null)) {
@@ -96,11 +144,26 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       submittedText = null;
     }
     final info = dataOf(state['parsed']);
+    final duplicate = dataOf(state['duplicate']);
+    if (info.isNotEmpty && duplicate.flag('canUpgradeQuality')) {
+      options.putIfAbsent('quality', () => 'best');
+    }
     if (isCollection(info)) {
       final choices = galleryChoices(info);
       if (!choices.any((v) => v.$1 == options['gallerySelection'])) {
         options['gallerySelection'] = defaultGallerySelection(info);
       }
+      final items = rowsOf(info['items']);
+      if (items.length > 1) {
+        options.putIfAbsent(
+          'selectedIndices',
+          () => matchingIndices(items, options.text('gallerySelection')),
+        );
+      } else {
+        options.remove('selectedIndices');
+      }
+    } else {
+      options.remove('selectedIndices');
     }
     if (state.flag('autoDownload')) wasAutomatic = true;
     if (wasAutomatic &&
@@ -117,6 +180,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   void dispose() {
     clipboardTimer?.cancel();
     widget.api.parsing.removeListener(onParseChanged);
+    linkFocus.dispose();
     link.dispose();
     super.dispose();
   }
@@ -145,6 +209,22 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     );
   }
 
+  Future<void> submitBatch() async {
+    if (submitting || extracting || !batching) return;
+    linkFocus.unfocus();
+    setState(() => submitting = true);
+    final count = await perform(
+      context,
+      () => widget.api.call<int>('batchDownload', {
+        'urls': batchUrls,
+        'options': Map.of(batchOptions),
+      }),
+    );
+    if (!mounted) return;
+    setState(() => submitting = false);
+    if (count != null && count > 0) Navigator.of(context).pop();
+  }
+
   Future<void> enqueue() async {
     if (submitting) return;
     setState(() => submitting = true);
@@ -168,6 +248,118 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
 
   String option(String key, String fallback) =>
       options[key]?.toString() ?? fallback;
+
+  List<int> matchingIndices(List<Data> items, String selection) {
+    return [
+      for (final item in items)
+        if (switch (selection) {
+          'STATIC_ONLY' => item.text('kind') == 'image' ||
+              (item.text('kind') == 'live' && item.text('thumbnail').isNotEmpty),
+          'GIF_ONLY' => item.text('kind') == 'gif',
+          'MOTION_ONLY' => ['live', 'video'].contains(item.text('kind')),
+          _ => true,
+        })
+          item.number('index'),
+    ]..sort();
+  }
+
+  void selectItems(Iterable<int> indices) => setState(() {
+    options['selectedIndices'] = indices.toSet().toList()..sort();
+  });
+
+  Widget galleryGrid(List<Data> items, Set<int> selected) {
+    final all = selected.length == items.length;
+    return Column(
+      children: [
+        Row(
+          children: [
+            Expanded(child: Text('已选择 ${selected.length} / ${items.length} 项')),
+            TextButton(
+              onPressed: () => selectItems(
+                all ? const <int>[] : items.map((item) => item.number('index')),
+              ),
+              child: Text(all ? '全不选' : '全选'),
+            ),
+          ],
+        ),
+        GridView.builder(
+          padding: EdgeInsets.zero,
+          shrinkWrap: true,
+          primary: false,
+          physics: const NeverScrollableScrollPhysics(),
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 3,
+            crossAxisSpacing: 8,
+            mainAxisSpacing: 8,
+          ),
+          itemCount: items.length,
+          itemBuilder: (context, position) {
+            final item = items[position];
+            final index = item.number('index');
+            final checked = selected.contains(index);
+            final label = switch (item.text('kind')) {
+              'live' => '实况',
+              'gif' => 'GIF',
+              'video' => '视频',
+              _ => '图片',
+            };
+            final colors = context.colorScheme;
+            return Semantics(
+              key: ValueKey('gallery-item-$index'),
+              label: '第 ${index + 1} 项',
+              button: true,
+              checked: checked,
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: () => selectItems(
+                  checked ? selected.difference({index}) : selected.union({index}),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    NativeThumbnail(api: widget.api, url: item.text('thumbnail')),
+                    Positioned(
+                      top: 6,
+                      right: 6,
+                      child: Container(
+                        width: 23,
+                        height: 23,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: checked ? colors.primary : Colors.black38,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 1.5),
+                        ),
+                        child: checked
+                            ? Text('✓', style: TextStyle(color: colors.onPrimary, height: 1))
+                            : null,
+                      ),
+                    ),
+                    Positioned(
+                      left: 6,
+                      bottom: 6,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                        decoration: BoxDecoration(
+                          color: Colors.black54,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          label,
+                          style: const TextStyle(fontSize: 12, color: Colors.white),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            );
+          },
+        ),
+      ],
+    );
+  }
+
   Widget choice(
     String title,
     String key,
@@ -178,6 +370,13 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     if (key == 'contentType' && selected == 'MP3') selected = 'AUDIO';
     void change(String value) => setState(() {
       options[key] = value;
+      if (key == 'gallerySelection') {
+        final info = dataOf(widget.api.parsing.value['parsed']);
+        final items = rowsOf(info['items']);
+        if (items.length > 1) {
+          options['selectedIndices'] = matchingIndices(items, value);
+        }
+      }
       if (key == 'contentType') {
         final audio = value == 'AUDIO';
         final current = option(
@@ -227,19 +426,31 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   Widget build(BuildContext context) => ValueListenableBuilder<Data>(
     valueListenable: widget.api.parsing,
     builder: (context, state, _) {
-      final info = dataOf(state['parsed']);
+      final info = batching ? <String, dynamic>{} : dataOf(state['parsed']);
       final config = widget.api.settings.value;
-      final parsing = state.flag('parsing');
+      final parsing = !batching && state.flag('parsing');
       final hasResult = info.isNotEmpty;
+      final duplicate = dataOf(state['duplicate']);
       final kind = info.text('mediaKind');
       final collection = isCollection(info);
+      final items = rowsOf(info['items']);
+      final showGrid = collection && items.length > 1;
+      final selected = (options['selectedIndices'] as List? ?? [])
+          .cast<int>()
+          .toSet();
       final twitterVideo =
           info.text('downloadBackend') == 'TWITTER_MEDIA' &&
           info.number('videoCount') > 0 &&
-          ['ALL', 'MOTION_ONLY'].contains(option('gallerySelection', 'ALL'));
+          (showGrid
+              ? items.any((item) => item.text('kind') == 'video' && selected.contains(item.number('index')))
+              : ['ALL', 'MOTION_ONLY'].contains(option('gallerySelection', 'ALL')));
       final audio = ['AUDIO', 'MP3'].contains(
         option('contentType', config.text('defaultContentType', 'VIDEO')),
       );
+      final qualityLimit = int.tryParse(option('quality', 'best'));
+      final upgrading = duplicate.flag('canUpgradeQuality') &&
+          !audio &&
+          (qualityLimit == null || qualityLimit > duplicate.number('recordedEdge'));
       final formatChoices = audio
           ? const [('mp3', 'MP3'), ('flac', 'FLAC')]
           : const [('mp4', 'MP4'), ('mkv', 'MKV'), ('webm', 'WEBM')];
@@ -327,19 +538,27 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                 ),
                               ),
                             if (widget.sharedUrl == null)
-                            TextField(
-                              controller: link,
-                              decoration: InputDecoration(
-                                labelText: '作品链接',
-                                hintText: '粘贴图片、实况或视频作品链接',
-                                prefixIcon: const GlyphIcon(AppGlyphs.link),
-                                suffixIcon: TextButton(
-                                  onPressed: pasteLink,
-                                  child: const Text('粘贴'),
+                              ListenableBuilder(
+                                listenable: linkFocus,
+                                builder: (_, _) => TextField(
+                                  controller: link,
+                                  focusNode: linkFocus,
+                                  readOnly: submitting,
+                                  keyboardType: TextInputType.multiline,
+                                  minLines: 1,
+                                  maxLines: linkFocus.hasFocus || batching ? 3 : 1,
+                                  decoration: InputDecoration(
+                                    labelText: '作品链接',
+                                    hintText: '粘贴图片、实况或视频作品链接',
+                                    prefixIcon: const GlyphIcon(AppGlyphs.link),
+                                    suffixIcon: TextButton(
+                                      onPressed: submitting ? null : pasteLink,
+                                      child: const Text('粘贴'),
+                                    ),
+                                  ),
+                                  onChanged: replaceUrl,
                                 ),
                               ),
-                              onChanged: replaceUrl,
-                            ),
 
                             if (parsing)
                               Padding(
@@ -371,7 +590,15 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                           ],
                         ),
                       ),
-                      if (state.text('error').isNotEmpty)
+                      if (batching)
+                        _BatchLinks(
+                          urls: batchUrls,
+                          onRemove: submitting || extracting ? null : (index) {
+                            final remaining = List.of(batchUrls)..removeAt(index);
+                            fillLink(remaining.join('\n'), remaining: remaining);
+                          },
+                        )
+                      else if (state.text('error').isNotEmpty)
                         _ParseFailureCard(
                           key: ValueKey(state.number('generation')),
                           api: widget.api,
@@ -447,6 +674,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             ],
                           ),
                         ),
+                        if (duplicate.isNotEmpty)
+                          _DuplicateCard(api: widget.api, match: duplicate),
+                      ],
+                      if (hasResult || batching)
                         SurfaceCard(
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -467,6 +698,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                   ('VIDEO_SUBS', '视频＋字幕'),
                                   ('AUDIO', '音频'),
                                 ], config.text('defaultContentType', 'VIDEO')),
+                              if (showGrid) galleryGrid(items, selected),
                               if (twitterVideo ||
                                   (!collection &&
                                       kind != 'ANIMATED_GIF' &&
@@ -484,6 +716,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             ],
                           ),
                         ),
+                      if (hasResult)
                         SurfaceCard(
                           onTap: () => advanced(info),
                           child: const Row(
@@ -493,7 +726,6 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             ],
                           ),
                         ),
-                      ],
                     ],
                   ),
                 ),
@@ -515,8 +747,10 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                           width: double.infinity,
                           child: ElasticPress(
                             child: FilledButton(
-                              onPressed: submitting || parsing
+                              onPressed: submitting || extracting || parsing || (showGrid && selected.isEmpty)
                                   ? null
+                                  : batching
+                                  ? submitBatch
                                   : hasResult
                                   ? enqueue
                                   : () => parse(false),
@@ -527,10 +761,16 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                 child: Text(
                                   submitting
                                       ? '正在加入队列…'
+                                      : batching
+                                      ? '批量解析并下载（${batchUrls.length} 条）'
                                       : parsing
                                       ? '正在解析…'
+                                      : hasResult && duplicate.isNotEmpty
+                                      ? (upgrading ? '下载高清版本' : '仍然下载')
                                       : hasResult
-                                      ? collection
+                                      ? showGrid
+                                            ? '下载所选 ${selected.length} 项'
+                                            : collection
                                             ? downloadLabel(
                                                 info,
                                                 option(
@@ -549,7 +789,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             ),
                           ),
                         ),
-                        if (!hasResult && !parsing && widget.sharedUrl == null)
+                        if (!batching && !extracting && !hasResult && !parsing && widget.sharedUrl == null)
                           TextButton(
                             onPressed: () => parse(true),
                             child: const Text('按默认设置直接下载'),
@@ -565,6 +805,134 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       );
     },
   );
+}
+
+class _BatchLinks extends StatelessWidget {
+  const _BatchLinks({required this.urls, required this.onRemove});
+
+  final List<String> urls;
+  final ValueChanged<int>? onRemove;
+
+  @override
+  Widget build(BuildContext context) => SurfaceCard(
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
+      children: [
+        Text(
+          '批量链接模式（识别到 ${urls.length} 条不重复链接）',
+          style: AppTextStyle.headline.of(context),
+        ),
+        ConstrainedBox(
+          constraints: const BoxConstraints(maxHeight: 192),
+          child: ListView.builder(
+            primary: false,
+            padding: EdgeInsets.zero,
+            shrinkWrap: true,
+            itemCount: urls.length,
+            itemBuilder: (context, index) {
+              final uri = Uri.parse(urls[index]);
+              return Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      '${uri.host}${uri.path}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '移除第 ${index + 1} 条链接',
+                    onPressed: onRemove == null ? null : () => onRemove!(index),
+                    icon: const GlyphIcon(AppGlyphs.close),
+                  ),
+                ],
+              );
+            },
+          ),
+        ),
+      ],
+    ),
+  );
+}
+
+class _DuplicateCard extends StatelessWidget {
+  const _DuplicateCard({required this.api, required this.match});
+
+  final NativeApi api;
+  final Data match;
+
+  @override
+  Widget build(BuildContext context) {
+    final queued = match.text('source') == 'queue';
+    final exists = match.flag('fileExists');
+    final historyId = match['historyId'];
+    final edge = match.number('recordedEdge');
+    final quality = match.text('quality');
+    final title = queued
+        ? '该作品已在下载队列中'
+        : match.flag('canUpgradeQuality')
+        ? '已下载过低清版本，本次可升级至 ${match.number('currentBestEdge')}p'
+        : '该作品已经下载过';
+    Widget action(String label, String command) => TextButton(
+      onPressed: () => perform(
+        context,
+        () => api.call<Object?>('historyAction', {
+          'id': historyId,
+          'action': command,
+        }),
+      ),
+      child: Text(label),
+    );
+
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 8,
+        children: [
+          Row(
+            spacing: 10,
+            children: [
+              const GlyphIcon(AppGlyphs.warning),
+              Expanded(
+                child: Text(
+                  title,
+                  style: AppTextStyle.headline
+                      .of(context)
+                      .copyWith(color: context.colorScheme.primary),
+                ),
+              ),
+            ],
+          ),
+          Wrap(
+            spacing: 12,
+            runSpacing: 4,
+            children: [
+              if (queued) Text(statusLabel(match.text('status', 'queued'))),
+              if (match.text('downloadTime').isNotEmpty)
+                Text(match.text('downloadTime')),
+              if (edge > 0)
+                Text('${edge}p')
+              else if (quality.isNotEmpty)
+                Text(quality == 'best' ? '自动最佳' : quality),
+              if (match.number('fileSize') > 0)
+                Text(bytes(match.number('fileSize'))),
+              if (!queued || match.text('status') == 'completed' || exists)
+                Text(exists ? '本地文件存在' : '本地文件已移除'),
+            ],
+          ),
+          if (exists && historyId != null)
+            Wrap(
+              spacing: 8,
+              children: [
+                action('查看已有文件', 'open'),
+                if (match.text('savePath').isNotEmpty) action('打开目录', 'folder'),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }
 
 class _ParseFailureCard extends StatefulWidget {

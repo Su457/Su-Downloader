@@ -938,10 +938,7 @@ object YdlEngine {
         ) {
             if (!keepPartial) {
                 val folder = File(task.outputDir, task.filename)
-                val ownedName = Regex("^\\d+(?:_live|_motion|_MP)?\\.[A-Za-z0-9]+(?:\\.part)?$")
-                folder.listFiles()?.forEach { file ->
-                    if (file.isFile && ownedName.matches(file.name)) file.delete()
-                }
+                clearGalleryOutputs(folder, task.selectedIndices)
                 folder.delete() // 只会删除已经为空的任务目录，不触碰同目录中的其他文件。
             }
             return
@@ -949,7 +946,7 @@ object YdlEngine {
         if (task.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
             if (!keepPartial && task.filenameAllocated && task.conflictAction != "skip") {
                 val folder = File(task.outputDir, task.filename)
-                TwitterMedia.clearOutputs(folder)
+                TwitterMedia.clearOutputs(folder, task.selectedIndices)
                 folder.delete()
             }
             return

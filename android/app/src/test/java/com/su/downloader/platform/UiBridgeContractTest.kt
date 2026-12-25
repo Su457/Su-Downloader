@@ -60,6 +60,21 @@ class UiBridgeContractTest {
 
     private fun task(status: String) = DownloadTask(url = "https://example.com", title = "test",
         outputDir = "Download", filename = "test", status = status)
+
+    @Test fun partialRetryRequiresTerminalFailuresAndExposesOriginalIndices() {
+        for (status in listOf(TaskStatus.COMPLETED, TaskStatus.FAILED)) {
+            val partial = task(status).copy(
+                downloadBackend = DownloadBackend.DOUYIN_GALLERY,
+                selectedIndices = listOf(0, 2), failedIndices = listOf(2),
+            )
+            assertTrue("retryFailedItems" in taskActions(partial))
+            assertEquals(listOf(0, 2), partial.toUi()["selectedIndices"])
+            assertEquals(listOf(2), partial.toUi()["failedIndices"])
+            assertFalse("retryFailedItems" in taskActions(partial.copy(failedIndices = emptyList())))
+            assertFalse("retryFailedItems" in taskActions(partial.copy(status = TaskStatus.PAUSED)))
+        }
+    }
+
     @Test fun failedDownloadsOfferTargetedRecoveryAndRetainTheOriginalError() {
         val failed = task(TaskStatus.FAILED).copy(url = "https://b23.tv/example")
         for ((message, kind) in mapOf(

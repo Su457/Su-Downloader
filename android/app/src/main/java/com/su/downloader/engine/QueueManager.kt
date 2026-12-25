@@ -30,7 +30,25 @@ import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
+
+internal fun DownloadTask.forRetry(onlyFailed: Boolean, now: String): DownloadTask {
+    require(!onlyFailed || (failedIndices.isNotEmpty() && status in setOf(TaskStatus.FAILED, TaskStatus.COMPLETED)))
+    // A separate record keeps previously published files accessible, even if this attempt is cancelled.
+    val separate = onlyFailed && status == TaskStatus.COMPLETED
+    return copy(
+        taskId = if (separate) UUID.randomUUID().toString().replace("-", "") else taskId,
+        selectedIndices = if (onlyFailed) failedIndices.distinct().sorted() else selectedIndices,
+        failedIndices = emptyList(),
+        status = TaskStatus.QUEUED, progress = 0f, speed = 0L, eta = -1,
+        downloadedBytes = 0L, totalBytes = 0L, resultPath = "", error = "", stageNote = "",
+        filenameAllocated = status == TaskStatus.FAILED && filenameAllocated,
+        conflictAction = if (separate) "rename" else conflictAction,
+        outputFiles = emptyList(), outputFolderUri = "", resultFileCount = 0,
+        createdAt = now,
+    )
+}
 
 /**
  * 协程下载队列:并发槽位、暂停/继续/取消/重试语义与桌面版 queue_manager 一致。
@@ -84,6 +102,7 @@ class QueueManager(
         val imageCount: Int,
         val videoCount: Int,
         val gifCount: Int? = null,
+        val failedIndices: List<Int>,
         val stageNote: String = "",
     )
 
@@ -237,21 +256,17 @@ class QueueManager(
         }
     }
 
-    fun retry(taskId: String) {
+    fun retry(taskId: String) = requeue(taskId, onlyFailed = false)
+
+    fun retryFailedItems(taskId: String) = requeue(taskId, onlyFailed = true)
+
+    private fun requeue(taskId: String, onlyFailed: Boolean) {
         scope.launch {
             val t = task(taskId) ?: return@launch
             if (t.status !in setOf(TaskStatus.FAILED, TaskStatus.CANCELLED, TaskStatus.COMPLETED)) return@launch
+            if (onlyFailed && (t.failedIndices.isEmpty() || t.status == TaskStatus.CANCELLED)) return@launch
             phaseTrackers.remove(taskId)
-            val keepAllocatedName = t.status == TaskStatus.FAILED && t.filenameAllocated
-            updateRaw(taskId) {
-                it.copy(
-                    status = TaskStatus.QUEUED, progress = 0f, speed = 0L, eta = -1,
-                    downloadedBytes = 0L, totalBytes = 0L, resultPath = "", error = "",
-                    filenameAllocated = keepAllocatedName,
-                    outputFiles = emptyList(), outputFolderUri = "",
-                    createdAt = now(),
-                )
-            }
+            updateRaw(taskId) { it.forRetry(onlyFailed, now()) }
             persistSoon()
             schedule()
         }
@@ -412,7 +427,11 @@ class QueueManager(
                 outputFiles = published.map { it.ref },
                 outputFolderUri = first?.folderUri.orEmpty(),
                 resultFileCount = published.size,
-                stageNote = if (published.size < files.size) "已跳过 ${files.size - published.size} 个同名文件" else task.stageNote,
+                stageNote = when {
+                    task.failedIndices.isNotEmpty() -> ""
+                    published.size < files.size -> "已跳过 ${files.size - published.size} 个同名文件"
+                    else -> task.stageNote
+                },
             )
         } finally {
             publishing.remove(id)
@@ -491,12 +510,9 @@ class QueueManager(
                         folder.mkdirs()
                         if (t.storageMode == "private" && t.conflictAction == "overwrite" && t.progress <= 0f) {
                             if (t.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
-                                if (!initial.filenameAllocated) TwitterMedia.clearOutputs(folder)
+                                if (!initial.filenameAllocated) TwitterMedia.clearOutputs(folder, t.selectedIndices)
                             } else {
-                                val ownedName = Regex("^\\d+(?:_live|_motion|_MP)?\\.[A-Za-z0-9]+(?:\\.part)?$")
-                                folder.listFiles()?.forEach { file ->
-                                    if (file.isFile && ownedName.matches(file.name)) file.delete()
-                                }
+                                clearGalleryOutputs(folder, t.selectedIndices)
                             }
                         }
                     }
@@ -549,6 +565,7 @@ class QueueManager(
                                     files = gallery.files,
                                     totalBytes = gallery.totalBytes,
                                     fileCount = gallery.fileCount,
+                                    failedIndices = gallery.failedIndices,
                                     imageCount = gallery.imageCount,
                                     videoCount = 0,
                                     stageNote = when {
@@ -592,12 +609,10 @@ class QueueManager(
                                     files = media.files,
                                     totalBytes = media.totalBytes,
                                     fileCount = media.fileCount,
+                                    failedIndices = media.failedIndices,
                                     imageCount = media.imageCount,
                                     videoCount = 0,
                                     stageNote = buildList {
-                                        if (media.failedResourceCount > 0) {
-                                            add("${media.failedResourceCount} 个资源失败，其余已保存")
-                                        }
                                         if (media.fallbackPairCount > 0) {
                                             add("${media.fallbackPairCount} 组实况格式不兼容，已保留原图和视频")
                                         } else if (media.motionPhotoCount > 0) {
@@ -628,6 +643,7 @@ class QueueManager(
                                     files = twitter.files,
                                     totalBytes = twitter.totalBytes,
                                     fileCount = twitter.fileCount,
+                                    failedIndices = twitter.failedIndices,
                                     imageCount = twitter.imageCount,
                                     videoCount = twitter.videoCount,
                                     gifCount = twitter.gifCount,
@@ -652,7 +668,8 @@ class QueueManager(
                         imageCount = result.imageCount,
                         videoCount = result.videoCount,
                         gifCount = result.gifCount ?: latest.gifCount,
-                        stageNote = result.stageNote,
+                        failedIndices = result.failedIndices,
+                        stageNote = if (result.failedIndices.isEmpty()) result.stageNote else "",
                     )
                     complete(finishFiles(completed, result.files), tempDir)
                     return@launch
@@ -865,7 +882,10 @@ class QueueManager(
             } catch (e: Exception) {
                 val message = if (e is com.yausername.youtubedl_android.YoutubeDL.CanceledException) "下载已中止"
                 else YdlEngine.cleanError(e.message)
-                val cur = (task(taskId) ?: t).copy(status = TaskStatus.FAILED, error = message, speed = 0L, eta = -1)
+                val cur = (task(taskId) ?: t).copy(
+                    status = TaskStatus.FAILED, error = message, speed = 0L, eta = -1,
+                    failedIndices = (e as? CollectionDownloadException)?.failedIndices.orEmpty(),
+                )
                 updateRaw(taskId) { cur }
                 recordHistory(cur)
             } finally {

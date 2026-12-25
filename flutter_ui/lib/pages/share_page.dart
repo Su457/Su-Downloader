@@ -22,17 +22,41 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
   @override
   void initState() {
     super.initState();
-    if (widget.api.share.value.flag('accepted')) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) _finish();
-      });
-    } else {
-      _animation.forward();
-    }
+    if (!widget.api.share.value.flag('accepted')) _animation.forward();
+    widget.api.share.addListener(_onInitialShare);
+    _onInitialShare();
+  }
+
+  List<String> get _urls => (widget.api.share.value['urls'] as List? ?? const [])
+      .whereType<String>()
+      .toSet()
+      .toList();
+
+  void _onInitialShare() {
+    final api = widget.api;
+    if (api.share.value.isEmpty) return;
+    api.share.removeListener(_onInitialShare);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || _closing || _busy) return;
+      final share = api.share.value;
+      if (share.flag('accepted')) {
+        _finish();
+        return;
+      }
+      final mode = share.text(
+        'mode',
+        share.text('shareMode', api.settings.value.text('shareMode')),
+      );
+      final urls = _urls;
+      if (mode == 'preview' && urls.length == 1) {
+        _submit(urls.single, preview: true);
+      }
+    });
   }
 
   @override
   void dispose() {
+    widget.api.share.removeListener(_onInitialShare);
     _animation.dispose();
     super.dispose();
   }
@@ -51,31 +75,42 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
     if (!_busy) _finish();
   }
 
-  Future<void> _submit(String url, {bool preview = false}) async {
+  Future<void> _submit(String url, {bool preview = false}) => _run(() async {
+    final api = widget.api;
+    if (!preview) {
+      return await api.call<bool>('shareDownload', {'url': url}) == true;
+    }
+    await api.call<void>('parse', {'url': url, 'autoDownload': false});
+    if (!mounted) return false;
+    final added = await showSheet<bool>(
+      context: context,
+      props: const SheetProps(detents: [.9]),
+      builder: (_) => NewTaskSheet(api: api, sharedUrl: url),
+    );
+    if (added != true && !api.share.value.flag('accepted')) {
+      await api.call<void>('cancelParse');
+      return false;
+    }
+    return true;
+  }, preview: preview);
+
+  Future<void> _downloadAll(List<String> urls) => _run(() async {
+    final count = await widget.api.call<int>('shareDownloadAll', {'urls': urls});
+    return count != null && count > 0;
+  });
+
+  Future<void> _run(Future<bool> Function() submit, {bool preview = false}) async {
     if (_busy || _closing) return;
     setState(() {
       _busy = true;
       _error = null;
     });
-    final api = widget.api;
     try {
-      if (preview) {
-        await api.call<void>('parse', {'url': url, 'autoDownload': false});
-        if (!mounted) return;
-        final added = await showSheet<bool>(
-          context: context,
-          props: const SheetProps(detents: [.9]),
-          builder: (_) => NewTaskSheet(api: api, sharedUrl: url),
-        );
-        if (added != true && !api.share.value.flag('accepted')) {
-          await api.call<void>('cancelParse');
-          return;
-        }
-      } else if (await api.call<bool>('shareDownload', {'url': url}) != true) {
+      if (await submit()) {
+        if (mounted) await _finish();
+      } else if (!preview) {
         _error = '未能接收下载任务，请重试。';
-        return;
       }
-      if (mounted) await _finish();
     } on PlatformException catch (error) {
       _error = error.message ?? '暂时无法开始下载，请重试。';
     } finally {
@@ -138,7 +173,7 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
   Widget _panel(BuildContext context) {
     final api = widget.api;
     final share = api.share.value;
-    final urls = (share['urls'] as List? ?? const []).whereType<String>().toSet();
+    final urls = _urls;
     final style = Theme.of(context).textTheme;
     final scheme = context.colorScheme;
     return SafeArea(
@@ -187,6 +222,12 @@ class _SharePageState extends State<SharePage> with SingleTickerProviderStateMix
               else ...[
                 Text('要下载哪个链接？', style: style.titleLarge),
                 const SizedBox(height: 8),
+                FilledButton.icon(
+                  onPressed: _busy ? null : () => _downloadAll(urls),
+                  icon: const GlyphIcon(AppGlyphs.cloudDownload),
+                  label: Text('全部按默认设置下载（${urls.length} 条）'),
+                  style: FilledButton.styleFrom(minimumSize: const Size(0, 48)),
+                ),
                 for (final url in urls)
                   ListTile(
                     contentPadding: EdgeInsets.zero,

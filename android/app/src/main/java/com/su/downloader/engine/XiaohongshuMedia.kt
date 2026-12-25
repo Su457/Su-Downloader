@@ -7,6 +7,7 @@ import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.GallerySelection
 import com.su.downloader.data.model.MediaKind
+import com.su.downloader.data.model.ParsedMediaItem
 import com.su.downloader.data.model.ParsedVideo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -77,21 +78,16 @@ object XiaohongshuMedia {
         val motionPhotoCount: Int = 0,
         val fallbackPairCount: Int = 0,
         val failedResourceCount: Int = 0,
+        val failedIndices: List<Int> = emptyList(),
     )
 
-    private data class NotePage(
+    internal data class NotePage(
         val note: JSONObject,
         val noteId: String,
         val canonicalUrl: String,
     )
 
-    private data class Resource(
-        val index: Int,
-        val candidates: List<String>,
-        val motion: Boolean,
-    )
-
-    private data class DownloadedResource(val resource: Resource, val file: File)
+    private data class DownloadedResource(val resource: GalleryResource, val file: File)
 
     private data class ResourceOutcome(
         val downloaded: DownloadedResource? = null,
@@ -138,6 +134,10 @@ object XiaohongshuMedia {
         parsedVideo(page, assets)
     }
 
+    internal fun plan(task: DownloadTask, assets: List<Asset>) = galleryResources(
+        task, assets.map { GalleryAsset(it.imageCandidates, it.motionCandidates) },
+    )
+
     suspend fun download(
         context: Context,
         task: DownloadTask,
@@ -154,20 +154,12 @@ object XiaohongshuMedia {
         val assets = extractAssets(page.note)
         if (assets.isEmpty()) throw MediaException("作品没有返回可下载的图片或实况内容")
 
-        val resources = buildList {
-            assets.forEachIndexed { index, asset ->
-                if (task.gallerySelection != GallerySelection.MOTION_ONLY && asset.imageCandidates.isNotEmpty()) {
-                    add(Resource(index, asset.imageCandidates, motion = false))
-                }
-                if (task.gallerySelection != GallerySelection.STATIC_ONLY && asset.motionCandidates.isNotEmpty()) {
-                    add(Resource(index, asset.motionCandidates, motion = true))
-                }
-            }
-        }
-        if (resources.isEmpty()) throw MediaException("当前下载内容选择没有可用资源")
+        val resources = plan(task, assets)
+        if (resources.isEmpty()) throw CollectionDownloadException("当前下载内容选择没有可用资源", task.selectedIndices)
 
         withContext(Dispatchers.IO) { folder.mkdirs() }
         val width = maxOf(2, assets.size.toString().length)
+        val failed = (task.selectedIndices - resources.map { it.index }.toSet()).toSortedSet()
         val startedAt = System.nanoTime()
         val downloadedBytes = AtomicLong(0L)
         val completedResources = AtomicInteger(0)
@@ -178,7 +170,7 @@ object XiaohongshuMedia {
                 async {
                     semaphore.withPermit {
                         coroutineContext.ensureActive()
-                        val stem = resourceStem(resource, width)
+                        val stem = resource.stem(width)
                         val outcome = try {
                             ResourceOutcome(
                                 downloaded = downloadResourceWithRefresh(
@@ -192,6 +184,7 @@ object XiaohongshuMedia {
                                 ),
                             )
                         } catch (error: Exception) {
+                            if (error is kotlinx.coroutines.CancellationException) throw error
                             coroutineContext.ensureActive()
                             cleanupResourcePartials(folder, stem)
                             val message = error.message.orEmpty().ifBlank { error.javaClass.simpleName }
@@ -222,9 +215,12 @@ object XiaohongshuMedia {
             }.awaitAll()
         }
         val downloaded = outcomes.mapNotNull(ResourceOutcome::downloaded)
+        outcomes.forEachIndexed { position, outcome ->
+            if (outcome.downloaded == null) failed += resources[position].index
+        }
         if (downloaded.isEmpty()) {
             val reasons = outcomes.map(ResourceOutcome::error).filter(String::isNotBlank).distinct().take(2)
-            throw MediaException("小红书全部资源下载失败：${reasons.joinToString("；")}")
+            throw CollectionDownloadException("小红书全部资源下载失败：${reasons.joinToString("；")}", failed.toList())
         }
 
         val finalized = if (task.gallerySelection == GallerySelection.SMART) {
@@ -240,12 +236,13 @@ object XiaohongshuMedia {
             imageCount = assets.size,
             motionPhotoCount = finalized.motionPhotoCount,
             fallbackPairCount = finalized.fallbackPairCount,
+            failedIndices = failed.toList(),
             failedResourceCount = outcomes.count { it.downloaded == null },
         )
     }
 
     private suspend fun downloadResourceWithRefresh(
-        resource: Resource,
+        resource: GalleryResource,
         taskUrl: String,
         page: NotePage,
         folder: File,
@@ -308,9 +305,6 @@ object XiaohongshuMedia {
         }
     }
 
-    private fun resourceStem(resource: Resource, width: Int): String =
-        (resource.index + 1).toString().padStart(width, '0') + if (resource.motion) "_live" else ""
-
     private fun cleanupResourcePartials(folder: File, stem: String) {
         folder.listFiles()
             ?.filter { it.isFile && it.name.startsWith("$stem.") && it.name.endsWith(".part") }
@@ -365,7 +359,7 @@ object XiaohongshuMedia {
         }
     }
 
-    private fun parsedVideo(page: NotePage, assets: List<Asset>): ParsedVideo {
+    internal fun parsedVideo(page: NotePage, assets: List<Asset>): ParsedVideo {
         val note = page.note
         val title = note.optString("title").trim().ifBlank { note.optString("desc").trim() }
         val user = note.optJSONObject("user")
@@ -389,6 +383,13 @@ object XiaohongshuMedia {
             bestVideoEdge = 0,
             mediaKind = mediaKindForAssets(assets),
             downloadBackend = DownloadBackend.XIAOHONGSHU_MEDIA,
+            items = assets.mapIndexed { index, asset ->
+                ParsedMediaItem(
+                    index = index,
+                    kind = if (asset.motionCandidates.isNotEmpty()) "live" else "image",
+                    thumbnail = asset.imageCandidates.firstOrNull().orEmpty(),
+                )
+            },
             imageCount = assets.size,
             motionCount = motionCount,
         )

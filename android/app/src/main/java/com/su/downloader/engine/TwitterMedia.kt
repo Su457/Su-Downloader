@@ -6,6 +6,7 @@ import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.MediaKind
+import com.su.downloader.data.model.ParsedMediaItem
 import com.su.downloader.data.model.ParsedVideo
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CancellationException
@@ -141,6 +142,7 @@ object TwitterMedia {
         val imageCount: Int,
         val videoCount: Int,
         val gifCount: Int,
+        val failedIndices: List<Int> = emptyList(),
     )
 
     internal fun isHlsUrl(rawUrl: String): Boolean {
@@ -281,6 +283,21 @@ object TwitterMedia {
                 videoCount = videoCount,
                 gifCount = gifCount,
                 twitterKeys = status.assets.map { it.key },
+                items = status.assets.mapIndexed { index, asset ->
+                    ParsedMediaItem(
+                        index = index,
+                        key = asset.key,
+                        kind = when (asset.type) {
+                            "photo" -> "image"
+                            "animated_gif" -> "gif"
+                            else -> "video"
+                        },
+                        thumbnail = asset.url,
+                        duration = asset.durationMillis / 1000L,
+                        width = asset.width,
+                        height = asset.height,
+                    )
+                },
             )
         }
         val singleAsset = when {
@@ -587,10 +604,13 @@ object TwitterMedia {
     }
 
     internal fun plan(task: DownloadTask, assets: List<Asset>): List<Item> {
-        fun selected(type: String) = task.gallerySelection.includesTwitterType(type)
+        val selectedSet = task.selectedIndices.toSet()
+        fun selected(index: Int, type: String) = if (selectedSet.isEmpty()) {
+            task.gallerySelection.includesTwitterType(type)
+        } else index in selectedSet
         val ordered = if (task.twitterKeys.isNotEmpty()) {
             task.twitterKeys.mapIndexedNotNull { index, key ->
-                if (!selected(key.substringBefore(':'))) return@mapIndexedNotNull null
+                if (!selected(index, key.substringBefore(':'))) return@mapIndexedNotNull null
                 val asset = matchingAsset(key, assets) ?: throw TwitterMediaException("X 媒体清单已变化，请重新解析")
                 Item(index + 1, asset)
             }
@@ -598,7 +618,8 @@ object TwitterMedia {
             if (assets.count { it.type == "photo" } < task.imageCount ||
                 assets.count { it.type != "photo" } < task.videoCount + task.gifCount
             ) throw TwitterMediaException("X 媒体清单不完整，请重新解析")
-            assets.mapIndexed { index, asset -> Item(index + 1, asset) }.filter { selected(it.asset.type) }
+            assets.mapIndexed { index, asset -> Item(index + 1, asset) }
+                .filter { selected(it.position - 1, it.asset.type) }
         }
         if (ordered.distinctBy { it.asset.key }.size != ordered.size) {
             throw TwitterMediaException("X 媒体标识重复，无法匹配资源")
@@ -609,6 +630,7 @@ object TwitterMedia {
     internal suspend fun resolvePlan(
         task: DownloadTask,
         sources: List<suspend () -> List<Asset>>,
+        missing: MutableSet<Int>? = null,
     ): List<Item> {
         val resolved = mutableMapOf<String, Asset>()
         var lastError: Exception? = null
@@ -635,6 +657,18 @@ object TwitterMedia {
                 lastError = error
             }
         }
+        // Only a persisted key can identify a missing item without shifting later positions.
+        if (missing != null && task.twitterKeys.isNotEmpty()) {
+            val requested = task.selectedIndices.ifEmpty {
+                task.twitterKeys.indices.filter { task.gallerySelection.includesTwitterType(task.twitterKeys[it].substringBefore(':')) }
+            }
+            val available = requested.filter { it in task.twitterKeys.indices && task.twitterKeys[it] in resolved }
+            missing.addAll(requested - available.toSet())
+            if (available.isNotEmpty()) return plan(task.copy(selectedIndices = available), resolved.values.toList())
+            if (missing.isNotEmpty()) {
+                throw CollectionDownloadException("X 媒体清单不完整或无法匹配，请重新解析", missing.sorted())
+            }
+        }
         throw TwitterMediaException("X 媒体清单不完整或无法匹配，请重新解析", lastError)
     }
 
@@ -654,8 +688,10 @@ object TwitterMedia {
             { fetchFxTwitterStatus(id, config).assets },
             { YdlEngine.resolveTwitterAssets(task.url, config, cookieFile, processId) },
         )
-        val items = resolvePlan(task, sources)
+        val failed = sortedSetOf<Int>()
+        val items = resolvePlan(task, sources, failed)
         val files = mutableListOf<File>()
+        var lastError = ""
         var completedBytes = 0L
         items.forEachIndexed { index, item ->
             coroutineContext.ensureActive()
@@ -719,7 +755,7 @@ object TwitterMedia {
                 return output
             }
 
-            val result = try {
+            suspend fun transferWithRefresh(): File = try {
                 transfer(item.asset)
             } catch (error: Exception) {
                 if (error is CancellationException || error is YoutubeDL.CanceledException) throw error
@@ -727,32 +763,44 @@ object TwitterMedia {
                 if (error !is java.io.IOException &&
                     (error !is TwitterMediaException || error.httpCode == null)
                 ) throw error
-                val refreshed = resolvePlan(task, sources)
+                val refreshed = resolvePlan(task.copy(selectedIndices = listOf(item.position - 1)), sources)
                 val match = matchingAsset(item.asset.key, refreshed.map { it.asset })
                     ?: throw TwitterMediaException("X 第 ${item.position} 项无法匹配")
                 transfer(match)
             }
-            coroutineContext.ensureActive()
-            if (!validMedia(result)) throw TwitterMediaException("X 第 ${item.position} 项文件无效")
-            files.add(result)
-            completedBytes += result.length()
+            try {
+                val result = transferWithRefresh()
+                coroutineContext.ensureActive()
+                if (!validMedia(result)) throw TwitterMediaException("X 第 ${item.position} 项文件无效")
+                files.add(result)
+                completedBytes += result.length()
+            } catch (error: Exception) {
+                if (error is CancellationException || error is YoutubeDL.CanceledException) throw error
+                coroutineContext.ensureActive()
+                failed += item.position - 1
+                lastError = error.message.orEmpty()
+            }
             report(1f, 0, 0, 0)
         }
-        if (files.size != items.size || !files.all(::validMedia)) throw TwitterMediaException("X 资源未全部保存")
+        if (files.isEmpty()) throw CollectionDownloadException("X 全部资源下载失败：$lastError", failed.toList())
         DownloadResult(
             folder = folder,
             files = files,
             totalBytes = files.sumOf { it.length() },
             fileCount = files.size,
+            failedIndices = failed.toList(),
             imageCount = items.count { it.asset.type == "photo" },
             videoCount = items.count { it.asset.type == "video" },
             gifCount = items.count { it.asset.type == "animated_gif" },
         )
     }
 
-    internal fun clearOutputs(folder: File) {
+    internal fun clearOutputs(folder: File, selectedIndices: List<Int> = emptyList()) {
         val owned = Regex("""\.?\d{2}_(?:image|video|gif)(?:\.\d+)?(?:\.part)?\.(?:jpg|jpeg|png|webp|avif|gif|mp4)(?:\.part|\.ytdl)?""")
-        folder.listFiles()?.filter { it.isFile && owned.matches(it.name) }?.forEach { it.delete() }
+        folder.listFiles()?.filter { it.isFile && owned.matches(it.name) }?.forEach {
+            val index = it.name.removePrefix(".").substringBefore('_').toInt() - 1
+            if (selectedIndices.isEmpty() || index in selectedIndices) it.delete()
+        }
     }
 
     internal fun validMedia(file: File): Boolean {
