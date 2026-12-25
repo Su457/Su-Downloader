@@ -36,6 +36,24 @@ Future<void> openNewTask(WidgetTester tester, FakeApi api) async {
 }
 
 void main() {
+  testWidgets('disabled clipboard detection still permits manual paste', (
+    tester,
+  ) async {
+    final api = ClipboardApi();
+    api.settings.value = {...api.settings.value, 'clipboardAutoDetect': false};
+    await openNewTask(tester, api);
+    await tester.pump(const Duration(seconds: 1));
+    final reads = api.calls.where((call) => call.$1 == 'clipboard');
+    expect(reads, isEmpty);
+    expect(find.text('检测到剪贴板链接'), findsNothing);
+
+    await tester.tap(find.text('粘贴'));
+    await tester.pumpAndSettle();
+    expect(reads.single.$2, isEmpty);
+    final field = find.byType(TextField).hitTestable().first;
+    expect(tester.widget<TextField>(field).controller!.text, ClipboardApi.shareText);
+  });
+
   testWidgets('clipboard suggestion fills only the extracted link', (
     tester,
   ) async {

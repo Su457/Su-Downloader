@@ -1,8 +1,6 @@
 package com.su.downloader
 
-import android.content.pm.PackageManager
 import android.content.res.Configuration
-import android.os.Build
 import android.os.Bundle
 import androidx.core.view.WindowCompat
 import com.su.downloader.engine.WebViewWarmUp
@@ -21,11 +19,17 @@ class MainActivity : FlutterActivity() {
         super.onCreate(savedInstanceState)
         LaunchTheme.applyWindow(this)
         WindowCompat.setDecorFitsSystemWindows(window, false)
-        if (Build.VERSION.SDK_INT >= 33 &&
-            checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 100)
-        }
     }
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
+        if (bridge?.onDirectoryResult(requestCode, resultCode, data) == true) return
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
+        if (bridge?.onStoragePermissionResult(requestCode, grantResults) == true) return
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+    }
+
     override fun onFlutterUiDisplayed() {
         super.onFlutterUiDisplayed()
         lifecycle.addObserver(webViewWarmUp)

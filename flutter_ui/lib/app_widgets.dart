@@ -311,10 +311,14 @@ Future<bool> confirm(
     ) ??
     false;
 
-Future<void> showDetails(BuildContext context, NativeApi api, Data task) =>
+Future<void> showDetails(
+  BuildContext context,
+  Data task,
+  List<CommonPopupMenuItem> items,
+) =>
     showSheet<void>(
       context: context,
-      builder: (_) => CommonScaffold(
+      builder: (sheetContext) => CommonScaffold(
         title: '任务详情',
         body: AppList(
           children: [
@@ -342,24 +346,13 @@ Future<void> showDetails(BuildContext context, NativeApi api, Data task) =>
                 ],
               ),
             ),
-            for (final action in (task['actions'] as List? ?? []))
+            for (final item in items)
               SurfaceCard(
-                onTap: () => perform(
-                  context,
-                  () => api.taskAction(task.text('taskId'), '$action'),
-                ),
-                child: Text(
-                  const {
-                        'pause': '暂停',
-                        'resume': '继续',
-                        'cancel': '取消任务',
-                        'retry': '重新下载',
-                        'open': '播放 / 打开',
-                        'folder': '打开所在文件夹',
-                        'remove': '从队列移除',
-                      }['$action'] ??
-                      '$action',
-                ),
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  item.onPressed?.call();
+                },
+                child: Text(item.label),
               ),
           ],
         ),

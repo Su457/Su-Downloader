@@ -1,9 +1,6 @@
 package com.su.downloader.engine
 
 import android.content.Context
-import android.media.MediaScannerConnection
-import android.os.Build
-import android.os.Environment
 import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.HistoryDb
@@ -13,7 +10,8 @@ import com.su.downloader.data.model.DownloadBackend
 import com.su.downloader.data.model.DownloadTask
 import com.su.downloader.data.model.Formatter
 import com.su.downloader.data.model.MediaKind
-import com.su.downloader.data.model.SiteDirectories
+import com.su.downloader.platform.DiagnosticReport
+import com.su.downloader.platform.isAssociatedSubtitle
 import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
@@ -46,6 +44,7 @@ class QueueManager(
     private val configStore: ConfigStore,
     val historyDb: HistoryDb,
 ) {
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val qDispatcher = Dispatchers.Default.limitedParallelism(1)
     private val scope = CoroutineScope(SupervisorJob() + qDispatcher)
 
@@ -55,6 +54,9 @@ class QueueManager(
     var config: AppConfig = AppConfig()
         private set
 
+    private val publisher = StoragePublisher(context)
+    private val publishing = mutableSetOf<String>()
+    private var exporting = false
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val pauseIntents = ConcurrentHashMap.newKeySet<String>()
     private val cancelIntents = ConcurrentHashMap.newKeySet<String>()
@@ -76,6 +78,7 @@ class QueueManager(
 
     private data class CollectionResult(
         val folder: File,
+        val files: List<File>,
         val totalBytes: Long,
         val fileCount: Int,
         val imageCount: Int,
@@ -108,6 +111,8 @@ class QueueManager(
     fun task(taskId: String): DownloadTask? = _tasks.value.firstOrNull { it.taskId == taskId }
 
     private fun stopActiveTask(task: DownloadTask) {
+        // The publisher checks cancellation between writes and rolls back reservations itself.
+        if (task.taskId in publishing || task.taskId !in phaseTrackers.keys) return
         when (task.downloadBackend) {
             DownloadBackend.DOUYIN_GALLERY,
             DownloadBackend.XIAOHONGSHU_MEDIA -> activeJobs[task.taskId]?.cancel()
@@ -132,6 +137,12 @@ class QueueManager(
             persistSoon()
             schedule()
         }
+    }
+
+    suspend fun addTaskAndWait(task: DownloadTask) = withContext(NonCancellable + qDispatcher) {
+        _tasks.value = _tasks.value + task
+        persistSoon()
+        schedule()
     }
 
     /** 启动阶段一次性导入快照，导入完成前任何空队列保存都不得删除尚未读取的文件。 */
@@ -164,10 +175,22 @@ class QueueManager(
         }
     }
 
-    fun pauseAll() {
-        _tasks.value
-            .filter { it.status == TaskStatus.STARTING || it.status == TaskStatus.DOWNLOADING }
-            .forEach { pause(it.taskId) }
+    fun pauseAll(includeProcessing: Boolean = false) {
+        scope.launch {
+            // Stop queued work first so a released slot cannot start another download.
+            _tasks.value = _tasks.value.map {
+                if (it.status == TaskStatus.QUEUED) it.copy(status = TaskStatus.PAUSED) else it
+            }
+            for (task in _tasks.value) {
+                if (task.status == TaskStatus.STARTING || task.status == TaskStatus.DOWNLOADING ||
+                    (includeProcessing && task.status == TaskStatus.PROCESSING)
+                ) {
+                    pauseIntents.add(task.taskId)
+                    stopActiveTask(task)
+                }
+            }
+            persistSoon()
+        }
     }
 
     fun resume(taskId: String) {
@@ -186,19 +209,21 @@ class QueueManager(
             val t = task(taskId) ?: return@launch
             when {
                 t.status == TaskStatus.QUEUED -> {
+                    cleanStage(t)
                     val cancelled = t.copy(status = TaskStatus.CANCELLED)
                     updateRaw(taskId) { cancelled }
                     phaseTrackers.remove(taskId)
-                    historyDb.addRecord(cancelled, "", now())
+                    recordHistory(cancelled)
                     persistSoon()
                 }
                 // 暂停中没有存活进程,直接终态并清理残留分片
                 t.status == TaskStatus.PAUSED -> {
-                    withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(t, keepPartial = false) }
+                    if (t.filenameAllocated) YdlEngine.cleanupTaskArtifacts(t, keepPartial = false)
+                    cleanStage(t)
                     val cancelled = t.copy(status = TaskStatus.CANCELLED, speed = 0L, eta = -1)
                     updateRaw(taskId) { cancelled }
                     phaseTrackers.remove(taskId)
-                    historyDb.addRecord(cancelled, "", now())
+                    recordHistory(cancelled)
                     persistSoon()
                 }
                 t.status in setOf(TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING) ||
@@ -223,6 +248,7 @@ class QueueManager(
                     status = TaskStatus.QUEUED, progress = 0f, speed = 0L, eta = -1,
                     downloadedBytes = 0L, totalBytes = 0L, resultPath = "", error = "",
                     filenameAllocated = keepAllocatedName,
+                    outputFiles = emptyList(), outputFolderUri = "",
                     createdAt = now(),
                 )
             }
@@ -242,7 +268,8 @@ class QueueManager(
                 stopActiveTask(t)
             } else {
                 // 排队/暂停/终态:直接移除并清理残留分片
-                withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(t, keepPartial = t.status == TaskStatus.COMPLETED) }
+                if (t.filenameAllocated) YdlEngine.cleanupTaskArtifacts(t, keepPartial = t.status == TaskStatus.COMPLETED)
+                cleanStage(t)
                 _tasks.value = _tasks.value.filterNot { it.taskId == taskId }
                 phaseTrackers.remove(taskId)
                 persistSoon()
@@ -250,8 +277,46 @@ class QueueManager(
         }
     }
 
-    suspend fun persistNow() {
-        if (persistenceReady) PendingTasks.save(context) { _tasks.value }
+    private val maintenance = StorageMaintenance(context, historyDb)
+
+    suspend fun storageStats() = withContext(Dispatchers.IO) { maintenance.stats() }
+
+    suspend fun cleanTempFiles() = withContext(qDispatcher) {
+        check(persistenceReady && !exporting) { "正在恢复或导出文件，请稍后再试" }
+        // Keep the snapshot and deletion in the same queue turn. No new task can start in between.
+        maintenance.clean(_tasks.value.mapTo(hashSetOf()) { it.taskId })
+    }
+
+    suspend fun exportPrivateDownloads() = withContext(qDispatcher) {
+        check(persistenceReady && !exporting) { "正在恢复或导出文件，请稍后再试" }
+        exporting = true
+        val moved = mutableMapOf<String, Pair<String, List<String>>>()
+        val protectedTasks = _tasks.value.filter {
+            it.status in TaskStatus.RUNNING || it.status == TaskStatus.FAILED
+        }
+        val settings = config
+        try {
+            withContext(NonCancellable + Dispatchers.IO) { maintenance.export(settings, protectedTasks, moved) }
+        } finally {
+            _tasks.value = _tasks.value.map { task ->
+                val output = moved[task.resultPath]
+                if (task.status != TaskStatus.COMPLETED || output == null) task
+                else task.copy(resultPath = output.first, outputFiles = output.second, outputFolderUri = "")
+            }
+            exporting = false
+            schedule()
+        }
+    }
+
+    // Process shutdown may still be in flight when Android asks us to stop.
+    private fun pendingSnapshot() = _tasks.value.map {
+        if (it.status in TaskStatus.ACTIVE && it.taskId in pauseIntents && it.taskId !in cancelIntents)
+            it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1)
+        else it
+    }
+
+    suspend fun persistNow(): Unit = withContext(qDispatcher) {
+        if (persistenceReady) PendingTasks.save(context, ::pendingSnapshot)
     }
 
     private fun persistSoon() {
@@ -259,7 +324,7 @@ class QueueManager(
         persistJob?.cancel()
         persistJob = scope.launch {
             delay(400)
-            PendingTasks.save(context) { _tasks.value }
+            PendingTasks.save(context, ::pendingSnapshot)
         }
     }
 
@@ -269,7 +334,7 @@ class QueueManager(
         val now = System.currentTimeMillis()
         if (now - lastProgressPersistAt < 2_000L || persistJob?.isActive == true) return
         lastProgressPersistAt = now
-        persistJob = scope.launch { PendingTasks.save(context) { _tasks.value } }
+        persistJob = scope.launch { PendingTasks.save(context, ::pendingSnapshot) }
     }
 
     private fun now(): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.CHINA).format(Date())
@@ -277,7 +342,7 @@ class QueueManager(
     // ---------- 调度(仅由 qDispatcher 调用) ----------
 
     private fun schedule() {
-        if (!schedulingEnabled) return
+        if (!schedulingEnabled || exporting) return
         val occupying = setOf(TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING, TaskStatus.CANCELLING)
         val activeCount = _tasks.value.count { it.status in occupying }
         val slots = config.maxConcurrent - activeCount
@@ -294,18 +359,64 @@ class QueueManager(
         _tasks.value = _tasks.value.map { if (it.taskId == taskId) transform(it) else it }
     }
 
-    /** 解析输出目录:绝对路径原样;相对路径落在配置的存储基目录下 */
-    private fun resolveOutputDir(task: DownloadTask): File {
-        if (task.outputDir.startsWith("/")) return File(task.outputDir)
-        val base = if (
-            config.usePublicStorage && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R &&
-            Environment.isExternalStorageManager()
-        ) {
-            Environment.getExternalStorageDirectory()
-        } else {
-            context.getExternalFilesDir(null) ?: context.filesDir
+    private val privateRoot get() = context.getExternalFilesDir(null) ?: context.filesDir
+
+    private fun stage(taskId: String): File {
+        require(taskId.matches(Regex("[A-Za-z0-9_-]+"))) { "无效的任务编号" }
+        return File(privateRoot, ".staging/$taskId")
+    }
+
+    private fun cleanStage(task: DownloadTask) {
+        if (task.storageMode == "public" || task.storageMode == "custom") {
+            if (!task.taskId.matches(Regex("[A-Za-z0-9_-]+"))) return
+            resolveOutputDir(task).deleteRecursively()
         }
-        return File(base, task.outputDir)
+    }
+
+    private fun resolveOutputDir(task: DownloadTask): File {
+        if (task.storageMode != "private") {
+            val previous = File(task.outputDir)
+            if (task.filenameAllocated && previous.isAbsolute && previous.parentFile?.name == ".staging" &&
+                previous.name == task.taskId && previous.parentFile?.parentFile == context.filesDir) return previous
+            return stage(task.taskId)
+        }
+        val root = privateRoot.canonicalFile
+        val dir = if (task.outputDir.startsWith("/")) File(task.outputDir) else File(root, task.outputDir)
+        val resolved = dir.canonicalFile
+        require(resolved == root || resolved.path.startsWith(root.path + File.separator)) { "请使用应用目录内的相对路径" }
+        require(resolved.relativeTo(root).path.split('/').none { it == ".staging" || it == ".su-downloader" })
+        return resolved
+    }
+
+    private suspend fun finishFiles(task: DownloadTask, files: List<File>): DownloadTask {
+        val id = task.taskId
+        if (id in pauseIntents || id in cancelIntents) throw CancellationException()
+        if (task.storageMode == "private") return task.copy(outputFiles = files.map { it.absolutePath })
+        publishing.add(id)
+        updateRaw(id) { it.copy(status = TaskStatus.PROCESSING, speed = 0, eta = -1, stageNote = "保存文件") }
+        try {
+            val collection = task.downloadBackend.isCollection
+            val published = withContext(Dispatchers.IO) {
+                publisher.publish(task, files, if (collection) task.filename else "") {
+                    id in cancelIntents || id in pauseIntents
+                }
+            }
+            val first = published.firstOrNull()
+            val path = when {
+                first == null -> ""
+                collection -> first.path.substringBeforeLast('/')
+                else -> first.path
+            }
+            return task.copy(
+                resultPath = path,
+                outputFiles = published.map { it.ref },
+                outputFolderUri = first?.folderUri.orEmpty(),
+                resultFileCount = published.size,
+                stageNote = if (published.size < files.size) "已跳过 ${files.size - published.size} 个同名文件" else task.stageNote,
+            )
+        } finally {
+            publishing.remove(id)
+        }
     }
 
     /** 与桌面版 _ensure_unique_filename 一致:存在同名文件时追加 (n) */
@@ -323,16 +434,16 @@ class QueueManager(
         return "$base($i)"
     }
 
-    /** 共享 cookies.txt(所有站点一个文件,yt-dlp 按域名自动匹配) */
-    private fun cookieFileFor(): File? =
-        CookieStore.cookieFile(context).takeIf { it.exists() }
-
     private fun startInternal(initial: DownloadTask) {
         updateRaw(initial.taskId) { it.copy(status = TaskStatus.STARTING) }
 
         val taskId = initial.taskId
         val job = scope.launch {
-            var t = initial
+            var t = if (initial.storageMode.isNotEmpty()) initial else initial.copy(
+                // An old, allocated private path must continue using its original .part files.
+                storageMode = if (initial.outputDir.startsWith(privateRoot.absolutePath + "/")) "private" else config.storageMode,
+                customTreeUri = config.customTreeUri, autoClassify = config.autoClassify,
+            )
             phaseTrackers.getOrPut(taskId) { PhaseTracker(initial) }
             fun mutate(transform: (DownloadTask) -> DownloadTask) {
                 t = transform(t)
@@ -342,13 +453,14 @@ class QueueManager(
                 // 等引擎初始化完成,避免安装后立刻下载时秒失败
                 YdlEngine.awaitReady()
                 mutate { it.copy(status = TaskStatus.STARTING) }
+                require(t.filename.isNotBlank() && t.filename !in listOf(".", "..", ".staging", ".su-downloader") && !t.filename.contains('/'))
                 val dir = resolveOutputDir(t)
                 val tempDir = File(dir, ".su-downloader/$taskId")
                 withContext(Dispatchers.IO) {
                     dir.mkdirs()
                     tempDir.mkdirs()
                 }
-                val freshName = if (!t.filenameAllocated && t.conflictAction == "rename") {
+                val freshName = if (t.storageMode == "private" && !t.filenameAllocated && t.conflictAction == "rename") {
                     ensureUniqueFilename(dir, t.filename, taskId)
                 } else t.filename
                 mutate {
@@ -359,17 +471,17 @@ class QueueManager(
                     )
                 }
                 // 字幕下载不计入媒体进度；在启动 yt-dlp 前单独固化名称，0% 退出也能原名续传。
-                if (persistenceReady) runCatching { PendingTasks.save(context) { _tasks.value } }
+                if (persistenceReady) runCatching { PendingTasks.save(context, ::pendingSnapshot) }
 
                 // 进程未启动前收到暂停/取消:destroyProcessById 无效,这里直接消化
-                if (pauseIntents.remove(taskId)) {
+                if (pauseIntents.remove(taskId) && taskId !in cancelIntents) {
                     mutate { it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1) }
                     return@launch
                 }
                 if (cancelIntents.remove(taskId)) {
                     withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(t, keepPartial = false) }
                     mutate { it.copy(status = TaskStatus.CANCELLED, speed = 0L, eta = -1) }
-                    historyDb.addRecord(t, "", now())
+                    recordHistory(t)
                     return@launch
                 }
 
@@ -377,7 +489,7 @@ class QueueManager(
                     val folder = File(dir, t.filename)
                     withContext(Dispatchers.IO) {
                         folder.mkdirs()
-                        if (t.conflictAction == "overwrite" && t.progress <= 0f) {
+                        if (t.storageMode == "private" && t.conflictAction == "overwrite" && t.progress <= 0f) {
                             if (t.downloadBackend == DownloadBackend.TWITTER_MEDIA) {
                                 if (!initial.filenameAllocated) TwitterMedia.clearOutputs(folder)
                             } else {
@@ -389,13 +501,7 @@ class QueueManager(
                         }
                     }
                     mutate { it.copy(status = TaskStatus.DOWNLOADING, resultPath = folder.absolutePath) }
-                    val cookieSnapshot = withContext(Dispatchers.IO) {
-                        CookieStore.createYtdlpSnapshot(
-                            cookieFileFor(),
-                            File(context.cacheDir, "yt-cookie-snapshots"),
-                            taskId.take(12),
-                        )
-                    }
+                    val cookieSnapshot = CookieStore.snapshotFor(context, CookieStore.savedFile(context), taskId.take(12))
                     fun updateCollectionProgress(percent: Float, downloaded: Long, total: Long, speed: Long) {
                         updateRaw(taskId) { current ->
                             current.copy(
@@ -440,6 +546,7 @@ class QueueManager(
                                 }
                                 CollectionResult(
                                     folder = gallery.folder,
+                                    files = gallery.files,
                                     totalBytes = gallery.totalBytes,
                                     fileCount = gallery.fileCount,
                                     imageCount = gallery.imageCount,
@@ -482,6 +589,7 @@ class QueueManager(
                                 }
                                 CollectionResult(
                                     folder = media.folder,
+                                    files = media.files,
                                     totalBytes = media.totalBytes,
                                     fileCount = media.fileCount,
                                     imageCount = media.imageCount,
@@ -517,6 +625,7 @@ class QueueManager(
                                 }
                                 CollectionResult(
                                     folder = twitter.folder,
+                                    files = twitter.files,
                                     totalBytes = twitter.totalBytes,
                                     fileCount = twitter.fileCount,
                                     imageCount = twitter.imageCount,
@@ -531,7 +640,7 @@ class QueueManager(
                         withContext(NonCancellable + Dispatchers.IO) { cookieSnapshot?.delete() }
                     }
                     val latest = task(taskId) ?: t
-                    val finished = latest.copy(
+                    val completed = latest.copy(
                         status = TaskStatus.COMPLETED,
                         progress = 100f,
                         speed = 0L,
@@ -545,9 +654,7 @@ class QueueManager(
                         gifCount = result.gifCount ?: latest.gifCount,
                         stageNote = result.stageNote,
                     )
-                    updateRaw(taskId) { finished }
-                    withContext(Dispatchers.IO) { tempDir.deleteRecursively() }
-                    historyDb.addRecord(finished, finished.resultPath, now())
+                    complete(finishFiles(completed, result.files), tempDir)
                     return@launch
                 }
 
@@ -556,13 +663,7 @@ class QueueManager(
                 val filesBefore = withContext(Dispatchers.IO) {
                     dir.listFiles()?.mapNotNull { it.absolutePath }?.toSet() ?: emptySet()
                 }
-                val cookieSnapshot = withContext(Dispatchers.IO) {
-                    CookieStore.createYtdlpSnapshot(
-                        cookieFileFor(),
-                        File(context.cacheDir, "yt-cookie-snapshots"),
-                        taskId.take(12),
-                    )
-                }
+                val cookieSnapshot = CookieStore.snapshotFor(context, CookieStore.savedFile(context), taskId.take(12))
                 try {
                     val infoJsonFile = if (t.downloadBackend == DownloadBackend.DOUYIN_WEB) {
                         val resolved = DouyinWebResolver.resolve(t.url, config)
@@ -605,6 +706,7 @@ class QueueManager(
                         }
 
                         withContext(Dispatchers.IO) {
+                            if (taskId in pauseIntents || taskId in cancelIntents) throw CancellationException()
                             YoutubeDL.getInstance().execute(request, pid) { progress, eta, line ->
                                 lastLineAt[taskId] = System.currentTimeMillis()
                                 // 回调来自库线程:转投单线程调度器处理,并做节流
@@ -657,16 +759,18 @@ class QueueManager(
                     }
                     gif
                 } else downloadedResult
-                result?.takeIf {
-                    cur.mediaKind == MediaKind.ANIMATED_GIF &&
-                        it.extension.equals("gif", true)
-                }?.let { gif ->
-                    MediaScannerConnection.scanFile(
-                        context,
-                        arrayOf(gif.absolutePath),
-                        arrayOf("image/gif"),
-                        null,
-                    )
+                val files = withContext(Dispatchers.IO) {
+                    if (cur.storageMode == "private") {
+                        listOfNotNull(result) + dir.listFiles().orEmpty().filter {
+                            result != null && isAssociatedSubtitle(result, it)
+                        }
+                    } else {
+                        val extras = dir.listFiles().orEmpty().filter {
+                            it != result && it.isFile && !it.name.startsWith(".") &&
+                                it.extension.lowercase() !in setOf("part", "ytdl", "tmp") && !it.name.contains(".part.")
+                        }
+                        listOfNotNull(result) + extras
+                    }
                 }
                 // 字幕结论提示:嵌入成功 / 保留了独立字幕文件 / 源视频没有可用字幕
                 val subtitleNote = if (YdlEngine.requestsSubtitles(cur)) {
@@ -697,7 +801,7 @@ class QueueManager(
                         else -> "未找到可用字幕(${cur.subtitleLanguages.joinToString("/")})"
                     }
                 } else ""
-                val finished = (task(taskId) ?: cur).copy(
+                val completed = (task(taskId) ?: cur).copy(
                     status = TaskStatus.COMPLETED,
                     progress = 100f, speed = 0L, eta = -1,
                     totalBytes = result?.length() ?: cur.totalBytes,
@@ -712,13 +816,11 @@ class QueueManager(
                         }
                     } else subtitleNote,
                 )
-                updateRaw(taskId) { finished }
-                withContext(Dispatchers.IO) { tempDir.deleteRecursively() }
-                historyDb.addRecord(finished, finished.resultPath, now())
+                complete(finishFiles(completed, files), tempDir)
             } catch (c: CancellationException) {
                 val latest = task(taskId) ?: t
                 when {
-                    pauseIntents.remove(taskId) -> {
+                    pauseIntents.remove(taskId) && taskId !in cancelIntents -> {
                         updateRaw(taskId) {
                             it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1)
                         }
@@ -734,7 +836,7 @@ class QueueManager(
                             eta = -1,
                         )
                         updateRaw(taskId) { cancelled }
-                        historyDb.addRecord(cancelled, "", now())
+                        recordHistory(cancelled)
                     }
                 }
             } catch (c: com.yausername.youtubedl_android.YoutubeDL.CanceledException) {
@@ -746,9 +848,9 @@ class QueueManager(
                             error = "下载长时间无进展已中止:站点风控或 yt-dlp 过时。建议到 设置→引擎→检查更新 后重试",
                         )
                         updateRaw(taskId) { cur }
-                        historyDb.addRecord(cur, "", now())
+                        recordHistory(cur)
                     }
-                    pauseIntents.remove(taskId) -> {
+                    pauseIntents.remove(taskId) && taskId !in cancelIntents -> {
                         updateRaw(taskId) { it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1) }
                     }
                     else -> {
@@ -757,7 +859,7 @@ class QueueManager(
                         withContext(Dispatchers.IO) { YdlEngine.cleanupTaskArtifacts(latest, keepPartial = false) }
                         val cur = latest.copy(status = TaskStatus.CANCELLED, speed = 0L, eta = -1)
                         updateRaw(taskId) { cur }
-                        historyDb.addRecord(cur, "", now())
+                        recordHistory(cur)
                     }
                 }
             } catch (e: Exception) {
@@ -765,8 +867,11 @@ class QueueManager(
                 else YdlEngine.cleanError(e.message)
                 val cur = (task(taskId) ?: t).copy(status = TaskStatus.FAILED, error = message, speed = 0L, eta = -1)
                 updateRaw(taskId) { cur }
-                historyDb.addRecord(cur, "", now())
+                recordHistory(cur)
             } finally {
+                if (taskId in cancelIntents || task(taskId)?.status == TaskStatus.CANCELLED || taskId in removeAfterStop) {
+                    cleanStage(t)
+                }
                 pauseIntents.remove(taskId)
                 cancelIntents.remove(taskId)
                 timeoutKills.remove(taskId)
@@ -785,9 +890,24 @@ class QueueManager(
         activeJobs[taskId] = job
     }
 
+    private suspend fun recordHistory(task: DownloadTask, path: String = "") {
+        if (task.status == TaskStatus.FAILED) DiagnosticReport.recordTaskFailure(task.error)
+        if (config.saveHistory) historyDb.addRecord(task, path, now())
+    }
+
+    private suspend fun complete(task: DownloadTask, tempDir: File) {
+        updateRaw(task.taskId) { task }
+        recordHistory(task, task.resultPath)
+        runCatching { persistNow() }
+        withContext(Dispatchers.IO) {
+            tempDir.deleteRecursively()
+            cleanStage(task)
+        }
+    }
+
     /** 进度落库(仅由 qDispatcher 调用);多阶段(字幕/视频流/音频流)按字节聚合 */
     private fun handleProgress(taskId: String, @Suppress("UNUSED_PARAMETER") progress: Float, @Suppress("UNUSED_PARAMETER") etaSec: Long, line: String) {
-        if (pauseIntents.contains(taskId) || cancelIntents.contains(taskId)) return
+        if (taskId in publishing || pauseIntents.contains(taskId) || cancelIntents.contains(taskId)) return
         val current = _tasks.value.firstOrNull { it.taskId == taskId } ?: return
         // 排队任务和任何终态都拒绝晚到回调，避免 FAILED/COMPLETED 被改回下载中。
         if (current.status !in setOf(TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING)) return

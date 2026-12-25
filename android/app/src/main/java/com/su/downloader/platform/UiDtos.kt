@@ -1,6 +1,7 @@
 package com.su.downloader.platform
 
-import android.os.Environment
+import android.net.Uri
+import com.su.downloader.BuildConfig
 import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.HistoryDb
@@ -8,20 +9,37 @@ import com.su.downloader.data.model.*
 import java.io.File
 import org.json.JSONObject
 
-internal fun taskActions(task: DownloadTask): List<String> = buildList {
+private fun List<String>.insidePrivateRoot(root: String?): Boolean =
+    root != null && isNotEmpty() && all { it.startsWith(root + File.separator) }
+
+internal fun taskActions(task: DownloadTask, privateRoot: String? = null): List<String> = buildList {
     if (task.status == TaskStatus.PAUSED) add("resume")
     else if (task.status in TaskStatus.ACTIVE && task.status != TaskStatus.PROCESSING) add("pause")
     if (task.status in TaskStatus.ACTIVE || task.status == TaskStatus.QUEUED) add("cancel")
     if (task.status in TaskStatus.TERMINAL) { add("retry"); add("remove") }
-    if (task.status == TaskStatus.COMPLETED && task.resultPath.isNotBlank()) { add("open"); add("folder") }
+    if (task.status == TaskStatus.FAILED && task.url.isNotBlank()) add("reparse")
+    val outputs = task.outputFiles.ifEmpty { listOfNotNull(task.resultPath.takeIf(String::isNotBlank)) }
+    if (task.status == TaskStatus.COMPLETED && outputs.isNotEmpty()) {
+        add("open"); add("folder")
+        if (outputs.any { it.startsWith("content://") || File(it).exists() }) {
+            add("share")
+            if (outputs.insidePrivateRoot(privateRoot) ||
+                (privateRoot == null && task.storageMode == "private" && outputs.none { it.startsWith("content://") })
+            ) add("saveToGallery")
+        }
+    }
 }
-internal fun DownloadTask.toUi() = mapOf(
+internal fun DownloadTask.toUi(privateRoot: String? = null) = mapOf(
     "taskId" to taskId, "url" to url, "title" to title, "thumbnail" to thumbnail,
     "site" to site, "status" to status, "progress" to progress.toDouble(),
     "speed" to speed, "downloadedBytes" to downloadedBytes, "totalBytes" to totalBytes,
-    "eta" to eta, "detail" to detailText(), "resultPath" to resultPath,
+    "eta" to eta, "detail" to detailText(), "resultPath" to resultPath, "outputFiles" to outputFiles,
     "error" to error, "mediaKind" to mediaKind.name, "createdAt" to createdAt,
-    "quality" to quality, "fileFormat" to fileFormat, "actions" to taskActions(this),
+    "diagnosis" to if (status == TaskStatus.FAILED) diagnoseParseFailure(url, error) else null,
+    "isAudio" to (downloadType == DownloadType.AUDIO || downloadType == DownloadType.MP3),
+    "isCollection" to downloadBackend.isCollection,
+    "storageMode" to storageMode,
+    "quality" to quality, "fileFormat" to fileFormat, "actions" to taskActions(this, privateRoot),
 )
 internal fun ParsedVideo.toUi() = mapOf(
     "id" to id, "title" to title, "uploader" to uploader, "duration" to duration,
@@ -41,14 +59,24 @@ internal fun CookieStore.SiteStatus.toUi() = mapOf(
     "name" to name, "domain" to domain, "saved" to saved,
     "status" to status, "expiresAt" to expiresAt, "custom" to (name !in CookieStore.SITES),
 )
-internal fun HistoryRecord.toUi(): Map<String, Any?> = mapOf(
+/** null means the provider could not confirm presence or absence (e.g. revoked access). */
+internal fun contentExists(uri: Uri): Boolean? = runCatching {
+    SuApp.instance.contentResolver.query(uri, arrayOf("_display_name"), null, null, null)
+        ?.use { it.moveToFirst() }
+}.getOrNull()
+
+internal fun HistoryRecord.toUi(
+    outputs: List<String> = associatedFiles(this), privateRoot: String? = null,
+): Map<String, Any?> = mapOf(
     "id" to id, "taskId" to taskId, "title" to title, "url" to url,
     "savePath" to savePath, "fileSize" to fileSize, "downloadTime" to downloadTime,
     "status" to status, "site" to site, "thumbnail" to thumbnail, "error" to error,
     "mediaKind" to HistoryDb.mediaKindOf(optionsJson).name,
     "isAudio" to (HistoryDb.downloadTypeOf(optionsJson) in setOf(DownloadType.AUDIO, DownloadType.MP3)),
-    "fileExists" to (savePath.isNotBlank() && File(savePath).exists()),
-    "associatedFiles" to associatedFiles(this).map { it.absolutePath },
+    "fileExists" to (outputs.isNotEmpty() || (outputFiles.isEmpty() && savePath.startsWith("content://") &&
+        contentExists(Uri.parse(savePath)) == true)),
+    "canSaveToGallery" to (status == TaskStatus.COMPLETED && outputs.insidePrivateRoot(privateRoot)),
+    "associatedFiles" to outputs,
     "quality" to runCatching { JSONObject(optionsJson).optString("quality") }.getOrDefault(""),
     "fileFormat" to runCatching {
         val options = JSONObject(optionsJson)
@@ -62,17 +90,16 @@ internal fun HistoryRecord.toUi(): Map<String, Any?> = mapOf(
         } else options.optString("file_format")
     }.getOrDefault(""),
 )
-internal fun associatedFiles(record: HistoryRecord): List<File> {
-    if (record.savePath.isBlank()) return emptyList()
-    val file = File(record.savePath)
-    if (!file.exists()) return emptyList()
-    return listOf(file) + if (file.isFile)
-        file.parentFile?.listFiles()?.filter { isAssociatedSubtitle(file, it) }.orEmpty() else emptyList()
+internal fun associatedFiles(record: HistoryRecord): List<String> = historyFilePlan(record).refs.filter {
+    !it.startsWith("content://") || contentExists(Uri.parse(it)) == true
 }
 
 internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
+    "appVersion" to BuildConfig.VERSION_NAME,
     "defaultDirectory" to defaultDirectory,
     "usePublicStorage" to usePublicStorage,
+    "storageMode" to storageMode,
+    "customTreeUri" to customTreeUri,
     "defaultQuality" to defaultQuality,
     "defaultFormat" to defaultFormat,
     "defaultContentType" to defaultContentType,
@@ -102,5 +129,6 @@ internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "textScale" to textScale,
     "notifyOnComplete" to notifyOnComplete,
     "persistentProgress" to persistentProgress,
-    "storagePermission" to (android.os.Build.VERSION.SDK_INT >= 30 && Environment.isExternalStorageManager()),
+    "clipboardAutoDetect" to clipboardAutoDetect,
+    "saveHistory" to saveHistory,
 )

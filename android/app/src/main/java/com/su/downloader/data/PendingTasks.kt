@@ -68,9 +68,15 @@ object PendingTasks {
             for (t in running) {
                 array.put(JSONObject().apply {
                     put("task_id", t.taskId)
+                    put("media_id", t.mediaId)
+                    put("output_files", JSONArray(t.outputFiles))
+                    put("output_folder_uri", t.outputFolderUri)
                     put("url", t.url)
                     put("title", t.title)
                     put("output_dir", t.outputDir)
+                    put("storage_mode", t.storageMode)
+                    put("custom_tree_uri", t.customTreeUri)
+                    put("auto_classify", t.autoClassify)
                     put("filename", t.filename)
                     put("download_type", t.downloadType.name)
                     put("quality", t.quality)
@@ -144,8 +150,16 @@ object PendingTasks {
                         java.util.UUID.randomUUID().toString().replace("-", "")
                     },
                     url = url,
+                    mediaId = o.optString("media_id"),
+                    outputFiles = o.optJSONArray("output_files")?.let { refs ->
+                        List(refs.length()) { refs.optString(it) }.filter(String::isNotBlank)
+                    }.orEmpty(),
+                    outputFolderUri = o.optString("output_folder_uri"),
                     title = title,
                     outputDir = outputDir,
+                    storageMode = o.optString("storage_mode"),
+                    customTreeUri = o.optString("custom_tree_uri"),
+                    autoClassify = o.optBoolean("auto_classify", true),
                     filename = filename,
                     downloadType = DownloadType.from(o.optString("download_type")),
                     quality = o.optString("quality").ifBlank { "best" },

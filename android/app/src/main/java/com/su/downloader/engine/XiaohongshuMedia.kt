@@ -1,7 +1,6 @@
 package com.su.downloader.engine
 
 import android.content.Context
-import android.media.MediaScannerConnection
 import android.util.Log
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
@@ -71,6 +70,7 @@ object XiaohongshuMedia {
 
     data class DownloadResult(
         val folder: File,
+        val files: List<File>,
         val totalBytes: Long,
         val fileCount: Int,
         val imageCount: Int,
@@ -232,14 +232,9 @@ object XiaohongshuMedia {
         } else {
             FinalizedDownload(downloaded.map { it.file }, 0, 0)
         }
-        MediaScannerConnection.scanFile(
-            context,
-            finalized.files.map { it.absolutePath }.toTypedArray(),
-            null,
-            null,
-        )
         return DownloadResult(
             folder = folder,
+            files = finalized.files,
             totalBytes = finalized.files.sumOf { it.length() },
             fileCount = finalized.files.size,
             imageCount = assets.size,

@@ -2,7 +2,6 @@ package com.su.downloader.data
 
 import android.content.Context
 import android.net.Uri
-import android.util.AtomicFile
 import android.webkit.CookieManager
 import androidx.webkit.CookieManagerCompat
 import androidx.webkit.WebViewFeature
@@ -12,6 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.io.FileOutputStream
 import java.net.URI
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -19,7 +19,7 @@ import java.util.TimeZone
 
 /**
  * WebView 内置登录的 Cookie 存取。
- * 全部站点共用一个 Netscape cookies.txt(与浏览器导出格式一致,yt-dlp 按域名自动匹配);
+ * 各站点共用加密凭证库，仅为解析器生成短期 Netscape 快照。
  * 每次保存只替换目标站点自己的条目,其他站点的 Cookie 保留。
  */
 object CookieStore {
@@ -68,10 +68,15 @@ object CookieStore {
 
     data class CookieSaveResult(val savedCount: Int, val hasAuthKey: Boolean)
 
-    fun cookiesDir(context: Context): File = File(context.filesDir, "cookies").apply { mkdirs() }
+    fun cookiesDir(context: Context): File = File(context.noBackupFilesDir, "cookies").apply { mkdirs() }
 
-    /** 所有站点共用的 Cookie 文件 */
-    fun cookieFile(context: Context): File = File(cookiesDir(context), "cookies.txt")
+    fun cookieFile(context: Context): File = File(cookiesDir(context), "cookies.enc")
+
+    fun savedFile(context: Context): File? = cookieFile(context).takeIf { it.isFile }
+
+    fun snapshotDir(context: Context) = File(context.cacheDir, "yt-cookie-snapshots")
+
+    private fun legacyDir(context: Context) = File(context.filesDir, "cookies")
 
     private fun isCookieLine(line: String): Boolean =
         line.isNotBlank() && (!line.startsWith("#") || line.startsWith(HTTP_ONLY_PREFIX)) &&
@@ -91,29 +96,43 @@ object CookieStore {
     private fun lineValue(line: String): String? =
         line.split('\t').getOrNull(6)?.trim()?.ifBlank { null }
 
-    private fun readLinesOrThrow(file: File): List<String> {
-        val backup = File(file.path + ".bak")
-        if (!file.exists() && !backup.exists()) return emptyList()
-        return if (backup.exists()) {
-            AtomicFile(file).openRead().bufferedReader(Charsets.UTF_8).use { it.readLines() }
-        } else {
-            file.readLines(Charsets.UTF_8)
+    internal fun readLinesOrThrow(file: File, cipher: CookieCipher = CookieCipher.android): List<String> {
+        val source = if (file.exists()) file else File(file.path + ".bak")
+        if (!source.exists()) return emptyList()
+        val bytes = source.readBytes()
+        val plain = when {
+            source.name.removeSuffix(".bak") == "cookies.enc" || CookieCipher.hasHeader(bytes) -> cipher.decrypt(bytes)
+            else -> bytes // Legacy Netscape imports and parser fixtures only.
         }
+        return plain.inputStream().bufferedReader(Charsets.UTF_8).use { it.readLines() }
     }
 
     private fun readLines(file: File): List<String> =
         runCatching { readLinesOrThrow(file) }.getOrDefault(emptyList())
 
-    private fun writeAtomically(file: File, text: String) {
-        val atomic = AtomicFile(file)
-        var output: java.io.FileOutputStream? = null
+    // Same-directory rename replaces the previous version atomically on Android.
+    private fun writeAtomically(file: File, text: String, cipher: CookieCipher = CookieCipher.android) {
+        val encrypted = cipher.encrypt(text.toByteArray(Charsets.UTF_8))
+        val temp = File(file.path + ".new")
         try {
-            output = atomic.startWrite()
-            output.write(text.toByteArray(Charsets.UTF_8))
-            atomic.finishWrite(output)
-        } catch (error: Throwable) {
-            atomic.failWrite(output)
-            throw error
+            FileOutputStream(temp).use {
+                it.write(encrypted)
+                it.fd.sync()
+            }
+            val backup = File(file.path + ".bak")
+            if (!temp.renameTo(file)) {
+                // Windows cannot rename over an existing file. Keep the previous version recoverable.
+                check(file.exists()) { "保存凭证失败，请重试" }
+                deleteCredential(backup)
+                check(file.renameTo(backup)) { "保存凭证失败，请重试" }
+                if (!temp.renameTo(file)) {
+                    check(backup.renameTo(file)) { "凭证恢复失败，已保留备份" }
+                    error("保存凭证失败，请重试")
+                }
+            }
+            deleteCredential(backup)
+        } finally {
+            temp.delete()
         }
     }
 
@@ -258,14 +277,25 @@ object CookieStore {
     private fun isUnexpired(expiryText: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean =
         expiry(expiryText)?.let { it == 0L || it > nowSeconds } == true
 
-    /**
-     * 迁移旧版"按站点分文件"的数据到共享 cookies.txt,然后删除旧文件。
-     * 幂等,可安全地每次启动调用。
-     */
-    fun migrateLegacy(context: Context) {
+    private fun legacyFiles(target: File, oldDir: File): List<File> =
+        listOf(oldDir, checkNotNull(target.parentFile)).flatMap { dir ->
+            dir.listFiles().orEmpty().filter { file ->
+                val name = file.name.removeSuffix(".bak").removeSuffix(".new")
+                file.isFile && (name == "cookies.txt" || name.endsWith(".cookies.txt"))
+            }
+        }
+
+    private fun deleteCredential(file: File) {
+        check(!file.exists() || file.delete()) { "清除凭证失败，请重试" }
+    }
+
+    fun migrateLegacy(context: Context) =
+        migrateLegacy(cookieFile(context), legacyDir(context), CookieCipher.android)
+
+    internal fun migrateLegacy(target: File, oldDir: File, cipher: CookieCipher) {
         synchronized(fileLock) {
-            val dir = cookiesDir(context)
-            val target = cookieFile(context)
+            val files = legacyFiles(target, oldDir)
+            if (files.isEmpty()) return
             data class Candidate(val line: String, val canonical: Boolean, val expiryRank: Long)
             val selected = linkedMapOf<String, Candidate>()
 
@@ -290,32 +320,30 @@ object CookieStore {
                 return true
             }
 
-            val targetExists = target.exists() || File(target.path + ".bak").exists()
-            val targetLines = if (targetExists) {
-                runCatching { readLinesOrThrow(target) }.getOrElse { return@synchronized }
-            } else emptyList()
-            // 已保存文件中失效的条目仍用于本地诊断，不能在每次启动时把它们变成「未登录」。
-            val diagnosticOnly = mutableListOf<String>()
-            for (line in targetLines) {
+            val existing = readLinesOrThrow(target, cipher)
+            val diagnosticOnly = linkedSetOf<String>()
+            fun merge(line: String) {
                 if (isCookieLine(line) && !addLine(line)) diagnosticOnly += line
             }
-            val legacyFiles = dir.listFiles { f ->
-                f.name.endsWith(".cookies.txt") && f.name != "cookies.txt"
-            }.orEmpty()
-            val successfullyMerged = mutableListOf<File>()
-            legacyFiles.forEach { legacy ->
-                val lines = runCatching { legacy.readLines() }.getOrNull() ?: return@forEach
-                var hadValidLine = false
-                lines.filter(::isCookieLine).forEach { hadValidLine = addLine(it) || hadValidLine }
-                if (hadValidLine) successfullyMerged += legacy
+            // AtomicFile .bak is the last committed data if a legacy write was interrupted.
+            val bases = files.map { File(it.path.removeSuffix(".bak").removeSuffix(".new")) }.distinct()
+            for (base in bases.sortedBy { it.name == "cookies.txt" }) {
+                val backup = readLinesOrThrow(File(base.path + ".bak"), cipher)
+                val rows = when {
+                    backup.any(::isCookieLine) -> backup
+                    base.isFile -> readLinesOrThrow(base, cipher)
+                    else -> readLinesOrThrow(File(base.path + ".new"), cipher)
+                }
+                rows.forEach(::merge)
             }
-            val merged = selected.values.map { it.line }
-            if (merged.isNotEmpty()) {
-                val updated = listOf("# Netscape HTTP Cookie File") + merged + diagnosticOnly
-                if (updated != targetLines) writeAtomically(target, updated.joinToString("\n", postfix = "\n"))
-                // 只有共享文件安全落盘后才消费旧文件，避免迁移中断导致登录信息丢失。
-                successfullyMerged.forEach { it.delete() }
+            existing.forEach(::merge)
+            val rows = selected.values.map { it.line } + diagnosticOnly
+            if (rows.isNotEmpty()) {
+                val merged = listOf("# Netscape HTTP Cookie File") + rows
+                if (merged != existing) writeAtomically(target, merged.joinToString("\n", postfix = "\n"), cipher)
             }
+            // Only consume plaintext after the encrypted replacement has been committed.
+            files.forEach(::deleteCredential)
         }
     }
 
@@ -385,14 +413,19 @@ object CookieStore {
     internal fun hasUsableYouTubeAuth(file: File): Boolean =
         hasUsableAuth(file, checkNotNull(REQUIRED_SITE_AUTH["YouTube"]))
 
-    private fun hasUsableAuth(file: File, rule: AuthRule): Boolean =
-        rule.requiredGroups.all { alternatives ->
-            alternatives.any { name -> hasUsableCookie(file, rule.requestHost, name) }
+    private fun hasUsableAuth(file: File, rule: AuthRule): Boolean {
+        val lines = synchronized(fileLock) { readLines(file) }
+        return rule.requiredGroups.all { alternatives ->
+            alternatives.any { name -> hasUsableCookie(lines, rule.requestHost, name) }
         }
+    }
 
-    internal fun hasUsableCookie(file: File, requestHost: String, requiredName: String): Boolean {
+    internal fun hasUsableCookie(file: File, requestHost: String, requiredName: String): Boolean =
+        hasUsableCookie(synchronized(fileLock) { readLines(file) }, requestHost, requiredName)
+
+    private fun hasUsableCookie(lines: List<String>, requestHost: String, requiredName: String): Boolean {
         val nowSeconds = System.currentTimeMillis() / 1000
-        return synchronized(fileLock) { readLines(file) }.any { line ->
+        return lines.any { line ->
             if (!isCookieLine(line)) return@any false
             val parts = line.split('\t')
             isUnexpired(parts[4], nowSeconds) && parts[5] == requiredName && parts[6].isNotBlank() &&
@@ -414,28 +447,38 @@ object CookieStore {
     }
 
     private suspend fun clearLocked(context: Context, site: String?): Boolean {
-        val keys = withContext(Dispatchers.IO) {
-            val file = cookieFile(context)
-            synchronized(fileLock) {
-                val (removed, kept) = if (site == null) {
-                    emptyList<String>() to emptyList()
-                } else {
-                    partitionSite(readLinesOrThrow(file), site)
-                }
-                if (site == null || (removed.isNotEmpty() && kept.none(::isCookieLine))) {
-                    AtomicFile(file).delete()
-                    check(!file.exists() && !File(file.path + ".bak").exists()) { "清除凭证失败，请重试" }
-                } else if (removed.isNotEmpty()) {
-                    writeAtomically(file, kept.joinToString("\n", postfix = "\n"))
-                }
-                removed.map { row ->
-                    val fields = row.split('\t')
-                    WebCookieKey(checkNotNull(lineDomain(row)), fields[2], fields[5])
-                }
+        val keys = try {
+            withContext(Dispatchers.IO) {
+                clearFiles(cookieFile(context), legacyDir(context), snapshotDir(context), site, CookieCipher.android)
             }
+        } catch (error: Exception) {
+            if (site == null) SiteCookieCleaner.clear(null, null, emptyList())
+            throw error
         }
         val roots = site?.let { SITES[it] }?.let(::relatedDomains)
         return SiteCookieCleaner.clear(site, roots, keys)
+    }
+
+    internal fun clearFiles(
+        file: File, oldDir: File, snapshots: File, site: String?, cipher: CookieCipher,
+    ): List<WebCookieKey> = synchronized(fileLock) {
+        if (site == null) {
+            // Full reset must also work after key loss or a failed migration.
+            val files = legacyFiles(file, oldDir) + listOf(file, File(file.path + ".bak"), File(file.path + ".new"))
+            val deleted = files.map { !it.exists() || it.delete() }
+            check(snapshots.deleteRecursively() && deleted.all { it }) { "清除凭证失败，请重试" }
+            return@synchronized emptyList()
+        }
+        migrateLegacy(file, oldDir, cipher)
+        val (removed, kept) = partitionSite(readLinesOrThrow(file, cipher), site)
+        if (removed.isNotEmpty()) {
+            if (kept.none(::isCookieLine)) deleteCredential(file)
+            else writeAtomically(file, kept.joinToString("\n", postfix = "\n"), cipher)
+        }
+        removed.map { row ->
+            val fields = row.split('\t')
+            WebCookieKey(checkNotNull(lineDomain(row)), fields[2], fields[5])
+        }
     }
 
     internal fun matchesLoginCookies(site: String, header: String?): Boolean {
@@ -454,10 +497,29 @@ object CookieStore {
     internal fun canSaveSite(site: String, rows: List<String>): Boolean =
         site in REQUIRED_SITE_AUTH && inspectSites(rows).first { it.name == site }.saved
 
-    /** 每个 yt-dlp 进程只拿独立副本，防止其退出时并发重写共享 cookies.txt。 */
-    fun createYtdlpSnapshot(source: File?, directory: File, prefix: String): File? = synchronized(fileLock) {
-        if (source == null) return@synchronized null
-        val rows = readLinesOrThrow(source).filter {
+    // Cancellation can discard the result as withContext returns to its caller.
+    internal suspend fun snapshotFor(context: Context, source: File?, prefix: String): File? {
+        var snapshot: File? = null
+        try {
+            withContext(Dispatchers.IO) {
+                snapshot = createYtdlpSnapshot(source, snapshotDir(context), prefix)
+            }
+            return snapshot
+        } catch (error: Throwable) {
+            snapshot?.delete()
+            throw error
+        }
+    }
+
+    /** 每个进程只拿独立副本，退出时不会重写共享凭证。 */
+    fun createYtdlpSnapshot(source: File?, directory: File, prefix: String): File? =
+        createYtdlpSnapshot(source, directory, prefix, CookieCipher.android)
+
+    internal fun createYtdlpSnapshot(
+        source: File?, directory: File, prefix: String, cipher: CookieCipher,
+    ): File? = synchronized(fileLock) {
+        if (source == null || !source.exists()) return@synchronized null
+        val rows = readLinesOrThrow(source, cipher).filter {
             isCookieLine(it) && lineName(it) != null && lineValue(it) != null && expiry(it.split('\t')[4]) != null
         }
         if (rows.isEmpty()) {
@@ -478,7 +540,7 @@ object CookieStore {
     }
 
     /**
-     * 从 WebView 抓取 [siteUrl] 对应的规范根域 Cookie，合并进共享 cookies.txt。
+     * 从 WebView 抓取 [siteUrl] 对应的规范根域 Cookie，合并进加密凭证库。
      * X 同时检查 x.com/twitter.com，但不会再把父域 Cookie 错写成 .www.x.com。
      * 内置站点先按本地检查规则验证本次导出的完整记录，失败时保留旧凭证。
      */

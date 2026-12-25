@@ -11,6 +11,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
+import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.FileProvider
 import com.su.downloader.MainActivity
@@ -21,6 +22,7 @@ import com.su.downloader.data.model.Formatter
 import com.su.downloader.data.model.TaskStatus
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -28,7 +30,55 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
+
+internal fun handleServiceTimeout(
+    pause: () -> Unit,
+    schedulePersistence: () -> Unit,
+    notifyUser: () -> Unit,
+    removeForeground: () -> Unit,
+    releaseLock: () -> Unit,
+    stop: () -> Unit,
+) {
+    // Notification permission or a system service can be unavailable during teardown.
+    try {
+        runCatching(pause)
+        runCatching(schedulePersistence)
+        runCatching(notifyUser)
+        runCatching(removeForeground)
+        runCatching(releaseLock)
+    } finally {
+        stop()
+    }
+}
+
+internal data class ParsingState(
+    val active: Boolean = false,
+    val autoDownload: Boolean = false,
+)
+
+internal class ParseSessionTracker {
+    private val sessions = LinkedHashMap<String, Boolean>()
+
+    @Synchronized
+    fun begin(token: String, autoDownload: Boolean): ParsingState {
+        sessions[token] = autoDownload
+        return snapshot()
+    }
+
+    @Synchronized
+    fun end(token: String): ParsingState {
+        sessions.remove(token)
+        return snapshot()
+    }
+
+    private fun snapshot() = ParsingState(
+        active = sessions.isNotEmpty(),
+        autoDownload = sessions.values.any { it },
+    )
+}
 
 /**
  * 前台服务:队列有活动任务时挂常驻进度通知(暂停/取消动作),
@@ -58,6 +108,7 @@ class DownloadService : Service() {
         // startForegroundService 后必须立即晋升前台。缓存命中的解析可能在本回调到达前已经完成，
         // 不能再依赖 parsingState，否则系统会以 ForegroundServiceDidNotStartInTime 终止整个进程。
         promoteImmediately(intent)
+        if (destroyed) return START_NOT_STICKY
         when (intent?.action) {
             ACTION_PAUSE_ALL -> SuApp.queueManager.pauseAll()
             ACTION_PAUSE_TASK -> intent.getStringExtra(EXTRA_TASK_ID)?.let { SuApp.queueManager.pause(it) }
@@ -251,12 +302,21 @@ class DownloadService : Service() {
         startAsForeground(builder.build())
     }
 
+    @Synchronized
     private fun startAsForeground(notification: Notification) {
+        if (destroyed) return
         holdCpuWhileWorking()
-        if (Build.VERSION.SDK_INT >= 29) {
-            startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
-        } else {
-            startForeground(NOTIF_ID, notification)
+        try {
+            if (Build.VERSION.SDK_INT >= 29) {
+                startForeground(NOTIF_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC)
+            } else {
+                startForeground(NOTIF_ID, notification)
+            }
+        } catch (denied: IllegalStateException) {
+            // A dataSync start can be accepted but promotion denied after the budget expires.
+            if (Build.VERSION.SDK_INT < 31 || denied !is android.app.ForegroundServiceStartNotAllowedException) throw denied
+            Log.w("DownloadService", "Foreground promotion denied", denied)
+            pauseAndStop(latestStartId, "系统限制了后台下载")
         }
     }
 
@@ -276,16 +336,20 @@ class DownloadService : Service() {
 
     private fun notifyDone(task: DownloadTask) {
         val success = task.status == TaskStatus.COMPLETED
-        val resultFile = task.resultPath.takeIf { it.isNotBlank() }?.let(::File)
-        val openIntent = if (success && resultFile?.isFile == true) {
+        val primary = task.outputFiles.firstOrNull()
+        val ref = primary?.takeIf { it.startsWith("content://") } ?: task.resultPath.ifBlank { primary.orEmpty() }
+        val published = ref.takeIf { it.startsWith("content://") }?.let { android.net.Uri.parse(it) }
+        val resultFile = ref.takeIf { published == null && it.isNotBlank() }?.let(::File)
+        val openIntent = if (success && (published != null || resultFile?.isFile == true)) {
             runCatching {
-                val uri = FileProvider.getUriForFile(
-                    this, "$packageName.fileprovider", resultFile,
+                val uri = published ?: FileProvider.getUriForFile(
+                    this, "$packageName.fileprovider", requireNotNull(resultFile),
                 )
                 PendingIntent.getActivity(
                     this, task.taskId.hashCode(),
                     Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(uri, mimeTypeOf(task.resultPath))
+                        val mime = runCatching { contentResolver.getType(uri) }.getOrNull()
+                        setDataAndType(uri, mime ?: mimeTypeOf(task.resultPath.ifBlank { ref }))
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                     },
                     PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
@@ -320,13 +384,53 @@ class DownloadService : Service() {
         else -> "application/octet-stream"
     }
 
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        pauseAndStop(startId, "已达到系统后台下载时限")
+    }
+
+    @Synchronized
+    private fun pauseAndStop(startId: Int, title: String) {
+        if (destroyed) return
+        destroyed = true
+        serviceRunning = false
+        scope.cancel()
+        handleServiceTimeout(
+            pause = { SuApp.queueManager.pauseAll(includeProcessing = true) },
+            schedulePersistence = {
+                persistQueue()
+            },
+            notifyUser = {
+                val notification = NotificationCompat.Builder(this, SuApp.CHANNEL_DONE)
+                    .setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle(title)
+                    .setContentText("下载任务已安全暂停，打开应用即可继续。")
+                    .setContentIntent(contentIntent())
+                    .setAutoCancel(true)
+                    .build()
+                getSystemService(android.app.NotificationManager::class.java)?.notify(1899, notification)
+            },
+            removeForeground = { stopForeground(STOP_FOREGROUND_REMOVE) },
+            releaseLock = ::releaseWakeLock,
+            stop = { stopSelf(startId) },
+        )
+    }
+
+    private fun persistQueue() {
+        SuApp.instance.appScope.launch {
+            withContext(NonCancellable) {
+                runCatching { SuApp.queueManager.persistNow() }
+                    .onFailure { Log.e("DownloadService", "Could not persist pending downloads", it) }
+            }
+        }
+    }
+
     override fun onDestroy() {
         destroyed = true
         serviceRunning = false
         scope.cancel()
         releaseWakeLock()
         // 周期快照之外再做一次 best-effort 保存；使用应用作用域，避免被本服务 scope.cancel() 一并取消。
-        SuApp.instance.appScope.launch { SuApp.queueManager.persistNow() }
+        persistQueue()
         super.onDestroy()
     }
 
@@ -337,11 +441,9 @@ class DownloadService : Service() {
     }
 
     companion object {
-        private data class ParsingState(
-            val active: Boolean = false,
-            val autoDownload: Boolean = false,
-        )
-
+        private const val DEFAULT_PARSE_TOKEN = "default"
+        private val parseSessions = ParseSessionTracker()
+        private val shareParseNotifSequence = AtomicInteger(0)
         private val parsingState = MutableStateFlow(ParsingState())
         @Volatile private var serviceRunning = false
 
@@ -362,23 +464,24 @@ class DownloadService : Service() {
         }
 
         /** 必须在用户点击解析、应用仍在前台时调用，规避 Android 12+ 后台启动限制。 */
-        fun startParsing(context: Context, autoDownload: Boolean) {
-            parsingState.value = ParsingState(active = true, autoDownload = autoDownload)
+        fun startParsing(context: Context, autoDownload: Boolean, token: String = DEFAULT_PARSE_TOKEN) {
+            val state = parseSessions.begin(token, autoDownload)
+            parsingState.value = state
             try {
                 startService(
                     context,
                     Intent(context, DownloadService::class.java)
                         .setAction(ACTION_PARSE_BEGIN)
-                        .putExtra(EXTRA_AUTO_DOWNLOAD, autoDownload),
+                        .putExtra(EXTRA_AUTO_DOWNLOAD, state.autoDownload),
                 )
             } catch (error: Throwable) {
-                parsingState.value = ParsingState(active = false)
+                parsingState.value = parseSessions.end(token)
                 throw error
             }
         }
 
-        fun finishParsing() {
-            parsingState.value = ParsingState(active = false)
+        fun finishParsing(token: String = DEFAULT_PARSE_TOKEN) {
+            parsingState.value = parseSessions.end(token)
         }
 
         /** 解析结果使用独立通知，避免被前台服务通知移除时一起消失。 */
@@ -387,8 +490,10 @@ class DownloadService : Service() {
             success: Boolean,
             message: String,
             autoDownload: Boolean = false,
+            isShare: Boolean = false,
         ) {
             val appContext = context.applicationContext
+            val notifId = if (isShare) 1901 + (shareParseNotifSequence.getAndIncrement() % 99) else PARSE_RESULT_NOTIF_ID
             val detail = when {
                 success && autoDownload -> "$message\n已按默认设置开始下载"
                 else -> message
@@ -406,7 +511,7 @@ class DownloadService : Service() {
                 .setContentIntent(
                     PendingIntent.getActivity(
                         appContext,
-                        PARSE_RESULT_NOTIF_ID,
+                        notifId,
                         Intent(appContext, MainActivity::class.java).apply {
                             action = Intent.ACTION_MAIN
                             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -418,7 +523,7 @@ class DownloadService : Service() {
                 .build()
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as
                 android.app.NotificationManager
-            manager.notify(PARSE_RESULT_NOTIF_ID, notification)
+            manager.notify(notifId, notification)
         }
 
         fun isRunning(): Boolean = serviceRunning

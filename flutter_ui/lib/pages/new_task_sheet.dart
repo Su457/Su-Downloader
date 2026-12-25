@@ -6,8 +6,9 @@ import 'login_page.dart';
 import 'settings_page.dart';
 
 class NewTaskSheet extends StatefulWidget {
-  const NewTaskSheet({super.key, required this.api});
+  const NewTaskSheet({super.key, required this.api, this.sharedUrl});
   final NativeApi api;
+  final String? sharedUrl;
   @override
   State<NewTaskSheet> createState() => _NewTaskSheetState();
 }
@@ -23,10 +24,14 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   @override
   void initState() {
     super.initState();
-    link = TextEditingController(text: widget.api.parsing.value.text('url'));
+    link = TextEditingController(
+      text: widget.sharedUrl ?? widget.api.parsing.value.text('url'),
+    );
     widget.api.parsing.addListener(onParseChanged);
     onParseChanged();
-    if (link.text.trim().isEmpty) {
+    if (widget.sharedUrl == null &&
+        link.text.trim().isEmpty &&
+        widget.api.settings.value.flag('clipboardAutoDetect', true)) {
       clipboardTimer = Timer(
         const Duration(milliseconds: 500),
         detectClipboardLink,
@@ -35,7 +40,8 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   }
 
   Future<void> detectClipboardLink() async {
-    if (link.text.trim().isNotEmpty ||
+    if (!widget.api.settings.value.flag('clipboardAutoDetect', true) ||
+        link.text.trim().isNotEmpty ||
         ModalRoute.of(context)?.isCurrent == false) {
       return;
     }
@@ -151,7 +157,13 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     );
     if (!mounted) return;
     setState(() => submitting = false);
-    if (result != null) Navigator.of(context).pop();
+    if (result != null) {
+      if (widget.sharedUrl != null) {
+        Navigator.of(context).pop(true);
+      } else {
+        Navigator.of(context).pop();
+      }
+    }
   }
 
   String option(String key, String fallback) =>
@@ -235,10 +247,24 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       if (!formatChoices.any((v) => v.$1 == format)) {
         format = audio ? 'mp3' : 'mp4';
       }
-      final directory = option(
+      final privatePath = option(
         'directory',
         config.text('defaultDirectory', 'Download/Su Downloader'),
       );
+      final custom = Uri.tryParse(config.text('customTreeUri'))?.pathSegments;
+      final directory = switch (config.text('storageMode', 'public')) {
+        'private' => '应用专属目录 · $privatePath',
+        'custom' => custom == null || custom.isEmpty
+            ? '自定义目录'
+            : '自定义目录 · ${custom.last}',
+        _ when ['LIVE_PHOTO', 'MIXED_GALLERY', 'MIXED_MEDIA'].contains(kind) =>
+          '公共相册 · DCIM/Su Downloader',
+        _ when ['GALLERY', 'GIF', 'ANIMATED_GIF'].contains(kind) =>
+          '公共相册 · Pictures/Su Downloader',
+        _ when audio && !collection => '公共音乐 · Music/Su Downloader',
+        _ when !hasResult => '公共媒体目录 · 按媒体类型分类',
+        _ => '公共相册 · Movies/Su Downloader',
+      };
       return CommonScaffold(
         title: hasResult ? '选择下载内容' : '新建下载',
         body: Builder(
@@ -251,6 +277,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                     topPadding: 8,
                     bottomPadding: 12,
                     children: [
+                      if (widget.sharedUrl == null || parsing)
                       SurfaceCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -299,6 +326,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                                   ),
                                 ),
                               ),
+                            if (widget.sharedUrl == null)
                             TextField(
                               controller: link,
                               decoration: InputDecoration(
@@ -521,7 +549,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             ),
                           ),
                         ),
-                        if (!hasResult && !parsing)
+                        if (!hasResult && !parsing && widget.sharedUrl == null)
                           TextButton(
                             onPressed: () => parse(true),
                             child: const Text('按默认设置直接下载'),
@@ -639,7 +667,7 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                 TextButton(
                   onPressed: () => settings(
                     '存储与文件',
-                    kind == 'space' ? 'defaultDirectory' : 'usePublicStorage',
+                    'storageMode',
                   ),
                   child: const Text('存储设置'),
                 ),
@@ -753,10 +781,11 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
                   hintText: '留空使用原始标题',
                 ),
               ),
-              TextField(
-                controller: directory,
-                decoration: const InputDecoration(labelText: '保存目录'),
-              ),
+              if (widget.config.text('storageMode') == 'private')
+                TextField(
+                  controller: directory,
+                  decoration: const InputDecoration(labelText: '应用内保存目录'),
+                ),
             ],
           ),
         ),

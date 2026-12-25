@@ -78,7 +78,7 @@ object YdlEngine {
     fun init(context: Context) {
         try {
             appContext = context.applicationContext
-            File(appContext.cacheDir, "yt-cookie-snapshots").apply {
+            CookieStore.snapshotDir(appContext).apply {
                 deleteRecursively()
                 mkdirs()
             }
@@ -180,9 +180,9 @@ object YdlEngine {
         awaitReady()
         timing?.begin("prepare")
         // 不完整的 YouTube 登录 Cookie 容易污染公开视频请求；此时按匿名解析处理。
-        val effectiveCookieFile = if (isYouTubeUrl(url) && cookieFile != null &&
-            !CookieStore.hasUsableYouTubeAuth(cookieFile)
-        ) null else cookieFile
+        val effectiveCookieFile = if (isYouTubeUrl(url) && cookieFile != null) {
+            withContext(Dispatchers.IO) { cookieFile.takeIf { CookieStore.hasUsableYouTubeAuth(it) } }
+        } else cookieFile
         val effectiveDouyinMode = effectiveDouyinParseMode(url, config, forceDouyinHd)
         val cacheKey = parseCacheKey(url, config, effectiveCookieFile, effectiveDouyinMode)
         cachedParse(cacheKey)?.let {
@@ -190,13 +190,7 @@ object YdlEngine {
             Log.d(TAG, "parse cache hit")
             return it
         }
-        val cookieSnapshot = withContext(Dispatchers.IO) {
-            CookieStore.createYtdlpSnapshot(
-                effectiveCookieFile,
-                File(appContext.cacheDir, "yt-cookie-snapshots"),
-                "parse",
-            )
-        }
+        val cookieSnapshot = CookieStore.snapshotFor(appContext, effectiveCookieFile, "parse")
         return try {
             TwitterMedia.tryParse(url, config, cookieSnapshot)?.let { twitterMedia ->
                 cacheParse(cacheKey, twitterMedia)
@@ -655,6 +649,15 @@ object YdlEngine {
         }
     }
 
+    internal fun invalidateParse(task: DownloadTask) {
+        synchronized(parseCacheLock) {
+            parseCache.entries.removeAll { it.key.url == task.url || it.value.result.webpageUrl == task.url }
+        }
+        if (DouyinWebResolver.supports(task.url)) {
+            DouyinWebResolver.invalidateMedia(task.url, task.mediaId)
+        }
+    }
+
     private fun clearParseCache() = synchronized(parseCacheLock) { parseCache.clear() }
 
     /**
@@ -772,7 +775,7 @@ object YdlEngine {
         }
 
         // 文件冲突策略(rename 已在入队前通过唯一文件名处理)
-        when (task.conflictAction) {
+        when (if (task.storageMode == "private" || task.storageMode.isEmpty()) task.conflictAction else "rename") {
             "overwrite" -> request.addOption("--force-overwrites")
             "skip" -> request.addOption("--no-overwrites")
         }
@@ -912,6 +915,10 @@ object YdlEngine {
             ?.filter { isMedia(it) && it.nameWithoutExtension == task.filename }
             ?.let(::best)
         if (exact != null) return exact
+        if (task.storageMode in setOf("public", "custom")) {
+            // Dedicated staging also contains completed files from an interrupted publish.
+            return dir.listFiles()?.filter(::isMedia)?.let(::best)
+        }
         if (task.filename.contains("%(")) {
             return dir.listFiles()
                 ?.filter { isMedia(it) && !existingBefore.contains(it.absolutePath) }

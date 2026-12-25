@@ -25,6 +25,14 @@ internal object SiteCookieCleaner {
                             suspendCancellableCoroutine<Unit> { done ->
                                 manager.removeAllCookies { done.resume(Unit) }
                             }
+                            val storage = WebStorage.getInstance()
+                            if (WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA)) {
+                                suspendCancellableCoroutine<Unit> { done ->
+                                    WebStorageCompat.deleteBrowsingData(storage) { done.resume(Unit) }
+                                }
+                            } else {
+                                storage.deleteAllData()
+                            }
                             true
                         }
                         roots != null && WebViewFeature.isFeatureSupported(WebViewFeature.DELETE_BROWSING_DATA) -> {

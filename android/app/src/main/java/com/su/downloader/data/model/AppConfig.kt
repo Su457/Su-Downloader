@@ -7,7 +7,8 @@ package com.su.downloader.data.model
 data class AppConfig(
     // download
     val defaultDirectory: String = "Download/Su Downloader",
-    val usePublicStorage: Boolean = false,
+    val storageMode: String = "public",
+    val customTreeUri: String = "",
     val defaultQuality: String = "best",
     val defaultFormat: String = "mp4",
     /** 新建任务的默认下载内容:VIDEO / VIDEO_SUBS / AUDIO / MP3 */
@@ -45,8 +46,17 @@ data class AppConfig(
     // notify
     val notifyOnComplete: Boolean = true,
     val persistentProgress: Boolean = true,
+    // privacy
+    val clipboardAutoDetect: Boolean = true,
+    val saveHistory: Boolean = true,
 ) {
+    val usePublicStorage: Boolean get() = storageMode == "public"
+
     companion object {
+        fun resolveStorageMode(mode: String?, legacy: Boolean?): String =
+            mode?.takeIf { it in setOf("public", "private", "custom") }
+                ?: if (legacy == false) "private" else "public"
+
         const val DOUYIN_PARSE_MODE_HD = "hd"
         const val DOUYIN_PARSE_MODE_FAST = "fast"
         val DOUYIN_PARSE_MODE_CHOICES = listOf(

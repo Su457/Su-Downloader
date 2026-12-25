@@ -31,6 +31,7 @@ class NativeApi {
   final settings = ValueNotifier<Data>({});
   final tasks = ValueNotifier<List<Data>>([]);
   final parsing = ValueNotifier<Data>({});
+  final share = ValueNotifier<Data>({});
   final historyRevision = ValueNotifier<int>(0);
   final connectionError = ValueNotifier<String?>(null);
   final _thumbnails = <String, Future<String?>>{};
@@ -65,6 +66,10 @@ class NativeApi {
     if (revision < _revision) return;
     _revision = revision;
     connectionError.value = null;
+    final incomingShare = dataOf(event['share']);
+    if (!_equality.equals(share.value, incomingShare)) {
+      share.value = incomingShare;
+    }
     final config = dataOf(event['settings']);
     if (!mapEquals(config, settings.value)) settings.value = config;
     final incomingTasks = rowsOf(event['tasks']);
@@ -94,6 +99,8 @@ class NativeApi {
 
   Future<List<Data>> history(String query) async =>
       rowsOf(await call<Object?>('history', {'query': query}));
+  void clearThumbnailCache() => _thumbnails.clear();
+
   Future<String?> thumbnail(String url) {
     if (url.isEmpty) return Future.value(null);
     if (_thumbnails.length > 256) _thumbnails.clear();
@@ -108,6 +115,7 @@ class NativeApi {
     settings.dispose();
     tasks.dispose();
     parsing.dispose();
+    share.dispose();
     historyRevision.dispose();
     connectionError.dispose();
   }

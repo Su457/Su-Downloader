@@ -83,6 +83,10 @@ class _HistoryPageState extends State<HistoryPage> {
 
   Future<void> action(Data row, String action) async {
     if (action == 'delete') {
+      final files =
+          (row['associatedFiles'] as List?)?.whereType<String>().toList() ??
+          <String>[];
+      final canDeleteFiles = row.flag('fileExists') && files.isNotEmpty;
       final mode = await showFloatingDialog<String>(
         context: context,
         child: Builder(
@@ -98,16 +102,18 @@ class _HistoryPageState extends State<HistoryPage> {
                 onPressed: () => Navigator.pop(dialogContext, 'record'),
                 child: const Text('仅删除记录'),
               ),
-              if (row.flag('fileExists'))
+              if (canDeleteFiles)
                 TextButton(
                   onPressed: () => Navigator.pop(dialogContext, 'files'),
                   child: const Text('删除记录和文件'),
                 ),
             ],
-            child: Text(
-              row.flag('fileExists')
-                  ? '仅删除记录会保留文件。删除文件将处理以下文件或图集目录，此操作不可恢复：\n\n${(row['associatedFiles'] as List? ?? [row.text('savePath')]).join('\n')}'
-                  : '文件不存在或已被移动，本次仅删除历史记录。',
+            child: SingleChildScrollView(
+              child: Text(
+                canDeleteFiles
+                    ? '仅删除记录会保留文件。选择“删除记录和文件”将删除以下 ${files.length} 个文件，操作不可恢复。\n\n${files.join('\n')}'
+                    : '未找到可删除的文件，本次仅删除历史记录。',
+              ),
             ),
           ),
         ),
@@ -119,6 +125,7 @@ class _HistoryPageState extends State<HistoryPage> {
           'id': row.number('id'),
           'action': 'delete',
           'withFiles': mode == 'files',
+          if (mode == 'files') 'confirmedFiles': files,
         }),
       );
     } else {
@@ -131,6 +138,9 @@ class _HistoryPageState extends State<HistoryPage> {
       );
     }
   }
+
+  bool canShare(Data row) =>
+      row.text('status') == 'completed' && row.flag('fileExists');
 
   Future<void> details(Data row) => showSheet<void>(
     context: context,
@@ -175,6 +185,16 @@ class _HistoryPageState extends State<HistoryPage> {
                 ListItem(
                   title: const Text('播放 / 打开'),
                   onTap: () => action(row, 'open'),
+                ),
+              if (canShare(row))
+                ListItem(
+                  title: const Text('分享'),
+                  onTap: () => action(row, 'share'),
+                ),
+              if (row.flag('canSaveToGallery'))
+                ListItem(
+                  title: const Text('存入相册'),
+                  onTap: () => action(row, 'saveToGallery'),
                 ),
               ListItem(
                 title: const Text('打开所在文件夹'),
@@ -300,6 +320,18 @@ class _HistoryPageState extends State<HistoryPage> {
                 child: ContextMenuRegion(
                   key: ValueKey(jsonEncode(row)),
                   menuItems: [
+                    if (canShare(row))
+                      CommonPopupMenuItem(
+                        glyph: AppGlyphs.send,
+                        label: '分享',
+                        onPressed: () => action(row, 'share'),
+                      ),
+                    if (row.flag('canSaveToGallery'))
+                      CommonPopupMenuItem(
+                        glyph: AppGlyphs.export,
+                        label: '存入相册',
+                        onPressed: () => action(row, 'saveToGallery'),
+                      ),
                     if (row.text('status') == 'failed')
                       CommonPopupMenuItem(
                         glyph: AppGlyphs.refresh,
@@ -325,7 +357,8 @@ class _HistoryPageState extends State<HistoryPage> {
                       FocusManager.instance.primaryFocus?.unfocus();
                       details(row);
                     },
-                    onOpen: () => action(row, 'open'),
+                    onOpen: row.flag('fileExists') ? () => action(row, 'open') : null,
+                    onShare: canShare(row) ? () => action(row, 'share') : null,
                   ),
                 ),
               );
@@ -442,10 +475,11 @@ class _HistoryCard extends StatelessWidget {
     required this.row,
     this.onTap,
     this.onOpen,
+    this.onShare,
   });
   final NativeApi api;
   final Data row;
-  final VoidCallback? onTap, onOpen;
+  final VoidCallback? onTap, onOpen, onShare;
   @override
   Widget build(BuildContext context) => SurfaceCard(
     glass: true,
@@ -455,8 +489,8 @@ class _HistoryCard extends StatelessWidget {
       spacing: 12,
       children: [
         Semantics(
-          label: '播放或打开 ${row.text('title')}',
-          button: true,
+          label: onOpen == null ? null : '播放或打开 ${row.text('title')}',
+          button: onOpen != null,
           child: GestureDetector(
             onTap: onOpen,
             child: NativeThumbnail(api: api, url: row.text('thumbnail')),
@@ -493,6 +527,12 @@ class _HistoryCard extends StatelessWidget {
             ],
           ),
         ),
+        if (onShare != null)
+          IconButton(
+            tooltip: '分享',
+            onPressed: onShare,
+            icon: const GlyphIcon(AppGlyphs.send),
+          ),
       ],
     ),
   );

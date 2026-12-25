@@ -20,6 +20,8 @@ class ConfigStore(private val context: Context) {
 
     object Keys {
         val defaultDirectory = stringPreferencesKey("download.default_directory")
+        val storageMode = stringPreferencesKey("download.storage_mode")
+        val customTreeUri = stringPreferencesKey("download.custom_tree_uri")
         val usePublicStorage = booleanPreferencesKey("download.use_public_storage")
         val defaultQuality = stringPreferencesKey("download.default_quality")
         val defaultFormat = stringPreferencesKey("download.default_format")
@@ -50,12 +52,15 @@ class ConfigStore(private val context: Context) {
         val textScale = stringPreferencesKey("appearance.text_scale")
         val notifyOnComplete = booleanPreferencesKey("notify.complete")
         val persistentProgress = booleanPreferencesKey("notify.persistent")
+        val clipboardAutoDetect = booleanPreferencesKey("privacy.clipboard_auto_detect")
+        val saveHistory = booleanPreferencesKey("privacy.save_history")
     }
 
     val config: Flow<AppConfig> = context.dataStore.data.map { p ->
         AppConfig(
             defaultDirectory = p[Keys.defaultDirectory] ?: "Download/Su Downloader",
-            usePublicStorage = p[Keys.usePublicStorage] ?: false,
+            storageMode = AppConfig.resolveStorageMode(p[Keys.storageMode], p[Keys.usePublicStorage]),
+            customTreeUri = p[Keys.customTreeUri].orEmpty(),
             defaultQuality = p[Keys.defaultQuality] ?: "best",
             defaultFormat = p[Keys.defaultFormat] ?: "mp4",
             defaultContentType = p[Keys.defaultContentType] ?: "VIDEO",
@@ -87,6 +92,8 @@ class ConfigStore(private val context: Context) {
             textScale = p[Keys.textScale] ?: "1.0",
             notifyOnComplete = p[Keys.notifyOnComplete] ?: true,
             persistentProgress = p[Keys.persistentProgress] ?: true,
+            clipboardAutoDetect = p[Keys.clipboardAutoDetect] ?: true,
+            saveHistory = p[Keys.saveHistory] ?: true,
         )
     }
 

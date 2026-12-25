@@ -1,5 +1,7 @@
 import '../app_widgets.dart';
+import 'login_page.dart';
 import 'new_task_sheet.dart';
+import 'settings_page.dart';
 
 class DownloadPage extends StatelessWidget {
   const DownloadPage({super.key, required this.api, required this.scaffoldKey});
@@ -177,40 +179,67 @@ class _TaskCard extends StatelessWidget {
   const _TaskCard({required this.api, required this.task});
   final NativeApi api;
   final Data task;
+
+  Future<void> runAction(BuildContext context, String action) async {
+    await perform(context, () async {
+      await api.taskAction(task.text('taskId'), action);
+      if (action != 'reparse') return;
+      await api.synchronize();
+      if (!context.mounted) return;
+      await showSheet<void>(
+        context: context,
+        builder: (_) => NewTaskSheet(api: api),
+      );
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final actions = (task['actions'] as List? ?? []).cast<String>();
+    final status = task.text('status');
+    final terminal = ['completed', 'failed', 'cancelled'].contains(status);
     final primary = actions.contains('pause')
         ? 'pause'
         : actions.contains('resume')
         ? 'resume'
-        : actions.contains('retry')
-        ? 'retry'
         : null;
+    final play = !task.flag('isCollection') &&
+        (task.flag('isAudio') ||
+            ['VIDEO', 'AUDIO'].contains(task.text('mediaKind', 'VIDEO')));
+    final items = [
+      for (final action in actions)
+        CommonPopupMenuItem(
+          label: const {
+            'pause': '暂停',
+            'resume': '继续',
+            'retry': '重新下载',
+            'reparse': '重新解析',
+            'cancel': '取消任务',
+            'open': '播放 / 打开',
+            'share': '分享',
+            'saveToGallery': '存入相册',
+            'folder': '打开所在文件夹',
+            'remove': '从队列移除',
+          }[action] ?? action,
+          danger: action == 'remove' || action == 'cancel',
+          onPressed: () => runAction(context, action),
+        ),
+    ];
+    Widget button(String label, String action) => TextButton(
+      onPressed: () => runAction(context, action),
+      child: Text(label),
+    );
+    final diagnosis = dataOf(task['diagnosis']);
+    final kind = diagnosis.text('kind');
+    final site = diagnosis.text('site');
+    void settings(String group, String key) => BaseNavigator.push(
+      context,
+      SettingsGroupPage(api: api, group: group, focusKey: key),
+    );
     return ContextMenuRegion(
-      menuItems: [
-        for (final action in actions)
-          CommonPopupMenuItem(
-            label:
-                const {
-                  'pause': '暂停',
-                  'resume': '继续',
-                  'retry': '重新下载',
-                  'cancel': '取消任务',
-                  'open': '播放 / 打开',
-                  'folder': '打开所在文件夹',
-                  'remove': '从队列移除',
-                }[action] ??
-                action,
-            danger: action == 'remove' || action == 'cancel',
-            onPressed: () => perform(
-              context,
-              () => api.taskAction(task.text('taskId'), action),
-            ),
-          ),
-      ],
+      menuItems: items,
       child: SurfaceCard(
-        onTap: () => showDetails(context, api, task),
+        onTap: () => showDetails(context, task, items),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -248,30 +277,24 @@ class _TaskCard extends StatelessWidget {
                 if (primary != null)
                   ElasticPress(
                     child: IconButton.filledTonal(
-                      tooltip: primary == 'pause'
-                          ? '暂停'
-                          : primary == 'resume'
-                          ? '继续'
-                          : '重试',
-                      onPressed: () => perform(
-                        context,
-                        () => api.taskAction(task.text('taskId'), primary),
-                      ),
-                      icon: GlyphIcon(
-                        primary == 'retry'
-                            ? AppGlyphs.refresh
-                            : AppGlyphs.playPause(primary == 'pause' ? 1 : 0),
-                      ),
+                      tooltip: primary == 'pause' ? '暂停' : '继续',
+                      onPressed: () => runAction(context, primary),
+                      icon: GlyphIcon(AppGlyphs.playPause(primary == 'pause' ? 1 : 0)),
                     ),
+                  )
+                else if (terminal && items.isNotEmpty)
+                  CommonPopupBox(
+                    targetBuilder: (open) => IconButton(
+                      tooltip: '更多操作',
+                      onPressed: open,
+                      icon: const GlyphIcon(AppGlyphs.more),
+                    ),
+                    popupBuilder: (_) => CommonPopupMenu(items: items),
                   ),
               ],
             ),
             const SizedBox(height: 14),
-            if (![
-              'completed',
-              'failed',
-              'cancelled',
-            ].contains(task.text('status')))
+            if (!terminal)
               ClipRRect(
                 borderRadius: BorderRadius.circular(4),
                 child: LinearProgressIndicator(
@@ -283,7 +306,7 @@ class _TaskCard extends StatelessWidget {
               ),
             const SizedBox(height: 8),
             Text(
-              task.text('detail'),
+              task.text('detail', task.text('error')),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: AppTextStyle.footnote
@@ -294,6 +317,53 @@ class _TaskCard extends StatelessWidget {
                         : context.colorScheme.onSurfaceVariant,
                   ),
             ),
+            if (status == 'completed')
+              Wrap(
+                spacing: 6,
+                children: [
+                  if (actions.contains('open')) button(play ? '播放' : '查看', 'open'),
+                  if (actions.contains('share')) button('分享', 'share'),
+                  if (!play && actions.contains('saveToGallery'))
+                    button('存入相册', 'saveToGallery')
+                  else if (actions.contains('folder'))
+                    button('打开目录', 'folder'),
+                ],
+              ),
+            if (status == 'failed')
+              Wrap(
+                spacing: 6,
+                children: [
+                  if (['login', 'expired'].contains(kind))
+                    TextButton(
+                      onPressed: () => BaseNavigator.push(
+                        context,
+                        site.isEmpty
+                            ? LoginPickerPage(api: api)
+                            : LoginPage(site: {'name': site}),
+                      ),
+                      child: Text(site.isEmpty ? '重新登录' : '重新登录 $site'),
+                    ),
+                  if (['forbidden', 'partial'].contains(kind) &&
+                      actions.contains('reparse'))
+                    button('重新解析', 'reparse'),
+                  if (kind == 'engine')
+                    TextButton(
+                      onPressed: () => checkEngineUpdate(context, api),
+                      child: const Text('检查引擎更新'),
+                    ),
+                  if (['proxy', 'network'].contains(kind))
+                    TextButton(
+                      onPressed: () => settings('网络与登录', 'proxyEnabled'),
+                      child: const Text('检查代理'),
+                    ),
+                  if (['space', 'storage'].contains(kind))
+                    TextButton(
+                      onPressed: () => settings('存储与文件', 'storageMode'),
+                      child: const Text('存储设置'),
+                    ),
+                  if (actions.contains('retry')) button('重试', 'retry'),
+                ],
+              ),
           ],
         ),
       ),

@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -20,17 +22,9 @@ android {
         }
     }
 
-    signingConfigs {
-        create("release") {
-            storeFile = rootProject.file("keystore/su-downloader.jks")
-            storePassword = "REDACTED_SIGNING_PASSWORD"
-            keyAlias = "sudownloader"
-            keyPassword = "REDACTED_SIGNING_PASSWORD"
-        }
-    }
-
     buildTypes {
         debug {
+            applicationIdSuffix = ".debug"
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
@@ -42,7 +36,29 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
             )
-            signingConfig = signingConfigs.getByName("release")
+
+            val propertiesFile = rootProject.file("keystore.properties")
+            val signing = if (propertiesFile.isFile) {
+                Properties().apply { propertiesFile.reader().use { load(it) } }
+            } else null
+            fun signingValue(name: String, env: String) =
+                if (signing != null) signing.getProperty(name) else System.getenv(env)
+
+            val keystore = signingValue("storeFile", "SU_KEYSTORE_FILE")
+                ?.takeIf { it.isNotBlank() }?.let { rootProject.file(it) }
+            val storePass = signingValue("storePassword", "SU_KEYSTORE_PASSWORD")
+            val alias = signingValue("keyAlias", "SU_KEY_ALIAS")
+            val keyPass = signingValue("keyPassword", "SU_KEY_PASSWORD")
+            if (keystore?.isFile == true && !storePass.isNullOrBlank() &&
+                !alias.isNullOrBlank() && !keyPass.isNullOrBlank()
+            ) {
+                signingConfig = signingConfigs.create("release") {
+                    storeFile = keystore
+                    storePassword = storePass
+                    keyAlias = alias
+                    keyPassword = keyPass
+                }
+            }
         }
     }
 
@@ -51,7 +67,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { resValues = true }
+    buildFeatures {
+        resValues = true
+        buildConfig = true
+    }
 
     packaging {
         // youtubedl-android 要求 extractNativeLibs=true(解压 Python/FFmpeg so 到磁盘运行)
@@ -79,6 +98,7 @@ dependencies {
     implementation("io.github.junkfood02.youtubedl-android:ffmpeg:0.18.1")
 
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.xerial:sqlite-jdbc:3.46.1.0")
     // Android's mock JSONObject cannot parse real browser/detail fixtures in local JVM tests.
     testImplementation("org.json:json:20240303")
 }

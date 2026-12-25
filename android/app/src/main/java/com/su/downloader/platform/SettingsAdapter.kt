@@ -13,6 +13,14 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
             "usePublicStorage" -> {
                 val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
                 prefs[ConfigStore.Keys.usePublicStorage] = selected
+                prefs[ConfigStore.Keys.storageMode] = if (selected) "public" else "private"
+            }
+            "storageMode" -> {
+                val mode = value as? String ?: error("无效的保存位置")
+                require(mode in setOf("public", "private", "custom"))
+                require(mode != "custom" || !prefs[ConfigStore.Keys.customTreeUri].isNullOrBlank()) { "请先选择目录" }
+                prefs[ConfigStore.Keys.storageMode] = mode
+                prefs[ConfigStore.Keys.usePublicStorage] = mode == "public"
             }
             "defaultQuality" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
@@ -137,6 +145,11 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 require((selected.toDoubleOrNull() ?: 0.0) in 0.85..1.4) { "字号超出范围" }
                 prefs[ConfigStore.Keys.textScale] = selected
+            }
+            "clipboardAutoDetect", "saveHistory" -> {
+                val pref = if (key == "clipboardAutoDetect") ConfigStore.Keys.clipboardAutoDetect
+                    else ConfigStore.Keys.saveHistory
+                prefs[pref] = requireNotNull(value as? Boolean) { "设置值必须为开关" }
             }
             "notifyOnComplete" -> {
                 val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }

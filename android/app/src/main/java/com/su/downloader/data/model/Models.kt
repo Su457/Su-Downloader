@@ -154,6 +154,13 @@ data class DownloadTask(
     /** 处理阶段说明(合并/嵌入字幕等)或完成后的附加提示(未找到字幕等);不参与持久化 */
     val stageNote: String = "",
     val twitterKeys: List<String> = emptyList(),
+    // Empty mode identifies snapshots created before stage-then-publish.
+    val storageMode: String = "",
+    val customTreeUri: String = "",
+    val autoClassify: Boolean = true,
+    val outputFiles: List<String> = emptyList(),
+    val outputFolderUri: String = "",
+    val mediaId: String = "",
 ) {
     val isActive: Boolean get() = status in TaskStatus.ACTIVE
 
@@ -189,7 +196,6 @@ data class DownloadTask(
     }
 }
 
-/** 与桌面版 database/downloads 表一一对应的历史记录 */
 data class HistoryRecord(
     val id: Long,
     val taskId: String,
@@ -203,6 +209,8 @@ data class HistoryRecord(
     val thumbnail: String,
     val optionsJson: String,
     val error: String,
+    val mediaId: String = "",
+    val outputFiles: List<String> = emptyList(),
 )
 
 data class FormatInfo(
@@ -288,6 +296,9 @@ object SiteDirectories {
         "instagram" to "Instagram", "facebook" to "Facebook",
         "reddit" to "Reddit", "vimeo" to "Vimeo",
     )
+
+    internal fun isCategory(name: String): Boolean =
+        name.equals("Other", true) || map.values.any { it.equals(name, true) }
 
     fun forSite(site: String): String {
         val lower = site.lowercase()

@@ -12,6 +12,9 @@ class SettingSpec {
   });
   final String key, title, kind, hint;
   final List<(Object, String)> choices;
+
+  bool enabled(Data config) =>
+      config.flag(key, key == 'clipboardAutoDetect' || key == 'saveHistory');
 }
 
 const settingGroups = <String, List<SettingSpec>>{
@@ -97,9 +100,18 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('rateLimit', '下载限速', 'input', hint: '留空不限速，例如 2M'),
   ],
   '存储与文件': [
-    SettingSpec('usePublicStorage', '保存到公共下载目录', 'bool'),
-    SettingSpec('defaultDirectory', '默认保存目录', 'input'),
+    SettingSpec(
+      'storageMode',
+      '保存位置',
+      'storage',
+      choices: [
+        ('public', '公共媒体目录（推荐，相册可见）'),
+        ('private', '应用专属目录'),
+        ('custom', '自定义目录'),
+      ],
+    ),
     SettingSpec('autoClassify', '按站点分类建文件夹', 'bool'),
+    SettingSpec('defaultDirectory', '应用内保存目录', 'input', hint: '填写相对路径'),
     SettingSpec(
       'conflictAction',
       '同名文件处理',
@@ -144,6 +156,11 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('engine', 'yt-dlp 版本与更新', 'engine'),
     SettingSpec('ytDlpArgs', 'yt-dlp 高级参数', 'multiline'),
   ],
+  '隐私与安全': [
+    SettingSpec('clipboardAutoDetect', '打开新建面板时自动识别剪贴板链接', 'bool'),
+    SettingSpec('saveHistory', '记录下载历史', 'bool'),
+    SettingSpec('exportDiagnostics', '复制脱敏诊断信息', 'diagnostics'),
+  ],
 };
 const seedColors = [
   0xFF007AFF,
@@ -157,8 +174,10 @@ const seedColors = [
   0xFF8AA3CC,
 ];
 String settingValue(SettingSpec spec, Data config) {
-  if (spec.kind == 'bool') return config.flag(spec.key) ? '已开启' : '已关闭';
-  final value = config[spec.key];
+  if (spec.kind == 'bool') return spec.enabled(config) ? '已开启' : '已关闭';
+  final value = spec.key == 'storageMode'
+      ? config.text('storageMode', 'public')
+      : config[spec.key];
   for (final choice in spec.choices) {
     if (choice.$1.toString() == value?.toString()) return choice.$2;
   }
@@ -166,6 +185,7 @@ String settingValue(SettingSpec spec, Data config) {
   if (spec.kind == 'login') return '管理本机登录凭证';
   if (spec.kind == 'engine') return '查看版本、检查更新';
   if (spec.kind == 'action') return '所有站点';
+  if (spec.kind == 'diagnostics') return '包含设备型号、版本、可用空间、登录状态数量和近期错误类型';
   return value?.toString().isNotEmpty == true ? value.toString() : '未设置';
 }
 
@@ -208,10 +228,12 @@ class _SettingsPageState extends State<SettingsPage> {
                     ),
                     title: Text(group.key),
                     subtitle: Text(
-                      group.value
-                          .take(2)
-                          .map((s) => settingValue(s, config))
-                          .join(' · '),
+                      group.key == '隐私与安全'
+                          ? '剪贴板、下载历史与诊断信息'
+                          : group.value
+                                .take(2)
+                                .map((s) => settingValue(s, config))
+                                .join(' · '),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -246,8 +268,8 @@ class _SettingsPageState extends State<SettingsPage> {
             items: [
               ListItem.open(
                 title: const Text('关于与开源'),
-                trailing: const Text('1.6.3'),
-                widget: const AboutPage(),
+                trailing: Text(config.text('appVersion', '1.6.3')),
+                widget: AboutPage(version: config.text('appVersion', '1.6.3')),
               ),
             ],
           ),
@@ -275,11 +297,92 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
   final target = GlobalKey();
   bool revealed = false;
   String? loginWarning;
+  Data? stats;
+  bool working = false;
+
+  Future<void> refreshStorage() async {
+    final result = await perform(
+      context,
+      () => widget.api.call<Object?>('storageStats'),
+    );
+    if (mounted) setState(() => stats = dataOf(result));
+  }
+
+  Future<void> manageStorage(bool exportFiles) async {
+    if (working) return;
+    final accepted = await confirm(
+      context,
+      exportFiles ? '导出旧文件？' : '清理临时文件与缓存？',
+      exportFiles
+          ? '将应用目录中的媒体移到公共目录。同名文件会自动重命名，导出成功后删除应用内副本。'
+          : '清除缩略图和已移出队列的临时文件。下载中和已暂停的任务会保留。',
+      accept: exportFiles ? '导出' : '清理',
+    );
+    if (!mounted || !accepted) return;
+    setState(() => working = true);
+    final result = await perform(
+      context,
+      () => widget.api.call<Object?>(
+        exportFiles ? 'exportPrivateDownloads' : 'cleanTempFiles',
+      ),
+    );
+    if (!mounted) return;
+    setState(() => working = false);
+    if (result != null) {
+      final data = dataOf(result);
+      final size = bytes(data.number('bytes'));
+      final retained = data.number('retained');
+      final message = exportFiles
+          ? '已迁移 ${data.number('count')} 个文件，共 $size'
+              '${retained > 0 ? '，另有 $retained 个副本未能删除' : ''}'
+          : '已释放 $size';
+      if (!exportFiles) widget.api.clearThumbnailCache();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(message)),
+      );
+    }
+    await refreshStorage();
+  }
+
+  Widget storageCard() {
+    final data = stats;
+    final free = data?.number('freeBytes') ?? 0;
+    final total = data?.number('totalBytes') ?? 0;
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          const Text('存储空间'),
+          const SizedBox(height: 10),
+          if (data == null || working) const LinearProgressIndicator(),
+          if (data != null && total > 0) ...[
+            Text('可用 ${bytes(free)} / 共 ${bytes(total)}'),
+            const SizedBox(height: 8),
+            LinearProgressIndicator(value: 1 - free / total),
+            const SizedBox(height: 12),
+            Text('应用目录 · ${data.number('privateCount')} 个文件 · ${bytes(data.number('privateBytes'))}'),
+            Text('临时文件与缓存 · ${bytes(data.number('tempBytes'))}'),
+          ] else if (data != null)
+            TextButton(onPressed: refreshStorage, child: const Text('重新读取空间信息')),
+          const SizedBox(height: 8),
+          TextButton(
+            onPressed: working ? null : () => manageStorage(true),
+            child: const Text('导出应用目录中的旧文件到公共相册'),
+          ),
+          TextButton(
+            onPressed: working ? null : () => manageStorage(false),
+            child: const Text('清理临时文件与缓存'),
+          ),
+        ],
+      ),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
     if (widget.group == '网络与登录') refreshCredentials();
+    if (widget.group == '存储与文件') refreshStorage();
   }
 
   Future<void> refreshCredentials() async {
@@ -326,9 +429,11 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                   generateSection(
                     items: [
                       for (final spec in settingGroups[widget.group]!)
-                        if ((!['proxyUrl', 'proxyType'].contains(spec.key) ||
-                                config.flag('proxyEnabled')) ||
-                            spec.key == widget.focusKey)
+                        if ((spec.key != 'defaultDirectory' ||
+                                config.text('storageMode') == 'private') &&
+                            (!['proxyUrl', 'proxyType'].contains(spec.key) ||
+                                config.flag('proxyEnabled') ||
+                                spec.key == widget.focusKey))
                           _SettingRow(
                             key: spec.key == widget.focusKey ? target : null,
                             api: widget.api,
@@ -339,12 +444,11 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
                           ),
                     ],
                   ),
-                  if (widget.group == '存储与文件')
-                    SurfaceCard(
+                  if (widget.group == '存储与文件') storageCard(),
+                  if (widget.group == '隐私与安全')
+                    const SurfaceCard(
                       child: Text(
-                        config.flag('storagePermission')
-                            ? '公共下载目录访问已授权。实际保存位置会显示在新建下载面板中。'
-                            : '未授予公共目录访问时，文件会保存到应用目录。开启公共目录后可前往系统设置授权。',
+                        '关闭自动识别后仍可手动粘贴。关闭历史记录只影响新记录，已有历史和下载文件会保留。',
                       ),
                     ),
                   if (widget.group == '网络与登录')
@@ -379,7 +483,17 @@ class _SettingRow extends StatelessWidget {
   final SettingSpec spec;
   final Data config;
   Future<void> open(BuildContext context) async {
-    if (spec.kind == 'action') {
+    if (spec.kind == 'diagnostics') {
+      final copied = await perform(
+        context,
+        () => api.call<bool>('exportDiagnostics'),
+      );
+      if (context.mounted && copied == true) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('脱敏诊断信息已复制到剪贴板')),
+        );
+      }
+    } else if (spec.kind == 'action') {
       if (await confirm(
             context,
             '清除 Cookie？',
@@ -420,10 +534,36 @@ class _SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    if (spec.kind == 'storage') {
+      final selected = config.text('storageMode', 'public');
+      final uri = Uri.tryParse(config.text('customTreeUri'));
+      final segments = uri?.pathSegments ?? const <String>[];
+      return Column(
+        children: [
+          for (final choice in spec.choices)
+            ListItem(
+              title: Text(choice.$2),
+              subtitle: choice.$1 == 'custom' && segments.isNotEmpty
+                  ? Text(segments.last, maxLines: 2, overflow: TextOverflow.ellipsis)
+                  : null,
+              trailing: selected == choice.$1
+                  ? const GlyphIcon(AppGlyphs.check)
+                  : null,
+              onTap: () => perform(context, () async {
+                if (choice.$1 == 'custom') {
+                  await api.call<Object?>('pickCustomDirectory');
+                } else {
+                  await api.setSetting(spec.key, choice.$1);
+                }
+              }),
+            ),
+        ],
+      );
+    }
     if (spec.kind == 'bool') {
       return ListItem.toggle(
         title: Text(spec.title),
-        value: config.flag(spec.key),
+        value: spec.enabled(config),
         onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
       );
     }
@@ -576,15 +716,16 @@ class _EditValueSheetState extends State<EditValueSheet> {
 }
 
 class AboutPage extends StatelessWidget {
-  const AboutPage({super.key});
+  const AboutPage({super.key, this.version = '1.6.3'});
+  final String version;
   @override
   Widget build(BuildContext context) => CommonScaffold(
     title: '关于与开源',
     body: AppList(
       children: [
-        const SurfaceCard(
+        SurfaceCard(
           child: Text(
-            'Su Downloader 1.6.3\nAndroid Flutter 界面\n下载引擎：yt-dlp / FFmpeg',
+            'Su Downloader $version\nAndroid Flutter 界面\n下载引擎：yt-dlp / FFmpeg',
           ),
         ),
         SurfaceCard(
@@ -603,7 +744,7 @@ class AboutPage extends StatelessWidget {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'Su Downloader',
-                  applicationVersion: '1.6.3',
+                  applicationVersion: version,
                 ),
                 child: const Text('查看开源许可证'),
               ),

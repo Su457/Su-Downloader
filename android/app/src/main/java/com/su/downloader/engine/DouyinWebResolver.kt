@@ -547,6 +547,11 @@ object DouyinWebResolver {
         }
     }
 
+    internal fun invalidateMedia(url: String, mediaId: String) = synchronized(cacheLock) {
+        val id = mediaId.ifBlank { cache[url]?.media?.id ?: extractVideoId(url) }
+        cache.entries.removeAll { it.key == url || (id.isNotBlank() && it.value.media.id == id) }
+    }
+
     internal fun cacheResolvedMedia(url: String, media: ResolvedMedia): ResolvedMedia {
         check(media.id.matches(Regex("\\d+"))) { "浏览器没有返回有效的作品 ID" }
         check(listOf(url, media.webpageUrl).all { candidate ->

@@ -1,5 +1,5 @@
 @echo off
-rem Su Downloader one-click release packaging (portable toolchain in android\tools)
+rem Su Downloader one-click release packaging
 setlocal
 cd /d "%~dp0"
 if not exist "dist" mkdir "dist"
@@ -16,11 +16,17 @@ if errorlevel 1 (
     exit /b 1
 )
 
+if not exist "app\build\outputs\apk\release\app-release.apk" (
+    echo [FAILED] Signed app-release.apk missing. Configure signing using android/keystore.properties.example.
+    exit /b 1
+)
+
 rem Use the version embedded in this release, including any version suffix.
 powershell.exe -NoProfile -NonInteractive -Command ^
     "$ErrorActionPreference = 'Stop';" ^
     "$dir = 'app\build\outputs\apk\release';" ^
     "$meta = Get-Content -LiteralPath (Join-Path $dir 'output-metadata.json') -Raw -Encoding UTF8 | ConvertFrom-Json;" ^
+    "if ($meta.elements[0].outputFile -ne 'app-release.apk') { throw 'Unsigned release. See android/keystore.properties.example' };" ^
     "$version = [string]$meta.elements[0].versionName;" ^
     "if ($version -notmatch '^[a-z0-9][a-z0-9._+-]*$') { throw 'Missing or invalid APK version' };" ^
     "$dest = Join-Path (Get-Location) ('dist\SuDownloader-Flutter-v' + $version + '.apk');" ^

@@ -1,7 +1,6 @@
 package com.su.downloader.engine
 
 import android.content.Context
-import android.media.MediaScannerConnection
 import android.util.Log
 import com.su.downloader.data.model.AppConfig
 import com.su.downloader.data.model.DownloadBackend
@@ -136,6 +135,7 @@ object TwitterMedia {
 
     data class DownloadResult(
         val folder: File,
+        val files: List<File>,
         val totalBytes: Long,
         val fileCount: Int,
         val imageCount: Int,
@@ -739,9 +739,9 @@ object TwitterMedia {
             report(1f, 0, 0, 0)
         }
         if (files.size != items.size || !files.all(::validMedia)) throw TwitterMediaException("X 资源未全部保存")
-        MediaScannerConnection.scanFile(context, files.map { it.absolutePath }.toTypedArray(), null, null)
         DownloadResult(
             folder = folder,
+            files = files,
             totalBytes = files.sumOf { it.length() },
             fileCount = files.size,
             imageCount = items.count { it.asset.type == "photo" },

@@ -19,9 +19,10 @@ parser = argparse.ArgumentParser()
 parser.add_argument("--serial", default="emulator-5554")
 parser.add_argument("--adb", default=str(Path(__file__).resolve().parents[2] /
     "android/tools/android-sdk/platform-tools/adb.exe"))
-parser.add_argument("--activity", default="com.su.downloader/.MainActivity")
+parser.add_argument("--activity", default="com.su.downloader.debug/com.su.downloader.MainActivity")
 parser.add_argument("--url", default="http://127.0.0.1:8765/sample.mp4")
 args = parser.parse_args()
+package = args.activity.split("/", 1)[0]
 assert args.serial.startswith("emulator-"), "Use an isolated emulator only"
 opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -30,7 +31,7 @@ def adb(*command):
 
 def connect():
     global service, isolate
-    pid = adb("shell", "pidof", "com.su.downloader")
+    pid = adb("shell", "pidof", package)
     log = adb("logcat", "-d", "--pid", pid, "-s", "flutter:I")
     port, token = re.findall(r"VM service is listening on http://127.0.0.1:(\d+)/([^/]+)/", log)[-1]
     local = adb("forward", "tcp:0", "tcp:" + port)
@@ -74,7 +75,7 @@ try:
     for key, value in changes.items():
         call("updateSettings", key=key, value=value)
     # Apply startup-update choice to this isolated test process.
-    adb("shell", "am", "force-stop", "com.su.downloader")
+    adb("shell", "am", "force-stop", package)
     adb("shell", "am", "start", "-n", args.activity)
     reconnect()
     print("PASS: reconnect returns complete native snapshot", flush=True)

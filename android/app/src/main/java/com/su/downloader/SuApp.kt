@@ -52,7 +52,7 @@ class SuApp : Application(), ImageLoaderFactory {
         }
 
         appScope.launch(Dispatchers.IO) {
-            // 旧版按站点分文件的 Cookie 迁移到共享 cookies.txt
+            // 先迁移旧版明文凭证，再允许解析和恢复下载
             runCatching { com.su.downloader.data.CookieStore.migrateLegacy(this@SuApp) }
             // 必须先原子读取并批量导入，再允许空队列持久化；否则 Activity.onStop 会误删快照。
             val startupConfig = configStore.config.first()
@@ -68,8 +68,18 @@ class SuApp : Application(), ImageLoaderFactory {
                         .onFailure { Log.w(TAG, "yt-dlp auto update failed: ${it.message}") }
                 }
                 YdlEngine.markOperationalReady()
+                if (queueManager.hasActiveWork) {
+                    try {
+                        DownloadService.start(this@SuApp)
+                    } catch (denied: IllegalStateException) {
+                        // Includes ForegroundServiceStartNotAllowedException on API 31+.
+                        Log.w(TAG, "Background service start denied, pausing restored tasks", denied)
+                        queueManager.pauseAll()
+                        runCatching { queueManager.persistNow() }
+                            .onFailure { Log.e(TAG, "Could not persist paused downloads", it) }
+                    }
+                }
                 queueManager.enableScheduling()
-                if (queueManager.hasActiveWork) runCatching { DownloadService.start(this@SuApp) }
             }
         }
     }

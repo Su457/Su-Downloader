@@ -48,4 +48,5 @@ android/**/build/
 android/tools/
 android/dist/
 android/keystore/
+android/keystore.properties
 android/local.properties

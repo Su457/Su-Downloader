@@ -1,13 +1,15 @@
 package com.su.downloader.platform
 
 import android.content.Context
+import android.net.Uri
+import android.provider.DocumentsContract
 import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.model.*
 import com.su.downloader.engine.GifCompression
 import com.su.downloader.engine.YdlEngine
 import com.su.downloader.service.DownloadService
-import java.io.File
+import java.io.FileNotFoundException
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import org.json.JSONObject
@@ -23,11 +25,15 @@ data class ParseSnapshot(
     internal val diagnosis = error?.takeIf(String::isNotBlank)?.let { diagnoseParseFailure(url, it) }
 }
 
+internal fun prepareParseUrl(text: String, isShare: Boolean): String =
+    if (isShare) text.trim() else YdlEngine.extractMediaUrl(text)
+
 /** Application-owned session. Flutter routes, engine detach and Activity recreation do not own work. */
-class DownloadActions(private val context: Context) {
+class DownloadActions(private val context: Context, private val isShare: Boolean = false) {
     val parsing = MutableStateFlow(ParseSnapshot())
     private var generation = 0L
     private var processId: String? = null
+    private var serviceToken: String? = null
     private var job: Job? = null
     private var enqueuedGeneration: Long? = null
 
@@ -40,16 +46,18 @@ class DownloadActions(private val context: Context) {
     fun stop() {
         generation++
         val oldProcess = processId
+        val oldToken = serviceToken
         processId = null
+        serviceToken = null
         job?.cancel()
         job = null
         YdlEngine.cancelParseProcess(oldProcess)
         parsing.value = parsing.value.copy(generation = generation, parsing = false, error = null)
-        DownloadService.finishParsing()
+        if (oldToken != null) DownloadService.finishParsing(oldToken)
     }
 
     fun parse(text: String, autoDownload: Boolean, forceDouyinHd: Boolean = false) {
-        val cleaned = YdlEngine.extractMediaUrl(text)
+        val cleaned = prepareParseUrl(text, isShare)
         require(cleaned.isNotBlank()) { "请先输入链接" }
         stop()
         val attempt = generation
@@ -58,8 +66,11 @@ class DownloadActions(private val context: Context) {
         parsing.value = ParseSnapshot(attempt, cleaned, true, autoDownload = autoDownload)
         // This call happens on the platform thread during the user's foreground command.
         try {
-            DownloadService.startParsing(context, autoDownload)
+            DownloadService.startParsing(context, autoDownload, pid)
+            serviceToken = pid
         } catch (e: Exception) {
+            processId = null
+            DiagnosticReport.recordParseFailure(e.message.orEmpty())
             parsing.value = parsing.value.copy(parsing = false, error = e.message)
             throw e
         }
@@ -67,25 +78,32 @@ class DownloadActions(private val context: Context) {
             try {
                 YdlEngine.awaitReady()
                 val config = SuApp.configStore.config.first()
-                val cookies = CookieStore.cookieFile(context).takeIf { it.exists() }
+                val cookies = CookieStore.savedFile(context)
                 val result = YdlEngine.parse(cleaned, config, cookies, pid, forceDouyinHd = forceDouyinHd)
                 if (attempt != generation || processId != pid) return@launch
                 parsing.value = parsing.value.copy(parsed = result)
-                DownloadService.notifyParsingResult(context, true, result.title, autoDownload)
                 if (autoDownload) enqueue(emptyMap(), attempt)
+                if (!isShare || autoDownload) {
+                    DownloadService.notifyParsingResult(context, true, result.title, autoDownload, isShare)
+                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
                 if (attempt != generation || processId != pid) return@launch
                 val message = YdlEngine.cleanError(e.message)
+                DiagnosticReport.recordParseFailure(message)
                 parsing.value = parsing.value.copy(error = message)
-                DownloadService.notifyParsingResult(context, false, message)
+                if (!isShare || autoDownload) {
+                    DownloadService.notifyParsingResult(context, false, message, autoDownload, isShare)
+                }
             } finally {
                 if (attempt == generation && processId == pid) {
+                    val token = serviceToken
                     job = null
                     processId = null
+                    serviceToken = null
                     parsing.value = parsing.value.copy(parsing = false)
-                    DownloadService.finishParsing()
+                    if (token != null) DownloadService.finishParsing(token)
                 }
             }
         }
@@ -118,9 +136,13 @@ class DownloadActions(private val context: Context) {
         }
         val task = DownloadTask(
             url = info.webpageUrl,
+            mediaId = info.id,
             title = info.title,
             outputDir = dir,
-            filename = text("filename", Formatter.safeFilename(info.title)),
+            storageMode = config.storageMode,
+            customTreeUri = config.customTreeUri,
+            autoClassify = config.autoClassify,
+            filename = Formatter.safeFilename(text("filename", info.title)),
             downloadType = if (isGif || isCollection) DownloadType.VIDEO else requestedType,
             quality = text("quality", config.defaultQuality),
             fileFormat = format,
@@ -141,9 +163,9 @@ class DownloadActions(private val context: Context) {
             conflictAction = config.conflictAction,
         )
         enqueuedGeneration = generation
-        SuApp.queueManager.addTask(task)
-        if (!DownloadService.isRunning()) runCatching { DownloadService.start(context) }
         parsing.value = ParseSnapshot(generation = generation)
+        SuApp.queueManager.addTaskAndWait(task)
+        if (!DownloadService.isRunning()) runCatching { DownloadService.start(context) }
         return task.taskId
     }
 
@@ -162,7 +184,13 @@ class DownloadActions(private val context: Context) {
             val kind = MediaKind.from(options.optString("media_kind"))
             SuApp.queueManager.addTask(DownloadTask(
                 taskId = record.taskId, url = record.url, title = record.title,
-                outputDir = text("output_dir", config.defaultDirectory),
+                mediaId = record.mediaId,
+                outputDir = if (config.autoClassify) "${config.defaultDirectory}/${SiteDirectories.forSite(record.site)}"
+                    else config.defaultDirectory,
+                storageMode = config.storageMode,
+                customTreeUri = config.customTreeUri,
+                autoClassify = config.autoClassify,
+                conflictAction = config.conflictAction,
                 filename = text("filename", Formatter.safeFilename(record.title)),
                 downloadType = DownloadType.from(options.optString("download_type")),
                 quality = text("quality", "best"),
@@ -188,21 +216,38 @@ class DownloadActions(private val context: Context) {
         DownloadService.start(context)
     }
 
-    suspend fun deleteHistory(record: HistoryRecord, withFiles: Boolean) {
+    private fun deleteContent(ref: String) {
+        val uri = Uri.parse(ref)
+        val resolver = context.contentResolver
+        try {
+            // A collection URI must never become an unqualified MediaStore delete.
+            if (uri.authority == "media") require(uri.lastPathSegment?.toLongOrNull() != null)
+            val deleted = if (DocumentsContract.isDocumentUri(context, uri)) {
+                check(resolver.getType(uri) != DocumentsContract.Document.MIME_TYPE_DIR) { "无法删除目录" }
+                DocumentsContract.deleteDocument(resolver, uri)
+            } else resolver.delete(uri, null, null) > 0
+            check(deleted || contentExists(uri) == false) { "文件删除失败，历史记录已保留" }
+        } catch (_: FileNotFoundException) {
+            // Already removed by another app.
+        } catch (_: SecurityException) {
+            check(contentExists(uri) == false) { "没有文件删除权限，历史记录已保留" }
+        }
+    }
+
+    suspend fun deleteHistory(record: HistoryRecord, withFiles: Boolean, confirmed: List<String>? = null) {
         val live = SuApp.queueManager.task(record.taskId)
         require(!withFiles || live == null || live.status in TaskStatus.TERMINAL) { "任务正在使用文件，暂时不能删除" }
-        if (withFiles && record.savePath.isNotBlank()) withContext(Dispatchers.IO) {
-            val file = File(record.savePath)
-            if (file.exists()) {
-                if (file.isDirectory) {
-                    require(file.canonicalFile.parentFile != null &&
-                        com.su.downloader.data.HistoryDb.mediaKindOf(record.optionsJson).isGallery) { "目录类型不匹配，已停止删除" }
-                    check(file.deleteRecursively()) { "目录删除失败，历史记录已保留" }
-                } else {
-                    val subtitles = file.parentFile?.listFiles()?.filter { isAssociatedSubtitle(file, it) }.orEmpty()
-                    for (subtitle in subtitles) check(subtitle.delete()) { "字幕删除失败，历史记录已保留" }
-                    check(file.delete()) { "文件删除失败，历史记录已保留" }
+        if (withFiles) withContext(Dispatchers.IO) {
+            val plan = historyFilePlan(record)
+            if (confirmed == null) {
+                plan.delete(::deleteContent)
+            } else {
+                val approved = confirmed.toSet()
+                val remaining = plan.refs.filter { it !in approved }
+                check(remaining.all { it.startsWith("content://") && contentExists(Uri.parse(it)) == false }) {
+                    "文件列表已变化，请刷新后重新确认"
                 }
+                plan.copy(refs = plan.refs.filter { it in approved }).delete(::deleteContent)
             }
         }
         SuApp.historyDb.deleteByTaskId(record.taskId)

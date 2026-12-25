@@ -13,12 +13,10 @@ import com.su.downloader.data.model.TaskStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
 import org.json.JSONObject
 
-/**
- * 历史记录库,建表语句与桌面版 database/database.py 完全一致。
- */
-class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null, 1) {
+class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null, VERSION) {
 
     private val revision = MutableStateFlow(0L)
     val revisionFlow = revision
@@ -37,14 +35,19 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
                 site TEXT NOT NULL DEFAULT 'Other',
                 thumbnail TEXT NOT NULL DEFAULT '',
                 options_json TEXT NOT NULL DEFAULT '{}',
-                error TEXT NOT NULL DEFAULT ''
+                error TEXT NOT NULL DEFAULT '',
+                media_id TEXT NOT NULL DEFAULT '',
+                output_files_json TEXT NOT NULL DEFAULT '[]'
             )"""
         )
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_downloads_time ON downloads(download_time DESC)")
         db.execSQL("CREATE INDEX IF NOT EXISTS idx_downloads_title ON downloads(title)")
+        createLookupIndexes(db::execSQL)
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) migrateToV2(db::execSQL)
+    }
 
     private fun bump() {
         revision.value = revision.value + 1
@@ -59,6 +62,8 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         json.put("gif_target_bytes", task.gifTargetBytes)
         json.put("filename", task.filename)
         json.put("output_dir", task.outputDir)
+        json.put("output_files", JSONArray(task.outputFiles))
+        json.put("output_folder_uri", task.outputFolderUri)
         json.put("filename_allocated", task.filenameAllocated)
         json.put("subtitle_languages", org.json.JSONArray(task.subtitleLanguages))
         json.put("subtitle_download", task.subtitleDownload)
@@ -76,10 +81,11 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
     }
 
     suspend fun addRecord(task: DownloadTask, savePath: String, downloadTime: String) = withContext(Dispatchers.IO) {
-        // 先删同 task_id,重试不产生重复历史(与桌面版一致)
-        writableDatabase.delete("downloads", "task_id=?", arrayOf(task.taskId))
+        // A retry replaces the previous row atomically.
         val values = ContentValues().apply {
             put("task_id", task.taskId)
+            put("media_id", task.mediaId)
+            put("output_files_json", JSONArray(task.outputFiles).toString())
             put("title", task.title)
             put("url", task.url)
             put("save_path", savePath)
@@ -91,7 +97,51 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
             put("options_json", optionsJson(task))
             put("error", task.error)
         }
-        writableDatabase.insert("downloads", null, values)
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            db.delete("downloads", "task_id=?", arrayOf(task.taskId))
+            db.insertOrThrow("downloads", null, values)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        bump()
+    }
+
+    /** No 500-row UI limit here. Called on the export worker. */
+    internal fun privateRecords(root: String): List<HistoryRecord> = buildList {
+        readableDatabase.query("downloads", null, "save_path LIKE ?", arrayOf("$root/%"),
+            null, null, null).use { cursor ->
+            while (cursor.moveToNext()) add(readRecord(cursor))
+        }
+    }
+
+    internal fun relocate(changes: Map<String, Pair<String, List<String>>>) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            for ((oldPath, output) in changes) {
+                db.query("downloads", null, "save_path=?", arrayOf(oldPath), null, null, null).use { cursor ->
+                    while (cursor.moveToNext()) {
+                        val record = readRecord(cursor)
+                        val options = runCatching { JSONObject(record.optionsJson) }.getOrElse { JSONObject() }
+                        val refs = JSONArray(output.second)
+                        options.put("output_files", refs)
+                        options.remove("output_folder_uri")
+                        val values = ContentValues().apply {
+                            put("save_path", output.first)
+                            put("options_json", options.toString())
+                            put("output_files_json", refs.toString())
+                        }
+                        db.update("downloads", values, "id=?", arrayOf(record.id.toString()))
+                    }
+                }
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
         bump()
     }
 
@@ -158,6 +208,8 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
     }
 
     private fun readRecord(cursor: android.database.Cursor): HistoryRecord {
+        val options = cursor.getString(cursor.getColumnIndexOrThrow("options_json"))
+        val manifest = cursor.getString(cursor.getColumnIndexOrThrow("output_files_json"))
         return HistoryRecord(
             id = cursor.getLong(0),
             taskId = cursor.getString(1),
@@ -169,12 +221,44 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
             status = cursor.getString(7),
             site = cursor.getString(8),
             thumbnail = cursor.getString(9),
-            optionsJson = cursor.getString(10),
+            optionsJson = options,
             error = cursor.getString(11),
+            mediaId = cursor.getString(cursor.getColumnIndexOrThrow("media_id")),
+            outputFiles = resolveOutputFiles(manifest, options),
         )
     }
 
     companion object {
+        const val VERSION = 2
+
+        private fun createLookupIndexes(exec: (String) -> Unit) {
+            exec("CREATE INDEX IF NOT EXISTS idx_downloads_site_media_id ON downloads(site, media_id)")
+            exec("CREATE INDEX IF NOT EXISTS idx_downloads_url ON downloads(url)")
+        }
+
+        internal fun migrateToV2(exec: (String) -> Unit) {
+            exec("ALTER TABLE downloads ADD COLUMN media_id TEXT NOT NULL DEFAULT ''")
+            exec("ALTER TABLE downloads ADD COLUMN output_files_json TEXT NOT NULL DEFAULT '[]'")
+            createLookupIndexes(exec)
+        }
+
+        internal fun resolveOutputFiles(manifest: String, optionsJson: String): List<String> {
+            val refs = runCatching {
+                val array = JSONArray(manifest)
+                List(array.length()) { array.getString(it) }
+            }.getOrDefault(emptyList())
+            return refs.ifEmpty { outputFiles(optionsJson) }
+        }
+
+        fun outputFiles(optionsJson: String): List<String> = runCatching {
+            val array = JSONObject(optionsJson).optJSONArray("output_files") ?: JSONArray()
+            List(array.length()) { array.getString(it) }
+        }.getOrDefault(emptyList())
+
+        fun folderUri(optionsJson: String): String = runCatching {
+            JSONObject(optionsJson).optString("output_folder_uri")
+        }.getOrDefault("")
+
         /** 从 options_json 还原下载类型(历史页筛选徽标用) */
         fun downloadTypeOf(optionsJson: String): DownloadType {
             return runCatching {

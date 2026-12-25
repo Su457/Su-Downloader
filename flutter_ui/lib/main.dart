@@ -17,6 +17,7 @@ import 'ui_localizations.dart';
 import 'pages/download_page.dart';
 import 'pages/history_page.dart';
 import 'pages/settings_page.dart';
+import 'pages/share_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -66,6 +67,10 @@ class SuDownloaderApp extends StatefulWidget {
 
 class _SuDownloaderAppState extends State<SuDownloaderApp>
     with WidgetsBindingObserver {
+  // A separate Flutter engine handles the Android share target. Leave '/' out
+  // of its routes so the navigator never builds a second copy of the home UI.
+  final _sharing = WidgetsBinding.instance.platformDispatcher.defaultRouteName ==
+      SharePage.route;
   bool _ready = false;
   bool _holdingFirstFrame = false;
   AppDynamicColors _dynamicColors = noAppDynamicColors;
@@ -167,7 +172,7 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
 
         final lightTheme = theme(Brightness.light);
         final darkTheme = theme(Brightness.dark);
-        _cacheLaunchTheme(settings, lightTheme, darkTheme);
+        if (!_sharing) _cacheLaunchTheme(settings, lightTheme, darkTheme);
         final glass = settings.text('glassMode', 'standard') != 'none';
         return MaterialApp(
           title: 'Su Downloader',
@@ -242,7 +247,10 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
               ),
             );
           },
-          home: _Home(api: widget.api),
+          home: _sharing ? null : _Home(api: widget.api),
+          routes: {
+            if (_sharing) SharePage.route: (_) => SharePage(api: widget.api),
+          },
         );
       },
     );

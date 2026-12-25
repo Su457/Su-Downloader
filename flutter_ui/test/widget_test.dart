@@ -56,6 +56,102 @@ Future<void> openApp(WidgetTester tester, FakeApi api) async {
 }
 
 void main() {
+  testWidgets('completed cards expose media actions and keep retry in More', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    final task = <String, dynamic>{
+      'taskId': 'done',
+      'title': '完成的下载',
+      'status': 'completed',
+      'mediaKind': 'VIDEO',
+      'actions': ['retry', 'remove', 'open', 'share', 'folder'],
+    };
+    api.tasks.value = [task];
+    await openApp(tester, api);
+    for (final (label, action) in [
+      ('播放', 'open'),
+      ('分享', 'share'),
+      ('打开目录', 'folder'),
+    ]) {
+      await tester.tap(find.text(label).hitTestable());
+      await tester.pumpAndSettle();
+      expect(api.calls.last.$1, 'taskAction');
+      expect(api.calls.last.$2, {'taskId': 'done', 'action': action});
+    }
+    expect(find.byTooltip('重试'), findsNothing);
+    expect(find.text('重新下载'), findsNothing);
+    api.tasks.value = [
+      {...task, 'mediaKind': 'LIVE_PHOTO'},
+    ];
+    await tester.pumpAndSettle();
+    expect(find.text('查看'), findsOneWidget);
+    expect(find.text('播放'), findsNothing);
+    await tester.tap(find.byTooltip('更多操作').hitTestable().last);
+    await tester.pumpAndSettle();
+    expect(find.text('重新下载'), findsOneWidget);
+    expect(find.text('从队列移除'), findsOneWidget);
+  });
+
+  testWidgets('failed cards expose recovery for the current diagnosis', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    await openApp(tester, api);
+    for (final (kind, label) in [
+      ('expired', '重新登录 Bilibili'),
+      ('engine', '检查引擎更新'),
+      ('network', '检查代理'),
+      ('space', '存储设置'),
+      ('forbidden', '重新解析'),
+    ]) {
+      api.tasks.value = [
+        {
+          'taskId': 'failed',
+          'title': '失败的下载',
+          'status': 'failed',
+          'detail': '下载失败',
+          'diagnosis': {'kind': kind, 'site': 'Bilibili'},
+          'actions': ['retry', 'reparse', 'remove'],
+        },
+      ];
+      await tester.pumpAndSettle();
+      expect(find.text(label).hitTestable(), findsOneWidget);
+      expect(find.text('重试').hitTestable(), findsOneWidget);
+    }
+    api.parsing.value = {'url': 'https://b23.tv/example'};
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('重新解析'));
+    await tester.pumpAndSettle();
+    expect(api.calls.where((c) => c.$1 == 'taskAction').single.$2,
+        {'taskId': 'failed', 'action': 'reparse'});
+    expect(find.text('解析并选择'), findsOneWidget);
+    expect(find.text('https://b23.tv/example'), findsOneWidget);
+  });
+
+  testWidgets('storage modes, picker cancellation and maintenance controls', (
+    tester,
+  ) async {
+    final api = FakeApi();
+    await openApp(tester, api);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('存储与文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('公共媒体目录（推荐，相册可见）').hitTestable(), findsOneWidget);
+    expect(api.calls.where((c) => c.$1 == 'storageStats'), hasLength(1));
+    await tester.tap(find.text('自定义目录'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last.$1, 'pickCustomDirectory');
+    expect(api.calls.where((c) => c.$1 == 'updateSettings'), isEmpty);
+    await tester.tap(find.text('应用专属目录'));
+    await tester.pumpAndSettle();
+    expect(api.calls.last.$2, {'key': 'storageMode', 'value': 'private'});
+    expect(find.text('导出应用目录中的旧文件到公共相册'), findsOneWidget);
+    expect(find.text('清理临时文件与缓存'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   test('older snapshots cannot replace newer data', () {
     final api = FakeApi();
     api.acceptSnapshot({
@@ -72,7 +168,7 @@ void main() {
     });
     expect(api.tasks.value.single.text('taskId'), 'new');
   });
-  testWidgets('settings shows all seven categories and opens short subpage', (
+  testWidgets('settings shows all eight categories and opens short subpage', (
     tester,
   ) async {
     await openApp(tester, FakeApi());
@@ -86,6 +182,7 @@ void main() {
       '网络与登录',
       '通知与后台',
       '引擎与高级',
+      '隐私与安全',
     ]) {
       expect(find.text(group), findsOneWidget);
     }
@@ -101,6 +198,9 @@ void main() {
       await openApp(tester, api);
       await tester.tap(find.text('历史').last);
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('分享').hitTestable().first);
+      await tester.pumpAndSettle();
+      expect(api.calls.last.$2, {'id': 1, 'action': 'share'});
       await tester.tap(find.bySemanticsLabel('播放或打开 测试视频'));
       await tester.pumpAndSettle();
       expect(
@@ -113,6 +213,7 @@ void main() {
       await tester.longPress(find.text('测试视频'));
       await tester.pumpAndSettle();
       expect(find.text('打开所在文件夹'), findsOneWidget);
+      expect(find.text('分享'), findsOneWidget);
       expect(find.text('删除'), findsOneWidget);
       expect(api.calls, isEmpty);
       await tester.tapAt(const Offset(10, 500));

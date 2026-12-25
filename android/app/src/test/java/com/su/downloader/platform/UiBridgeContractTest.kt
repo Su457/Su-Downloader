@@ -60,6 +60,50 @@ class UiBridgeContractTest {
 
     private fun task(status: String) = DownloadTask(url = "https://example.com", title = "test",
         outputDir = "Download", filename = "test", status = status)
+    @Test fun failedDownloadsOfferTargetedRecoveryAndRetainTheOriginalError() {
+        val failed = task(TaskStatus.FAILED).copy(url = "https://b23.tv/example")
+        for ((message, kind) in mapOf(
+            "HTTP Error 403: Forbidden" to "forbidden",
+            "CDN signed URL has expired" to "forbidden",
+            "Cookie 已过期" to "expired",
+            "请先登录" to "login",
+            "X 第 2 项下载失败，请重新解析或重试" to "partial",
+            "ENOSPC" to "space",
+            "请重新选择自定义目录" to "storage",
+            "ProxyError: connection refused" to "proxy",
+            "Connection reset by peer" to "network",
+            "站点风控或 yt-dlp 过时" to "engine",
+        )) {
+            val dto = failed.copy(error = message).toUi()
+            val diagnosis = dto["diagnosis"] as Map<*, *>
+            assertEquals(message, kind, diagnosis["kind"])
+            assertEquals("Bilibili", diagnosis["site"])
+            assertEquals(message, dto["error"])
+        }
+        assertTrue("reparse" in taskActions(failed))
+        val retry = failed.copy(status = TaskStatus.QUEUED)
+        assertNull(retry.toUi()["diagnosis"])
+        assertFalse("reparse" in taskActions(retry))
+    }
+
+    @Test fun sharingHandlesPublishedStreamsAndPrivateFiles() {
+        val done = task(TaskStatus.COMPLETED)
+        val published = done.copy(outputFiles = listOf("content://media/external/video/media/10"))
+        assertTrue("share" in taskActions(published))
+        assertFalse("saveToGallery" in taskActions(published))
+        assertFalse("share" in taskActions(done))
+        val media = Files.createTempFile("su-share", ".jpg").toFile()
+        try {
+            val local = done.copy(resultPath = media.path, storageMode = "private")
+            val parent = checkNotNull(media.parent)
+            assertTrue(taskActions(local, parent).containsAll(listOf("share", "saveToGallery")))
+            assertFalse("saveToGallery" in taskActions(local, "$parent-other"))
+        } finally { media.delete() }
+        assertEquals("video/mp4", shareMime(listOf("video/mp4")))
+        assertEquals("image/*", shareMime(listOf("image/jpeg", "image/png")))
+        assertEquals("*/*", shareMime(listOf("image/jpeg", "video/mp4")))
+    }
+
     @Test fun processingCannotPauseAndCancellingCannotRetry() {
         assertFalse("pause" in taskActions(task(TaskStatus.PROCESSING)))
         assertFalse("retry" in taskActions(task(TaskStatus.CANCELLING)))
