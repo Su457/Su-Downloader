@@ -1,0 +1,75 @@
+name: 故障报告
+description: 报告下载、保存、更新或界面异常
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **请勿粘贴 Cookie、登录令牌、代理账号密码或私人链接。请优先使用应用内『设置 → 隐私与安全 → 复制脱敏诊断信息』。**
+
+        Issue 公开可见。请检查截图、文件名和剪贴板内容，不要上传原始日志或备份文件。
+  - type: input
+    id: device
+    attributes:
+      label: Android 版本与设备 / 系统
+      placeholder: 例如 Android 15，vivo OriginOS / 小米 HyperOS / Pixel。桌面端请填 Windows 版本。
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 应用版本
+      placeholder: 例如 1.6.3（12），自行构建请附提交号
+    validations:
+      required: true
+  - type: dropdown
+    id: package
+    attributes:
+      label: 应用包名
+      options:
+        - com.su.downloader.preview
+        - com.su.downloader
+        - com.su.downloader.debug
+        - 其他 / 不确定 / Windows
+    validations:
+      required: true
+  - type: input
+    id: engine
+    attributes:
+      label: yt-dlp 引擎版本
+      description: 在「设置 → 引擎与高级 → yt-dlp 版本与更新」查看。无法查看时请填「未知」。
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      description: 请说明站点、媒体类型、操作顺序和出现频率。无需提供原始链接。
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 预期结果
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 实际结果
+      description: 请描述出错的步骤和脱敏后的提示。
+    validations:
+      required: true
+  - type: textarea
+    id: diagnostics
+    attributes:
+      label: 脱敏诊断信息
+      description: 请复查后粘贴应用生成的摘要。无法打开应用时可留空。
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私确认
+      options:
+        - label: 我已检查正文和附件，确认未包含敏感凭据、私人链接或个人信息。
+          required: true

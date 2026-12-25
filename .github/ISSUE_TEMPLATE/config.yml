@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Android 使用与排障指南
+    url: https://github.com/Su457/Su-Downloader/blob/HEAD/android/README.md
+    about: 先查看相册保存、后台下载、登录与代理设置。

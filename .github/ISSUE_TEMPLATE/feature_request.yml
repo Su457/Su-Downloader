@@ -1,0 +1,44 @@
+name: 功能建议与平台支持
+description: 提出新功能、交互改进或站点与设备适配需求
+title: "[Feature] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **请勿提交 Cookie、令牌、代理凭据、私人链接或未脱敏截图。** 站点适配只需说明公开站点名称和内容类型。
+  - type: dropdown
+    id: client
+    attributes:
+      label: 适用客户端
+      options:
+        - Android
+        - Windows
+        - 两端
+        - 新平台
+    validations:
+      required: true
+  - type: input
+    id: platform
+    attributes:
+      label: 相关站点、设备或系统（可选）
+      placeholder: 例如某站点的公开图集，或某款手机的系统相册
+  - type: textarea
+    id: use-case
+    attributes:
+      label: 你希望完成什么操作？目前在哪里遇到困难？
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 期望的操作流程与结果
+      description: 可补充目前的替代办法，以及怎样判断功能符合预期。
+    validations:
+      required: true
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: 隐私确认
+      options:
+        - label: 我已确认正文和附件不含敏感凭据、私人链接或个人信息。
+          required: true
