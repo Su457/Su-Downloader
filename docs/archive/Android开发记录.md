@@ -4,7 +4,7 @@
 
 ## 记录基线
 
-- 2026-12-25 更新。已提交实现核对至代码提交 `2409889`（当前分支 `codex/android-flutter-ui`）。
+- 2026-12-25 更新。已提交实现核对至代码提交 `b332a09` 与开源基建提交 `4b83b9b`（当前分支 `codex/android-flutter-ui`）。
 - 可追溯的 GitHub 发布仍为旧 Compose `v1.6.0`（2026-08-30，`versionCode = 9`，`com.su.downloader`）。12 月 20 日起，本地 Flutter 签名正式包沿用原预览版 `com.su.downloader.preview`（Debug 自 `37f4a0a` 起隔离为 `com.su.downloader.debug`）；当前仓库版本配置为 `1.6.3` / `12`，数据与旧 Compose 包独立。
 - `v1.6.0` 完成三页 Pager、滚动状态保留、历史记录交互重做、GIF 目标体积压缩、实况合成阶段进度及 API 24 兼容修复；发布提交为 `c2e7cab2bad049cfc823459ed2954ca028036df0`。
 - 同次仓库更新另含 Windows 独立主题系统；该部分不进入 Android APK，也不改变 Android/Windows 运行时代码隔离边界，详见《Windows 开发记录》与《架构说明》。
@@ -433,6 +433,14 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
   - **网络策略与厂商保活引导**：新增 `NetworkMonitor`/`NetworkPolicy`（仅 Wi-Fi 下载、移动网络大文件提醒、断网自恢复、Android 12+ 后台限制点击恢复通知及前台配额保护）与 `RomKeepAlive`（vivo/iQOO、小米、OPPO/一加、华为/荣耀、三星与通用 Android 保活指引）。
 - 离线验证（2026-12-25，`2409889`，未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（30 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **77 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` **0 错误**。切网回调、厂商保活跳转、SAF 备份文件读写与应用自更新安装器唤起仍待真机联调。
 
+### 自适应与单色图标、同源包迁移指引、中英双语与开源基建（2026-12-25）
+
+- `b332a09`、`4b83b9b`：
+  - **品牌图标与同源包迁移**：新增安全区自适应图标与 Android 13+ 单色图标（含 API 24–25 兜底）；补齐 `<queries>` 并新增 `PackageMigration` 与 `PackageMigrationCard`，在首次引导与「隐私与安全」提供共存版本迁移提示与 SAF 恢复入口。
+  - **中英文双语切换**：新增 `appLanguage`（`system`/`zh`/`en`）持久化与备份白名单，新增 `l10n.dart` 并升级 `SuUiLocalizations`，支持系统语言实时响应与「外观与交互」手动切换，覆盖全部 Flutter 页面与关于页免责声明。
+  - **开源社区基建**：新增 `.github/workflows/android-ci.yml`、脱敏 Issue/PR 模板、`android/THIRD_PARTY_LICENSES.md` 并完善根 README 开源展示（保留原中英文免责声明与许可正文）。
+- 离线验证（2026-12-25，`b332a09` / `4b83b9b`）：Android `testDebugUnitTest` **234 项通过**（31 个测试套，0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **88 项通过**；Douyin JS **28 项通过**；`flutter analyze --no-pub lib test` **0 问题**；`:app:lintDebug` **0 错误**（0 图标/Manifest/Query 警告）；4 份 `.github` YAML 校验通过。桌面图标呈现、共存包迁移交互、英文界面巡检与分发前第三方原生源码归档仍待实机/发布前核对。
+
 ### 2026-12-20 至 2026-12-21 构建产物与本地测试记录核验
 
 核验时间为 2026-12-21，仅使用现存产物与测试报告，没有重新构建或运行测试。
@@ -509,6 +517,8 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-25 10:41 | `37f4a0a` | 接入系统分享 `ShareActivity`（`/share`）、零权限 `MediaStore`/SAF 暂存发布与 `DCIM` vivo 实况配对保护、`HistoryDb` v2 清单精准防误删、`noBackup` AES-256-GCM Cookie 静态加密与备份排除、完成态快捷操作/分享、失败自愈诊断、Android 15+ `DownloadService.onTimeout` 保护，以及签名凭据外置和 `com.su.downloader.debug` 隔离。 |
 | 2026-12-25 14:24 | `235dafe` | 接入系统分享三模式（`sheet`/`preview`/`quick`）与 `FlutterEngineGroup` 复用、重复下载检测与画质升级提示、图集三列网格逐项选择与「仅重试失败项」、多链接批量串行下载及关于页免责声明卡片。 |
 | 2026-12-25 15:15 | `2409889` | 接入首次启动三步引导、`AppUpdater` GitHub Releases 自更新与双重签名校验、`BackupManager` 脱敏备份恢复、设置 5 视觉分区与高级参数折叠、`NetworkMonitor` 仅 Wi-Fi/流量提醒/断网自恢复及 `RomKeepAlive` 分厂商保活指引。 |
+| 2026-12-25 19:59 | `b332a09` | 接入安全区自适应与 Android 13+ 单色图标、`PackageMigration` 同源包迁移指引及 `appLanguage`（`system`/`zh`/`en`）中英文双语切换。 |
+| 2026-12-25 19:59 | `4b83b9b` | 补齐 `.github/workflows/android-ci.yml`、脱敏 Issue/PR 模板、`android/THIRD_PARTY_LICENSES.md` 与根 README 开源展示。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

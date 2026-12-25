@@ -4,7 +4,14 @@
 
 ## 1.6.3（2026-12-21 至 2026-12-25，本地 Flutter 正式构建配置）
 
-本节汇总 `d070623`（`844e481` 文档同步）之后至 `2409889` 的已提交变化。
+本节汇总 `d070623`（`844e481` 文档同步）之后至 `4b83b9b`（代码 `b332a09`）的已提交变化。
+
+### 自适应与单色图标、同源包迁移指引、中英双语与开源基建（`b332a09`、`4b83b9b`）
+
+- **自适应与 Android 13+ 单色图标**：新增严格收敛于 66×66 安全区的矢量背景、前景与单色前景资源及 `mipmap-anydpi-v26` 自适应图标（保留 `mipmap-anydpi` 与 `drawable` 的 API 24–25 兜底），`AndroidManifest` 接入 `icon`/`roundIcon`。
+- **同源旧包/预览包迁移指引**：`AndroidManifest` 新增 `com.su.downloader` 与 `com.su.downloader.preview` 包可见性 `<queries>`；新增 `PackageMigration` 与 `PackageMigrationCard`，检测到同源包共存时在首次引导与「隐私与安全」展示非阻断迁移卡并直连 SAF 脱敏备份恢复（`com.su.downloader.debug` 不打扰）。
+- **中英文双语切换**：新增 `appLanguage`（`system` 跟随系统 / `zh` 简体中文 / `en` English）配置持久化、校验与备份支持；新增 `l10n.dart` 并升级 `SuUiLocalizations`，支持系统语言实时切换并在「外观与交互」提供语言选择（支持中英文搜索），覆盖主导航、任务、历史、新建、分享、首次引导、设置、关于页及免责声明。
+- **开源 CI、第三方许可清单与社区模板（`4b83b9b`）**：新增 `.github/workflows/android-ci.yml`（覆盖 JS 单测、锁定版本 Flutter 分析与测试、Android 单测、`:app:lintDebug` 与 Debug 构建）、脱敏 Issue/PR 模板、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)（逐项核对运行库与 GPL-3.0 对应源码指引）及根 README 开源展示。
 
 ### 首次启动引导、应用自更新、脱敏备份恢复与网络策略自恢复（`2409889`）
 
@@ -55,9 +62,10 @@
 - 2026-12-25 在 `37f4a0a` 上执行全量离线验证：Android `testDebugUnitTest` **189 项通过**（0 失败、0 错误、0 跳过，21 个测试套，新增 `ShareLinksTest`、`StoragePolicyTest`、`HistoryDbMigrationTest`、`HistoryFilePlanTest`、`EncryptedCookieStoreTest`、`DiagnosticReportTest` 并扩展 `UiBridgeContractTest` 与 `DownloadServiceTest`）；Flutter `flutter test --no-pub` **54 项通过**（新增 `share_page_test.dart` 及快捷操作、失败自愈、存储模式与剪贴板隐私开关用例）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 与 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 v2 签名校验）均通过。
 - 2026-12-25 在 `235dafe` 上执行全量离线验证：Android `testDebugUnitTest` **209 项通过**（0 失败、0 错误、0 跳过，26 个测试套，新增 `PendingTasksTest`、`GallerySelectionTest`、`BatchParseCoordinatorTest`、`DuplicateCheckerTest`、`ShareModeTest` 并扩展 `TwitterMediaTest`、`ShareLinksTest` 与 `UiBridgeContractTest`）；Flutter `flutter test --no-pub` **65 项通过**（新增 `batch_download_test.dart`、`duplicate_banner_test.dart` 并扩展 `share_page_test.dart` 与 `widget_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 通过。
 - 2026-12-25 在 `2409889` 上执行全量离线验证（未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（0 失败、0 错误、0 跳过，30 个测试套，新增 `OnboardingConfigTest`、`AppUpdaterTest`、`BackupManagerTest`、`NetworkPolicyTest`）；Flutter `flutter test --no-pub` **77 项通过**（新增 `onboarding_test.dart`、`app_update_test.dart`、`backup_and_settings_test.dart`、`network_and_rom_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**。
-- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试、切网/飞行模式自动恢复、厂商保活跳转、SAF 备份导出导入、应用自更新拉起系统安装器真机实测、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产。
+- 2026-12-25 在 `b332a09` / `4b83b9b` 上执行全量离线验证：Android `testDebugUnitTest` **234 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `PackageMigrationTest` 并扩展 `OnboardingConfigTest`、`BackupManagerTest`）；Flutter `flutter test --no-pub` **88 项通过**（新增 `package_migration_test.dart` 与 `localization_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**（0 图标/Manifest/Query 警告）；4 份 `.github` YAML 语法校验通过。
+- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试、切网/飞行模式自动恢复、厂商保活跳转、SAF 备份导出导入、应用自更新拉起系统安装器、自适应/单色图标启动器展示、同源包共存迁移卡片、英文界面布局巡检、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产（发布 GPL-3.0 正式包前同步核齐第三方原生库对应源码归档）。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`、`2409889`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`、`2409889`、`b332a09`、`4b83b9b`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 
