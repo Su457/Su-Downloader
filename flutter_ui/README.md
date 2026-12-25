@@ -67,7 +67,7 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `b332a09` / `4b83b9b` (2026-12-25).
+> Snapshot of the implementation and test results at `0a4247a` (2026-12-25).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations, while
@@ -88,25 +88,34 @@ Appearance settings cover language, theme mode, AMOLED pure-black, up to 32
 saved custom theme colors, 4 color styles, Material You dynamic color, 3 glass
 modes, `0.85`–`1.4` text scaling and mini screen previews. The root Settings
 page organizes the eight subpages plus About under five visual sections
-(`下载`, `通用`, `网络与账号`, `安全与维护`, `关于`), collapses
-`yt-dlp 高级参数` by default, adds three zero-all-files-permission storage modes
-(`public` MediaStore, `private`, `custom` SAF tree) with space stats, temp
-cleanup and legacy private-file export, network policies (`wifiOnly`,
-`mobileDataWarnMb`, `autoResumeOnNetwork`), manufacturer-specific keep-alive
-guidance, a `隐私与安全` group (`clipboardAutoDetect`, `saveHistory`, sanitized
-`exportDiagnostics`, SAF backup/restore and sibling migration card), and an
-`AboutPage` combining GitHub Releases self-update checks (with SHA-256 +
-package/signer verification), separate yt-dlp engine update controls,
-disclaimer and open-source attributions. Completed and failed cards expose
-direct media/share/recovery controls. The current Flutter/Android version
-configuration remains `1.6.3+12` (with `appVersion` read dynamically from native
-`BuildConfig.VERSION_NAME`).
+(`下载`, `通用`, `网络与账号`, `安全与维护`, `关于`), places `douyinParseMode`
+under `下载偏好` (`f2bf96d`), collapses `yt-dlp 高级参数` by default, splits
+`存储与文件` into independent grouped sections (with floating-notice feedback
+when exporting an empty private folder), configures network policies
+(`wifiOnly`, `mobileDataWarnMb`, `autoResumeOnNetwork`), manufacturer-specific
+keep-alive guidance, a `隐私与安全` group (`clipboardAutoDetect`,
+`saveHistory`, sanitized `exportDiagnostics`, SAF backup/restore and sibling
+migration card), and an `AboutPage` combining GitHub Releases self-update
+checks (with SHA-256 + package/signer verification), separate yt-dlp engine
+update controls, disclaimer and open-source attributions. Floating notices
+(`showAppNotice`), rounded progress bars (`AppProgressBar`), tiered action
+chips (`AppActionChip`) and icon-grouped detail sheets unify interaction
+feedback across all pages. History cards drop their standalone glass border to
+match Downloads, surface concise spec and timestamp metadata (marking missing
+files and fading their cover), overlay a subtle play/gallery badge on openable
+covers, move actions into a top-right `⋮` menu shared with long press, and show
+inline error + `重试`/`删除` chips only on failed entries; `ScrollingSegments`
+clips horizontal filter bars to a full pill with dynamic 20px edge scroll fades.
+Completed and failed download cards expose direct media/share/recovery controls.
+The current Flutter/Android version configuration remains `1.6.3+12` (with
+`appVersion` read dynamically from native `BuildConfig.VERSION_NAME`).
 
 For the implementation timeline, legacy Compose removal, rollback packages and
 verified checks, see [Flutter migration](../docs/archive/development/android-flutter-migration.md),
-[October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md)
-and [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md).
+[October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md),
+[startup theme fix](../docs/archive/development/android-startup-theme-20261027.md)
+and [Douyin watermark fallback fix](../docs/archive/development/android-douyin-watermark-fallback-20261225.md).
 [Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`b332a09` / `4b83b9b` (2026-12-25), where 234 Android unit tests (31 suites),
-88 Flutter tests, 28 Douyin JS tests, `flutter analyze --no-pub lib test` (0
-issues) and `:app:lintDebug` (0 errors) passed.
+`0a4247a` (2026-12-25), where 237 Android unit tests (31 suites), 91 Flutter
+tests, 28 Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
+`:app:lintDebug` (0 errors, 50 non-blocking warnings) passed.

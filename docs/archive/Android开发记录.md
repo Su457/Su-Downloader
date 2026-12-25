@@ -519,6 +519,8 @@ Release 构建已启用 `isMinifyEnabled` 和 `isShrinkResources`，并通过 `p
 | 2026-12-25 15:15 | `2409889` | 接入首次启动三步引导、`AppUpdater` GitHub Releases 自更新与双重签名校验、`BackupManager` 脱敏备份恢复、设置 5 视觉分区与高级参数折叠、`NetworkMonitor` 仅 Wi-Fi/流量提醒/断网自恢复及 `RomKeepAlive` 分厂商保活指引。 |
 | 2026-12-25 19:59 | `b332a09` | 接入安全区自适应与 Android 13+ 单色图标、`PackageMigration` 同源包迁移指引及 `appLanguage`（`system`/`zh`/`en`）中英文双语切换。 |
 | 2026-12-25 19:59 | `4b83b9b` | 补齐 `.github/workflows/android-ci.yml`、脱敏 Issue/PR 模板、`android/THIRD_PARTY_LICENSES.md` 与根 README 开源展示。 |
+| 2026-12-25 21:28 | `f2bf96d` | 修复抖音桌面与移动 WebView 回退视频候选无水印地址规范化（`/playwm/` → `/play/` 去重后再缓存）并将「抖音视频解析」移至「下载偏好」，补充 2 项 Kotlin 解析回归、更新 `login_and_parse_test.dart` 与排查记录。 |
+| 2026-12-25 21:30 | `0a4247a` | 统一界面反馈与操作组件（悬浮 `SnackBarThemeData`、`showAppNotice`、`AppProgressBar`、`AppActionChip`、`showDetails` 图标分组）；重构历史卡片（移除独立玻璃态、提纯规格/紧凑时间/文件缺失状态、封面角标、右侧 `⋮` 与长按菜单统一、失败卡底部重试/删除）并修复 `ScrollingSegments` 胶囊裁切与动态边缘渐隐；完善设置首页关于入口、外观语言分组与独立存储分区；`Formatter.safeFilename` 改按 UTF-8 180 字节逐码点安全截断并在 `QueueManager` 兜底净化；同步 `backup_and_settings_test.dart` 并新增历史卡片、存储分组与 UTF-8 文件名回归（Android 237 项/31 套、Flutter 91 项、JS 28 项全通过，`flutter analyze` 0 问题，`:app:lintDebug` 0 错误）。 |
 
 跨平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
 

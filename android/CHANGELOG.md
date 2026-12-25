@@ -4,7 +4,24 @@
 
 ## 1.6.3（2026-12-21 至 2026-12-25，本地 Flutter 正式构建配置）
 
-既有汇总基线为 `d070623`（`844e481` 文档同步）之后至 `4b83b9b`（代码 `b332a09`）的已提交变化；后续修复按各条目注明的日期补充。
+既有汇总基线为 `d070623`（`844e481` 文档同步）之后至 `0a4247a`（含同期 `f2bf96d`）的已提交变化；后续修复按各条目注明的日期补充。
+
+### 界面视觉交互统一、历史卡片重构与文件名 UTF-8 截断加固（`0a4247a`）
+
+- **历史卡片重构与筛选条圆角收边**：
+  - 移除 `_HistoryCard` 单独开启的 `glass: true`，与下载页统一为平滑实底 `SurfaceCard`，消除下载与历史两个相邻页面切换时的视觉割裂。
+  - **信息提纯与状态分层**：新增 `_historySpec` 与 `_compactHistoryTime`；已完成且文件存在的条目不再重复显示 `· 已完成`，改为展示站点与清晰度/格式/媒体类型规格（如 `Douyin · 1080p MP4`、`图集`、`实况`、`GIF`、`音频` 等，自动省略 `best`）；已完成但文件已移除时显式标出 `文件已移除` 并将封面透明度降至 `0.55`；失败与取消状态保留显式状态文案；时间去掉秒数且当年省略年份（跨年保留年份，如 `2026-12-25 12:53:45` → `12-25 12:53`）。
+  - **显性操作入口与失败快捷恢复**：可打开封面右下角叠加半透明小角标（视频/音频为播放三角，图片/图集为图片图标），保持原点击播放与无障碍语义；右侧将孤立的分享图标改为与下载页一致的 **`⋮` 更多操作按钮**，与 `ContextMenuRegion` 长按菜单共用同一份 `menuItems`（含 `播放 / 打开`、`分享`、`存入相册`、`重试`、`打开所在文件夹`、`删除`），保留记录更新自动撤回旧菜单行为；仅在失败记录底部追加单行错误摘要与 `重试` / `删除` 两个 `AppActionChip`，正常历史记录保持紧凑浏览高度。
+  - **筛选条收边与动态边缘渐隐**：`ScrollingSegments` 外层增加 `ShapeBorderClipper(shape: AppShape.full)` 胶囊裁切，解决横向可滚动筛选条右侧被硬切成直角的问题；并在左右存在溢出时叠加 20px 的柔和渐隐遮罩（使用 `surface.withValues(alpha: 0)` 避免浅色主题过渡发灰），保留原有自动居中滚动与历史页果冻式弹簧指示器尺寸。
+- **全局视觉反馈与操作组件体系统一**：
+  - `app_theme.dart` 配置圆角悬浮 `SnackBarThemeData`；`app_widgets.dart` 新增 `showAppNotice`（底部导航栏上方自适应安全边距 + 状态图标）、`AppProgressBar`（全圆角进度条）与主次分明的 `AppActionChip`；`showDetails` 操作列表改为带图标与危险态着色的分组列表。
+  - 下载页任务卡（同步补齐菜单图标与底部 `88px` 安全留白）、新建下载面板（图集矢量勾选图标、重复检测卡、失败诊断卡）、登录页、同源包迁移卡、分享页按钮间距与关于页（引擎检查更新右箭头与开源许可证按钮）全面接入统一组件。
+- **设置页分组与存储维护体验**：
+  - 设置首页「关于与开源」补齐图标、次要色版本号与右箭头；外观页语言选择器改为 `generateGroup`。
+  - 「存储与文件」拆分为独立分组卡片，保证保存位置三个选项正确占据卡片首/中/尾位置（`ItemPosition.start`/`middle`/`end`）；应用专属目录文件数为 0 时点击导出改为悬浮轻提示，不再误弹空确认框。
+  - 同步更新 `backup_and_settings_test.dart`，与 `f2bf96d` 将「抖音视频解析」迁至「下载偏好」保持一致。
+- **文件名 UTF-8 字节安全截断加固**：
+  - `Formatter.safeFilename` 改按 UTF-8 字节上限（默认 180 字节）逐 Unicode 码点安全截断并执行 `trim().trimEnd('.')`，防止超长中文标题触发 Android/Linux 255 字节文件名上限或切断 Emoji 代理对；`QueueManager` 启动任务前对超过 180 UTF-8 字节的持久化旧文件名兜底净化。
 
 ### 抖音回退无水印地址修复与解析偏好入口迁移（2026-12-25）
 
@@ -70,9 +87,10 @@
 - 2026-12-25 在 `235dafe` 上执行全量离线验证：Android `testDebugUnitTest` **209 项通过**（0 失败、0 错误、0 跳过，26 个测试套，新增 `PendingTasksTest`、`GallerySelectionTest`、`BatchParseCoordinatorTest`、`DuplicateCheckerTest`、`ShareModeTest` 并扩展 `TwitterMediaTest`、`ShareLinksTest` 与 `UiBridgeContractTest`）；Flutter `flutter test --no-pub` **65 项通过**（新增 `batch_download_test.dart`、`duplicate_banner_test.dart` 并扩展 `share_page_test.dart` 与 `widget_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 通过。
 - 2026-12-25 在 `2409889` 上执行全量离线验证（未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（0 失败、0 错误、0 跳过，30 个测试套，新增 `OnboardingConfigTest`、`AppUpdaterTest`、`BackupManagerTest`、`NetworkPolicyTest`）；Flutter `flutter test --no-pub` **77 项通过**（新增 `onboarding_test.dart`、`app_update_test.dart`、`backup_and_settings_test.dart`、`network_and_rom_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**。
 - 2026-12-25 在 `b332a09` / `4b83b9b` 上执行全量离线验证：Android `testDebugUnitTest` **234 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `PackageMigrationTest` 并扩展 `OnboardingConfigTest`、`BackupManagerTest`）；Flutter `flutter test --no-pub` **88 项通过**（新增 `package_migration_test.dart` 与 `localization_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**（0 图标/Manifest/Query 警告）；4 份 `.github` YAML 语法校验通过。
-- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试、切网/飞行模式自动恢复、厂商保活跳转、SAF 备份导出导入、应用自更新拉起系统安装器、自适应/单色图标启动器展示、同源包共存迁移卡片、英文界面布局巡检、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产（发布 GPL-3.0 正式包前同步核齐第三方原生库对应源码归档）。
+- 2026-12-25 在 `0a4247a`（含 `f2bf96d`）上执行全量离线验证：Android `testDebugUnitTest` **237 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `DouyinWebResolverTest` 2 项回归与 `StoragePolicyTest.safeFilenameBoundsMultibyteUtf8WithoutSplittingEmoji` 1 项回归）；Flutter `flutter test --no-pub` **91 项通过**（新增历史卡片、存储卡片位置/悬浮提示、失败集合同行重试 3 项用例，并更新 `widget_test.dart` 历史菜单断言、`login_and_parse_test.dart` 与 `backup_and_settings_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**（112.7ms）；`:app:lintDebug` **0 错误**（50 条非阻断警告）。注：本轮提交说明曾提及 `f2bf96d` 范围的抖音去水印与解析偏好迁移，该部分实际已独立落库于前一提交 `f2bf96d`。
+- 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试、切网/飞行模式自动恢复、厂商保活跳转、SAF 备份导出导入、应用自更新拉起系统安装器、自适应/单色图标启动器展示、同源包共存迁移卡片、英文界面布局巡检、历史卡片与筛选条渐隐深浅色真机目视验收、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产（发布 GPL-3.0 正式包前同步核齐第三方原生库对应源码归档）。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`、`2409889`、`b332a09`、`4b83b9b`。
+追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`、`2409889`、`b332a09`、`4b83b9b`、`f2bf96d`、`0a4247a`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 
