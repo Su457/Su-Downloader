@@ -228,10 +228,30 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
   Future<void> enqueue() async {
     if (submitting) return;
     setState(() => submitting = true);
+    final config = widget.api.settings.value;
+    final parsed = widget.api.parsing.value;
+    final estimatedSize = dataOf(parsed['parsed']).number('estimatedSize');
+    final threshold = config.number('mobileDataWarnMb', 100);
+    if (!config.flag('wifiOnly') &&
+        threshold > 0 &&
+        widget.api.network.value.flag('metered') &&
+        estimatedSize >= threshold * 1024 * 1024) {
+      final accepted = await confirm(
+        context,
+        '使用移动网络下载？',
+        '当前处于移动网络，本次预计消耗 ${bytes(estimatedSize)}，是否继续下载？',
+        accept: '继续下载',
+      );
+      if (!mounted) return;
+      if (!accepted || widget.api.parsing.value.number('generation') != parsed.number('generation')) {
+        setState(() => submitting = false);
+        return;
+      }
+    }
     final result = await perform(
       context,
       () => widget.api.call<String>('enqueue', {
-        'generation': widget.api.parsing.value.number('generation'),
+        'generation': parsed.number('generation'),
         'options': options,
       }),
     );

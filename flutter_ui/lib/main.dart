@@ -16,6 +16,7 @@ import 'native_api.dart';
 import 'ui_localizations.dart';
 import 'pages/download_page.dart';
 import 'pages/history_page.dart';
+import 'pages/onboarding_page.dart';
 import 'pages/settings_page.dart';
 import 'pages/share_page.dart';
 
@@ -174,6 +175,7 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
         final darkTheme = theme(Brightness.dark);
         if (!_sharing) _cacheLaunchTheme(settings, lightTheme, darkTheme);
         final glass = settings.text('glassMode', 'standard') != 'none';
+        final onboarding = !_sharing && !settings.flag('onboardingCompleted', true);
         return MaterialApp(
           title: 'Su Downloader',
           debugShowCheckedModeBanner: false,
@@ -247,7 +249,11 @@ class _SuDownloaderAppState extends State<SuDownloaderApp>
               ),
             );
           },
-          home: _sharing ? null : _Home(api: widget.api),
+          home: _sharing
+              ? null
+              : onboarding
+              ? OnboardingPage(api: widget.api)
+              : _Home(api: widget.api),
           routes: {
             if (_sharing) SharePage.route: (_) => SharePage(api: widget.api),
           },

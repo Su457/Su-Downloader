@@ -19,6 +19,8 @@ private val Context.dataStore by preferencesDataStore(name = "settings")
 class ConfigStore(private val context: Context) {
 
     object Keys {
+        val onboardingCompleted = booleanPreferencesKey("app.onboarding_completed")
+        val updateChannel = stringPreferencesKey("app.update_channel")
         val defaultDirectory = stringPreferencesKey("download.default_directory")
         val storageMode = stringPreferencesKey("download.storage_mode")
         val customTreeUri = stringPreferencesKey("download.custom_tree_uri")
@@ -38,6 +40,9 @@ class ConfigStore(private val context: Context) {
         val proxyEnabled = booleanPreferencesKey("network.proxy_enabled")
         val proxyType = stringPreferencesKey("network.proxy_type")
         val proxyUrl = stringPreferencesKey("network.proxy_url")
+        val wifiOnly = booleanPreferencesKey("network.wifi_only")
+        val mobileDataWarnMb = intPreferencesKey("network.mobile_data_warn_mb")
+        val autoResumeOnNetwork = booleanPreferencesKey("network.auto_resume_on_network")
         val douyinParseMode = stringPreferencesKey("engine.douyin_parse_mode")
         val ytDlpArgs = stringPreferencesKey("advanced.yt_dlp_args")
         val themeMode = stringPreferencesKey("appearance.theme_mode")
@@ -59,6 +64,10 @@ class ConfigStore(private val context: Context) {
 
     val config: Flow<AppConfig> = context.dataStore.data.map { p ->
         AppConfig(
+            updateChannel = p[Keys.updateChannel]?.takeIf { it in AppConfig.UPDATE_CHANNELS } ?: "stable",
+            onboardingCompleted = AppConfig.resolveOnboardingCompleted(
+                p[Keys.onboardingCompleted], hasAnyExistingPrefs = p.asMap().isNotEmpty(),
+            ),
             defaultDirectory = p[Keys.defaultDirectory] ?: "Download/Su Downloader",
             storageMode = AppConfig.resolveStorageMode(p[Keys.storageMode], p[Keys.usePublicStorage]),
             customTreeUri = p[Keys.customTreeUri].orEmpty(),
@@ -77,6 +86,9 @@ class ConfigStore(private val context: Context) {
             proxyEnabled = p[Keys.proxyEnabled] ?: false,
             proxyType = p[Keys.proxyType] ?: "http",
             proxyUrl = p[Keys.proxyUrl] ?: "",
+            wifiOnly = p[Keys.wifiOnly] ?: false,
+            mobileDataWarnMb = p[Keys.mobileDataWarnMb]?.takeIf { it in 0..10240 } ?: 100,
+            autoResumeOnNetwork = p[Keys.autoResumeOnNetwork] ?: true,
             douyinParseMode = p[Keys.douyinParseMode]?.takeIf {
                 it in setOf(AppConfig.DOUYIN_PARSE_MODE_HD, AppConfig.DOUYIN_PARSE_MODE_FAST)
             } ?: AppConfig.DOUYIN_PARSE_MODE_HD,
@@ -100,6 +112,10 @@ class ConfigStore(private val context: Context) {
     }
 
     suspend fun update(transform: (androidx.datastore.preferences.core.MutablePreferences) -> Unit) {
-        context.dataStore.edit { transform(it) }
+        context.dataStore.edit { prefs ->
+            // A first directory choice must not turn a fresh install into a legacy profile.
+            if (prefs.asMap().isEmpty()) prefs[Keys.onboardingCompleted] = false
+            transform(prefs)
+        }
     }
 }

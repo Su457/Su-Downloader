@@ -177,7 +177,7 @@ data class DownloadTask(
 
     /** 与桌面版 task_detail_text 相同的状态描述 */
     fun detailText(): String = when (status) {
-        TaskStatus.QUEUED -> "等待空闲下载槽位"
+        TaskStatus.QUEUED -> stageNote.ifBlank { "等待空闲下载槽位" }
         TaskStatus.STARTING -> "正在准备下载…"
         TaskStatus.PROCESSING ->
             if (stageNote.isNotBlank()) "下载完成,正在$stageNote…" else "下载完成,正在合并音视频或转换格式…"
@@ -191,7 +191,9 @@ data class DownloadTask(
         }
         TaskStatus.CANCELLED -> "任务已取消 · 已下载 ${Formatter.humanBytes(downloadedBytes)}"
         TaskStatus.CANCELLING -> "正在停止并释放文件…"
-        TaskStatus.PAUSED -> "已暂停 · ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)} · ${Formatter.humanPercent(progress)}"
+        TaskStatus.PAUSED -> stageNote.ifBlank {
+            "已暂停 · ${Formatter.humanBytes(downloadedBytes)} / ${Formatter.humanBytes(totalBytes)} · ${Formatter.humanPercent(progress)}"
+        }
         TaskStatus.FAILED -> error.ifBlank { "下载失败" }
         else -> if (mediaKind.isGallery && selectedItems > 0) {
             val totalItems = selectedItems

@@ -29,9 +29,11 @@ class NativeApi {
   static const channel = MethodChannel('com.su.downloader/ui');
   static const events = EventChannel('com.su.downloader/ui_events');
   final settings = ValueNotifier<Data>({});
+  final network = ValueNotifier<Data>(const {});
   final tasks = ValueNotifier<List<Data>>([]);
   final parsing = ValueNotifier<Data>({});
   final batch = ValueNotifier<Data>(const {});
+  final appUpdate = ValueNotifier<Data>(const {});
   final share = ValueNotifier<Data>({});
   final historyRevision = ValueNotifier<int>(0);
   final connectionError = ValueNotifier<String?>(null);
@@ -73,6 +75,10 @@ class NativeApi {
     }
     final config = dataOf(event['settings']);
     if (!mapEquals(config, settings.value)) settings.value = config;
+    final connectivity = dataOf(event['network']);
+    if (!mapEquals(connectivity, network.value)) network.value = connectivity;
+    final update = dataOf(event['appUpdate']);
+    if (!mapEquals(update, appUpdate.value)) appUpdate.value = update;
     final incomingTasks = rowsOf(event['tasks']);
     if (!_equality.equals(tasks.value, incomingTasks)) {
       tasks.value = incomingTasks;
@@ -118,9 +124,11 @@ class NativeApi {
   Future<void> dispose() async {
     await _subscription?.cancel();
     settings.dispose();
+    network.dispose();
     tasks.dispose();
     parsing.dispose();
     batch.dispose();
+    appUpdate.dispose();
     share.dispose();
     historyRevision.dispose();
     connectionError.dispose();

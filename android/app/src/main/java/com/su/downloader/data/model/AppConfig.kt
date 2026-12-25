@@ -50,11 +50,20 @@ data class AppConfig(
     val clipboardAutoDetect: Boolean = true,
     val saveHistory: Boolean = true,
     val shareMode: String = "sheet",
+    val onboardingCompleted: Boolean = false,
+    val updateChannel: String = "stable",
+    val wifiOnly: Boolean = false,
+    val mobileDataWarnMb: Int = 100,
+    val autoResumeOnNetwork: Boolean = true,
 ) {
     val usePublicStorage: Boolean get() = storageMode == "public"
 
     companion object {
         val SHARE_MODES = setOf("sheet", "preview", "quick")
+        val UPDATE_CHANNELS = setOf("stable", "prerelease")
+
+        fun resolveOnboardingCompleted(explicit: Boolean?, hasAnyExistingPrefs: Boolean): Boolean =
+            explicit ?: hasAnyExistingPrefs
 
         fun resolveStorageMode(mode: String?, legacy: Boolean?): String =
             mode?.takeIf { it in setOf("public", "private", "custom") }

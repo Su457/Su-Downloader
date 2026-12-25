@@ -119,6 +119,7 @@ class ShareActivity : FragmentActivity(), FlutterEngineProvider, FlutterEngineCo
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         if (bridge?.onStoragePermissionResult(requestCode, grantResults) == true) return
+        if (bridge?.onNotificationPermissionResult(requestCode, grantResults) == true) return
         sheet?.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 

@@ -30,12 +30,13 @@ class MainActivity : FlutterActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
     }
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
-        if (bridge?.onDirectoryResult(requestCode, resultCode, data) == true) return
+        if (bridge?.onDocumentResult(requestCode, resultCode, data) == true) return
         super.onActivityResult(requestCode, resultCode, data)
     }
 
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         if (bridge?.onStoragePermissionResult(requestCode, grantResults) == true) return
+        if (bridge?.onNotificationPermissionResult(requestCode, grantResults) == true) return
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
     }
 
@@ -55,6 +56,10 @@ class MainActivity : FlutterActivity() {
         bridge?.dispose()
         bridge = null
         super.cleanUpFlutterEngine(flutterEngine)
+    }
+    override fun onResume() {
+        super.onResume()
+        SuApp.queueManager.onAppResumed()
     }
     override fun onStop() {
         super.onStop()

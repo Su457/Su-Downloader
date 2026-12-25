@@ -12,10 +12,12 @@ import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.PendingTasks
 import com.su.downloader.engine.ProxyPolicy
+import com.su.downloader.engine.NetworkMonitor
 import com.su.downloader.engine.QueueManager
 import com.su.downloader.engine.WebViewProxyPolicy
 import com.su.downloader.engine.YdlEngine
 import com.su.downloader.platform.BatchParseCoordinator
+import com.su.downloader.platform.AppUpdater
 import com.su.downloader.service.DownloadService
 import io.flutter.embedding.engine.FlutterEngineGroup
 import kotlinx.coroutines.CoroutineScope
@@ -35,9 +37,11 @@ class SuApp : Application(), ImageLoaderFactory {
         private set
     lateinit var queueManager: QueueManager
         private set
+    val networkMonitor by lazy { NetworkMonitor(this) }
 
     val downloadActions by lazy { com.su.downloader.platform.DownloadActions(this) }
     internal val batchParseCoordinator by lazy { BatchParseCoordinator(this) }
+    internal val appUpdater by lazy { AppUpdater(this) }
     val flutterEngineGroup: FlutterEngineGroup by lazy { FlutterEngineGroup(this) }
 
     override fun onCreate() {
@@ -45,7 +49,7 @@ class SuApp : Application(), ImageLoaderFactory {
         instance = this
         configStore = ConfigStore(this)
         historyDb = HistoryDb(this)
-        queueManager = QueueManager(this, configStore, historyDb)
+        queueManager = QueueManager(this, configStore, historyDb, networkMonitor.state)
         createNotificationChannels()
 
         appScope.launch {

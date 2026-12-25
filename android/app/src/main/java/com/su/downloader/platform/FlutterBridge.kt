@@ -6,6 +6,8 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.provider.Settings
+import androidx.core.app.NotificationManagerCompat
 import com.su.downloader.MainActivity
 import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.HistoryDb
@@ -23,6 +25,9 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.*
 import java.io.File
 import java.security.MessageDigest
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlinx.coroutines.*
 import kotlinx.coroutines.flow.*
 import java.util.concurrent.atomic.AtomicLong
@@ -80,9 +85,14 @@ class FlutterBridge internal constructor(
     private fun snapshot(config: AppConfig = app.queueManager.config): Map<String, Any?> = buildMap {
         put("revision", revision.incrementAndGet())
         put("settings", config.toUi())
+        val network = app.networkMonitor.state.value
+        put("network", mapOf(
+            "connected" to network.connected, "wifi" to network.wifi, "metered" to network.metered,
+        ))
         put("tasks", app.queueManager.tasks.value.map { it.toUi(privateRoot) })
         put("parse", actions.parsing.value.toUi())
         put("batch", app.batchParseCoordinator.state.value.toUi())
+        put("appUpdate", app.appUpdater.state.value.toUi())
         put("historyRevision", app.historyDb.revisionFlow.value)
         if (share != null) put("share", share.snapshot(config))
     }
@@ -90,21 +100,23 @@ class FlutterBridge internal constructor(
         subscription?.cancel(); pendingProgress?.cancel(); sink = eventSink; lastIdentity = null
         subscription = scope.launch {
             combine(app.queueManager.tasks, app.configStore.config,
-                actions.parsing, app.historyDb.revisionFlow, app.batchParseCoordinator.state
-            ) { tasks, config, parse, history, batch ->
-                Triple(
+                actions.parsing, app.historyDb.revisionFlow,
+                combine(app.batchParseCoordinator.state, app.appUpdater.state, app.networkMonitor.state) { batch, update, network ->
+                    Triple(batch, update, network)
+                },
+            ) { tasks, config, parse, history, operations ->
+                Pair(
                     listOf(
                         tasks.map { listOf(it.taskId, it.status, it.error, it.resultPath) },
                         config,
                         parse,
-                        batch,
+                        operations,
                         history,
                         share?.snapshot(config),
                     ),
                     config,
-                    tasks,
                 )
-            }.collect { (identity, config, _) ->
+            }.collect { (identity, config) ->
                 if (identity != lastIdentity) {
                     lastIdentity = identity
                     pendingProgress?.cancel(); pendingProgress = null
@@ -124,17 +136,57 @@ class FlutterBridge internal constructor(
         pendingProgress?.cancel(); pendingProgress = null; sink = null
     }
     private var directoryRequest: CompletableDeferred<Uri?>? = null
+    private var backupRequest: Pair<Int, CompletableDeferred<Uri?>>? = null
     private var permissionRequest: CompletableDeferred<Boolean>? = null
+    private var notificationRequest: CompletableDeferred<Boolean>? = null
 
-    fun onDirectoryResult(request: Int, result: Int, data: Intent?): Boolean {
-        if (request != 701) return false
-        directoryRequest?.complete(if (result == Activity.RESULT_OK) data?.data else null)
+    fun onDocumentResult(request: Int, result: Int, data: Intent?): Boolean {
+        val pending = when (request) {
+            701 -> directoryRequest
+            704, 705 -> backupRequest?.takeIf { it.first == request }?.second
+            else -> return false
+        }
+        pending?.complete(if (result == Activity.RESULT_OK) data?.data else null)
         return true
+    }
+
+    private suspend fun backup(export: Boolean): Map<String, Any>? {
+        check(activity is MainActivity) { "请从主界面的设置中操作" }
+        check(backupRequest == null) { "请等待当前备份操作完成" }
+        val code = if (export) 704 else 705
+        val intent = if (export) {
+            val date = SimpleDateFormat("yyyyMMdd", Locale.ROOT).format(Date())
+            Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "su-downloader-backup-$date.json")
+        } else {
+            Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/json", "text/plain"))
+        }
+        val result = CompletableDeferred<Uri?>()
+        backupRequest = code to result
+        try {
+            activity.startActivityForResult(intent.addCategory(Intent.CATEGORY_OPENABLE), code)
+            val uri = result.await() ?: return null
+            return withContext(Dispatchers.IO) {
+                if (export) BackupManager.exportBackup(app, uri)
+                else BackupManager.importBackup(app, uri).toMap()
+            }
+        } finally {
+            backupRequest = null
+        }
     }
 
     fun onStoragePermissionResult(request: Int, grants: IntArray): Boolean {
         if (request != 702) return false
         permissionRequest?.complete(grants.firstOrNull() == PackageManager.PERMISSION_GRANTED)
+        return true
+    }
+
+    fun onNotificationPermissionResult(requestCode: Int, grantResults: IntArray): Boolean {
+        if (requestCode != 703) return false
+        val pending = notificationRequest
+        notificationRequest = null
+        pending?.complete(grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED)
         return true
     }
 
@@ -160,14 +212,47 @@ class FlutterBridge internal constructor(
         }
     }
 
-    private fun requestNotificationsOnce() {
-        if (Build.VERSION.SDK_INT < 33 || activity.isFinishing || activity.isDestroyed) return
-        val permission = Manifest.permission.POST_NOTIFICATIONS
-        if (activity.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) return
+    private fun notificationsEnabled() = NotificationManagerCompat.from(app).areNotificationsEnabled()
+
+    private fun promptNotifications(once: Boolean): CompletableDeferred<Boolean>? {
+        if (Build.VERSION.SDK_INT < 33 || activity.isFinishing || activity.isDestroyed) return null
+        notificationRequest?.let { return it }
         val prefs = app.getSharedPreferences("permissions", Context.MODE_PRIVATE)
-        if (prefs.getBoolean("notificationsPrompted", false)) return
-        activity.requestPermissions(arrayOf(permission), 100)
-        prefs.edit().putBoolean("notificationsPrompted", true).apply()
+        if (once && prefs.getBoolean("notificationsPrompted", false)) return null
+        val pending = CompletableDeferred<Boolean>()
+        notificationRequest = pending
+        try {
+            activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 703)
+            prefs.edit().putBoolean("notificationsPrompted", true).apply()
+        } catch (e: Exception) {
+            notificationRequest = null
+            throw e
+        }
+        return pending
+    }
+
+    private fun requestNotificationsOnce() {
+        // Keep the share sheet and download actions independent of the permission result.
+        if (share == null && !notificationsEnabled()) promptNotifications(once = true)
+    }
+
+    private suspend fun requestNotifications(openSettingsIfDenied: Boolean): Boolean {
+        if (notificationsEnabled()) return true
+        if (promptNotifications(once = false)?.await() == true) return true
+        if (openSettingsIfDenied && !activity.isFinishing && !activity.isDestroyed) {
+            openNotificationSettings()
+        }
+        return false
+    }
+
+    private fun openNotificationSettings() {
+        if (Build.VERSION.SDK_INT >= 26) {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                .putExtra(Settings.EXTRA_APP_PACKAGE, app.packageName)
+            if (runCatching { activity.startActivity(intent) }.isSuccess) return
+        }
+        activity.startActivity(Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.fromParts("package", app.packageName, null)))
     }
 
     private suspend fun ensureWriteAccess(mode: String = "") {
@@ -187,6 +272,7 @@ class FlutterBridge internal constructor(
     }
 
     fun dispose() {
+        notificationRequest?.cancel()
         onCancel(null); channel.setMethodCallHandler(null); events.setStreamHandler(null); scope.cancel()
     }
     private suspend fun command(call: MethodCall): Any? {
@@ -194,6 +280,14 @@ class FlutterBridge internal constructor(
         fun text(key: String) = args[key]?.toString().orEmpty()
         return when (call.method) {
             "snapshot" -> snapshot(app.configStore.config.first())
+            "romKeepAliveGuide" -> RomKeepAlive.guide(activity)
+            "openAppSettings" -> {
+                RomKeepAlive.openSettings(activity, text("target").ifEmpty { "details" })
+                null
+            }
+            "notificationStatus" -> notificationsEnabled()
+            "requestNotifications" -> requestNotifications(args["openSettingsIfDenied"] == true)
+            "openNotificationSettings" -> { openNotificationSettings(); null }
             "syncLaunchTheme" -> {
                 LaunchTheme.synchronize(activity, LaunchColors.fromArguments(args)); null
             }
@@ -331,6 +425,8 @@ class FlutterBridge internal constructor(
                 null
             }
             "pickCustomDirectory" -> pickCustomDirectory()
+            "exportBackup" -> backup(export = true)
+            "importBackup" -> backup(export = false)
             "storageStats" -> app.queueManager.storageStats()
             "exportPrivateDownloads" -> {
                 ensureWriteAccess("public")
@@ -370,6 +466,19 @@ class FlutterBridge internal constructor(
             "openOriginal" -> {
                 val url = text("url")
                 require(url == actions.parsing.value.url && webHost(url) != null) { "作品链接无效或已更改" }
+                activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
+                null
+            }
+            "checkAppUpdate" -> {
+                app.appUpdater.checkForUpdate(args["channel"] as? String)
+                null
+            }
+            "downloadAppUpdate" -> { app.appUpdater.downloadUpdate(); null }
+            "cancelAppUpdate" -> { app.appUpdater.cancelDownload(); null }
+            "installAppUpdate" -> app.appUpdater.installUpdate(activity)
+            "openExternalUrl" -> {
+                val url = text("url")
+                require(isProjectUrl(url)) { "仅支持打开本项目的 GitHub 链接" }
                 activity.startActivity(Intent(Intent.ACTION_VIEW, url.toUri()).addCategory(Intent.CATEGORY_BROWSABLE))
                 null
             }

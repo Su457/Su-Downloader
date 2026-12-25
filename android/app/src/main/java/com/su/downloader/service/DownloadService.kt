@@ -129,7 +129,7 @@ class DownloadService : Service() {
 
     private suspend fun observeQueue() {
         SuApp.queueManager.tasks.collect { tasks ->
-            val active = tasks.filter { it.status in setOf(TaskStatus.QUEUED, TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING, TaskStatus.CANCELLING) }
+            val active = tasks.filter(SuApp.queueManager::needsForeground)
             val config = SuApp.queueManager.config
 
             // 完成/失败 → 提醒通知
@@ -180,15 +180,7 @@ class DownloadService : Service() {
 
     /** 每个 startForegroundService 命令都先给系统一个合法前台通知，再异步观察真实状态。 */
     private fun promoteImmediately(intent: Intent?) {
-        val active = SuApp.queueManager.tasks.value.filter {
-            it.status in setOf(
-                TaskStatus.QUEUED,
-                TaskStatus.STARTING,
-                TaskStatus.DOWNLOADING,
-                TaskStatus.PROCESSING,
-                TaskStatus.CANCELLING,
-            )
-        }
+        val active = SuApp.queueManager.tasks.value.filter(SuApp.queueManager::needsForeground)
         when {
             active.isNotEmpty() -> updateForeground(active, force = true)
             intent?.action == ACTION_PARSE_BEGIN -> updateParsingForeground(
@@ -213,15 +205,7 @@ class DownloadService : Service() {
         activeTasks: List<DownloadTask>? = null,
         force: Boolean = false,
     ) {
-        val active = activeTasks ?: SuApp.queueManager.tasks.value.filter {
-            it.status in setOf(
-                TaskStatus.QUEUED,
-                TaskStatus.STARTING,
-                TaskStatus.DOWNLOADING,
-                TaskStatus.PROCESSING,
-                TaskStatus.CANCELLING,
-            )
-        }
+        val active = activeTasks ?: SuApp.queueManager.tasks.value.filter(SuApp.queueManager::needsForeground)
         when {
             active.isNotEmpty() -> updateForeground(active, force)
             parsingState.value.active -> updateParsingForeground()
@@ -461,6 +445,24 @@ class DownloadService : Service() {
 
         fun start(context: Context) {
             startService(context, Intent(context, DownloadService::class.java))
+        }
+
+        fun notifyNetworkRecovered(context: Context) {
+            // One replaceable notification for all waiting jobs. Tapping brings the app to the foreground.
+            runCatching {
+                val open = Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                val notification = NotificationCompat.Builder(context, SuApp.CHANNEL_DONE)
+                    .setSmallIcon(android.R.drawable.stat_sys_download)
+                    .setContentTitle("网络已恢复，点击继续下载")
+                    .setContentIntent(PendingIntent.getActivity(
+                        context, 1898, open, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                    ))
+                    .setOnlyAlertOnce(true)
+                    .setAutoCancel(true)
+                    .build()
+                context.getSystemService(android.app.NotificationManager::class.java)?.notify(1898, notification)
+            }.onFailure { Log.w("DownloadService", "Network recovery notification unavailable", it) }
         }
 
         /** 必须在用户点击解析、应用仍在前台时调用，规避 Android 12+ 后台启动限制。 */

@@ -1,5 +1,6 @@
 package com.su.downloader.platform
 
+import androidx.datastore.preferences.core.MutablePreferences
 import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.model.AppConfig
 
@@ -9,8 +10,19 @@ internal fun validatedShareMode(value: Any?): String {
 }
 
 internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?) {
-    store.update { prefs ->
+    store.update(updateSetting(key, value))
+}
+
+internal fun updateSetting(key: String, value: Any?): (MutablePreferences) -> Unit =
+    { prefs ->
         when (key) {
+            "updateChannel" -> {
+                require(value is String && value in AppConfig.UPDATE_CHANNELS) { "无效的应用更新通道" }
+                prefs[ConfigStore.Keys.updateChannel] = value
+            }
+            "onboardingCompleted" -> {
+                prefs[ConfigStore.Keys.onboardingCompleted] = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+            }
             "shareMode" -> prefs[ConfigStore.Keys.shareMode] = validatedShareMode(value)
             "defaultDirectory" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
@@ -82,6 +94,14 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
             "subtitleLanguage" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
                 prefs[ConfigStore.Keys.subtitleLanguage] = selected
+            }
+            "wifiOnly" -> prefs[ConfigStore.Keys.wifiOnly] =
+                requireNotNull(value as? Boolean) { "设置值必须为开关" }
+            "autoResumeOnNetwork" -> prefs[ConfigStore.Keys.autoResumeOnNetwork] =
+                requireNotNull(value as? Boolean) { "设置值必须为开关" }
+            "mobileDataWarnMb" -> {
+                require(value is Int && value in 0..10240) { "提醒阈值须为 0 至 10240 之间的整数" }
+                prefs[ConfigStore.Keys.mobileDataWarnMb] = value
             }
             "proxyEnabled" -> {
                 val selected = requireNotNull(value as? Boolean) { "设置值必须为开关" }
@@ -169,4 +189,3 @@ internal suspend fun updateSetting(store: ConfigStore, key: String, value: Any?)
             else -> error("未知设置项")
         }
     }
-}

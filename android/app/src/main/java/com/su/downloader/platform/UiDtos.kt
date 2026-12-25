@@ -1,6 +1,7 @@
 package com.su.downloader.platform
 
 import android.net.Uri
+import android.os.Build
 import com.su.downloader.BuildConfig
 import com.su.downloader.SuApp
 import com.su.downloader.data.CookieStore
@@ -121,8 +122,19 @@ internal fun associatedFiles(record: HistoryRecord): List<String> = historyFileP
     !it.startsWith("content://") || contentExists(Uri.parse(it)) == true
 }
 
+internal fun AppUpdateState.toUi(): Map<String, Any?> = mapOf(
+    "status" to status, "currentVersion" to currentVersion, "latestVersion" to latestVersion,
+    "channel" to channel, "releaseNotes" to releaseNotes, "releaseUrl" to releaseUrl,
+    "assetName" to assetName, "assetSize" to assetSize, "downloadedBytes" to downloadedBytes,
+    "progress" to progress, "downloadedPath" to downloadedPath, "error" to error,
+    "checkedAt" to checkedAt,
+)
+
 internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "appVersion" to BuildConfig.VERSION_NAME,
+    "updateChannel" to updateChannel,
+    "onboardingCompleted" to onboardingCompleted,
+    "legacyPublicStoragePermission" to (Build.VERSION.SDK_INT < 29),
     "shareMode" to shareMode,
     "defaultDirectory" to defaultDirectory,
     "usePublicStorage" to usePublicStorage,
@@ -141,6 +153,9 @@ internal fun AppConfig.toUi(): Map<String, Any?> = mapOf(
     "subtitleEmbed" to subtitleEmbed,
     "subtitleLanguage" to subtitleLanguage,
     "proxyEnabled" to proxyEnabled,
+    "wifiOnly" to wifiOnly,
+    "mobileDataWarnMb" to mobileDataWarnMb,
+    "autoResumeOnNetwork" to autoResumeOnNetwork,
     "proxyType" to proxyType,
     "proxyUrl" to proxyUrl,
     "douyinParseMode" to douyinParseMode,

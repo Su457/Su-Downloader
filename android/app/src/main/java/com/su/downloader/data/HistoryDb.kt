@@ -114,6 +114,49 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
         bump()
     }
 
+    /** Oldest first so that a restore retains the UI's newest-first order. */
+    fun allRecords(): List<HistoryRecord> = buildList {
+        readableDatabase.query("downloads", null, null, null, null, null, "id ASC").use { cursor ->
+            while (cursor.moveToNext()) add(readRecord(cursor))
+        }
+    }
+
+    fun importRecords(records: List<HistoryRecord>): Pair<Int, Int> {
+        if (records.isEmpty()) return 0 to 0
+        val db = writableDatabase
+        val counts: Pair<Int, Int>
+        db.beginTransaction()
+        try {
+            // task_id is not UNIQUE. Read it once under the same write lock as the inserts.
+            val ids = mutableSetOf<String>()
+            db.query("downloads", arrayOf("task_id"), null, null, null, null, null).use { cursor ->
+                while (cursor.moveToNext()) ids.add(cursor.getString(0))
+            }
+            counts = mergeRecords(ids, records) { row ->
+                db.insertOrThrow("downloads", null, ContentValues().apply {
+                    put("task_id", row.taskId)
+                    put("title", row.title)
+                    put("url", row.url)
+                    put("save_path", row.savePath)
+                    put("file_size", row.fileSize)
+                    put("download_time", row.downloadTime)
+                    put("status", row.status)
+                    put("site", row.site)
+                    put("thumbnail", row.thumbnail)
+                    put("options_json", row.optionsJson)
+                    put("error", row.error)
+                    put("media_id", row.mediaId)
+                    put("output_files_json", JSONArray(row.outputFiles).toString())
+                })
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (counts.first > 0) bump()
+        return counts
+    }
+
     /** No 500-row UI limit here. Called on the export worker. */
     internal fun privateRecords(root: String): List<HistoryRecord> = buildList {
         readableDatabase.query("downloads", null, "save_path LIKE ?", arrayOf("$root/%"),
@@ -265,6 +308,20 @@ class HistoryDb(context: Context) : SQLiteOpenHelper(context, "history.db", null
 
     companion object {
         const val VERSION = 2
+
+        internal fun mergeRecords(
+            ids: MutableSet<String>,
+            records: List<HistoryRecord>,
+            insert: (HistoryRecord) -> Unit,
+        ): Pair<Int, Int> {
+            var imported = 0
+            for (row in records) {
+                if (row.taskId.isBlank() || !ids.add(row.taskId)) continue
+                insert(row)
+                imported++
+            }
+            return imported to (records.size - imported)
+        }
 
         private fun createLookupIndexes(exec: (String) -> Unit) {
             exec("CREATE INDEX IF NOT EXISTS idx_downloads_site_media_id ON downloads(site, media_id)")

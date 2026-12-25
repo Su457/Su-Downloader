@@ -12,6 +12,7 @@ import com.su.downloader.data.model.Formatter
 import com.su.downloader.data.model.MediaKind
 import com.su.downloader.platform.DiagnosticReport
 import com.su.downloader.platform.isAssociatedSubtitle
+import com.su.downloader.service.DownloadService
 import com.su.downloader.data.model.TaskStatus
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.CoroutineScope
@@ -23,6 +24,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -61,6 +64,7 @@ class QueueManager(
     private val context: Context,
     private val configStore: ConfigStore,
     val historyDb: HistoryDb,
+    private val network: StateFlow<NetworkState> = MutableStateFlow(NetworkState()),
 ) {
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     private val qDispatcher = Dispatchers.Default.limitedParallelism(1)
@@ -69,7 +73,7 @@ class QueueManager(
     private val _tasks = MutableStateFlow<List<DownloadTask>>(emptyList())
     val tasks = _tasks.asStateFlow()
 
-    var config: AppConfig = AppConfig()
+    @Volatile var config: AppConfig = AppConfig()
         private set
 
     private val publisher = StoragePublisher(context)
@@ -77,6 +81,8 @@ class QueueManager(
     private var exporting = false
     private val activeJobs = ConcurrentHashMap<String, Job>()
     private val pauseIntents = ConcurrentHashMap.newKeySet<String>()
+    private val networkPausedTasks = ConcurrentHashMap.newKeySet<String>()
+    private var waitingForForeground = false
     private val cancelIntents = ConcurrentHashMap.newKeySet<String>()
     private val removeAfterStop = ConcurrentHashMap.newKeySet<String>()
     private val timeoutKills = ConcurrentHashMap.newKeySet<String>()
@@ -114,7 +120,7 @@ class QueueManager(
 
     init {
         scope.launch {
-            configStore.config.collect { cfg ->
+            combine(configStore.config, network) { cfg, _ -> cfg }.collect { cfg ->
                 config = cfg
                 schedule()
             }
@@ -123,9 +129,22 @@ class QueueManager(
 
     /** 队列是否仍有占用前台服务的活动任务(暂停中的任务不需要前台服务保活) */
     val hasActiveWork: Boolean
-        get() = _tasks.value.any {
-            it.status in setOf(TaskStatus.QUEUED, TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING, TaskStatus.CANCELLING)
+        get() = _tasks.value.any(::needsForeground)
+
+    fun needsForeground(task: DownloadTask): Boolean = when (task.status) {
+        TaskStatus.QUEUED -> task.stageNote.isEmpty() && NetworkPolicy.canDownload(config, network.value)
+        TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING, TaskStatus.CANCELLING -> true
+        else -> false
+    }
+
+    fun onAppResumed() {
+        scope.launch {
+            if (waitingForForeground) {
+                waitingForForeground = false
+                schedule()
+            }
         }
+    }
 
     fun task(taskId: String): DownloadTask? = _tasks.value.firstOrNull { it.taskId == taskId }
 
@@ -183,6 +202,10 @@ class QueueManager(
 
     fun pause(taskId: String) {
         scope.launch {
+            if (networkPausedTasks.remove(taskId)) {
+                updateRaw(taskId) { it.copy(stageNote = "") }
+                persistSoon()
+            }
             val t = task(taskId) ?: return@launch
             if (t.status == TaskStatus.STARTING || t.status == TaskStatus.DOWNLOADING) {
                 // 只置意图并杀进程,状态保持"下载中"直到进程退出落为"已暂停",
@@ -198,8 +221,14 @@ class QueueManager(
         scope.launch {
             // Stop queued work first so a released slot cannot start another download.
             _tasks.value = _tasks.value.map {
-                if (it.status == TaskStatus.QUEUED) it.copy(status = TaskStatus.PAUSED) else it
+                when {
+                    it.status == TaskStatus.QUEUED -> it.copy(status = TaskStatus.PAUSED, stageNote = "")
+                    it.taskId in networkPausedTasks -> it.copy(stageNote = "")
+                    else -> it
+                }
             }
+            networkPausedTasks.clear()
+            waitingForForeground = false
             for (task in _tasks.value) {
                 if (task.status == TaskStatus.STARTING || task.status == TaskStatus.DOWNLOADING ||
                     (includeProcessing && task.status == TaskStatus.PROCESSING)
@@ -214,9 +243,10 @@ class QueueManager(
 
     fun resume(taskId: String) {
         scope.launch {
+            networkPausedTasks.remove(taskId)
             val t = task(taskId) ?: return@launch
             if (t.status == TaskStatus.PAUSED) {
-                updateRaw(taskId) { it.copy(status = TaskStatus.QUEUED) }
+                updateRaw(taskId) { it.copy(status = TaskStatus.QUEUED, stageNote = "") }
                 persistSoon()
                 schedule()
             }
@@ -225,6 +255,7 @@ class QueueManager(
 
     fun cancel(taskId: String) {
         scope.launch {
+            networkPausedTasks.remove(taskId)
             val t = task(taskId) ?: return@launch
             when {
                 t.status == TaskStatus.QUEUED -> {
@@ -274,6 +305,7 @@ class QueueManager(
 
     fun removeFromQueue(taskId: String) {
         scope.launch {
+            networkPausedTasks.remove(taskId)
             val t = task(taskId) ?: return@launch
             if (t.status in setOf(TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING) ||
                 t.status == TaskStatus.CANCELLING
@@ -325,7 +357,11 @@ class QueueManager(
 
     // Process shutdown may still be in flight when Android asks us to stop.
     private fun pendingSnapshot() = _tasks.value.map {
-        if (it.status in TaskStatus.ACTIVE && it.taskId in pauseIntents && it.taskId !in cancelIntents)
+        // Restore automatic waits through the normal startup policy gate, never as manual pauses.
+        if (config.autoResumeOnNetwork && it.taskId in networkPausedTasks &&
+            it.status in TaskStatus.ACTIVE && it.taskId !in cancelIntents)
+            it.copy(status = TaskStatus.QUEUED, speed = 0L, eta = -1)
+        else if (it.status in TaskStatus.ACTIVE && it.taskId in pauseIntents && it.taskId !in cancelIntents)
             it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1)
         else it
     }
@@ -356,8 +392,75 @@ class QueueManager(
 
     // ---------- 调度(仅由 qDispatcher 调用) ----------
 
+    private fun waitForNetwork(reason: String) {
+        waitingForForeground = false
+        _tasks.value = _tasks.value.map { task ->
+            val id = task.taskId
+            if ((task.status == TaskStatus.STARTING || task.status == TaskStatus.DOWNLOADING) &&
+                id !in publishing && id !in cancelIntents && pauseIntents.add(id)
+            ) {
+                networkPausedTasks.add(id)
+                stopActiveTask(task)
+            }
+            if (task.status == TaskStatus.QUEUED || id in networkPausedTasks)
+                task.copy(stageNote = reason)
+            else task
+        }
+        persistSoon()
+    }
+
+    // Also called after a worker exits. Connectivity can recover before its pause completes.
+    private fun releaseNetworkWaits() {
+        if (networkPausedTasks.isEmpty() && _tasks.value.none {
+                it.status == TaskStatus.QUEUED && it.stageNote.isNotEmpty()
+            }) {
+            waitingForForeground = false
+            return
+        }
+        var changed = false
+        var needsStart = false
+        val released = _tasks.value.map { task ->
+            when {
+                task.status == TaskStatus.PAUSED && networkPausedTasks.remove(task.taskId) -> {
+                    changed = true
+                    if (config.autoResumeOnNetwork) {
+                        needsStart = true
+                        task.copy(status = TaskStatus.QUEUED, stageNote = "")
+                    } else task.copy(stageNote = "")
+                }
+                task.status == TaskStatus.QUEUED && task.stageNote.isNotEmpty() -> {
+                    needsStart = true
+                    task.copy(stageNote = "")
+                }
+                else -> task
+            }
+        }
+        if (!waitingForForeground) _tasks.value = released
+        if (needsStart && !waitingForForeground) {
+            try {
+                DownloadService.start(context)
+            } catch (_: IllegalStateException) {
+                waitingForForeground = true
+                DownloadService.notifyNetworkRecovered(context)
+            }
+        }
+        if (waitingForForeground) {
+            _tasks.value = released.map {
+                if (it.status == TaskStatus.QUEUED) it.copy(stageNote = "网络已恢复，点击继续下载") else it
+            }
+        }
+        if (changed) persistSoon()
+    }
+
     private fun schedule() {
-        if (!schedulingEnabled || exporting) return
+        if (!schedulingEnabled) return
+        val state = network.value
+        if (!NetworkPolicy.canDownload(config, state)) {
+            waitForNetwork(NetworkPolicy.blockReason(config, state))
+            return
+        }
+        releaseNetworkWaits()
+        if (waitingForForeground || exporting) return
         val occupying = setOf(TaskStatus.STARTING, TaskStatus.DOWNLOADING, TaskStatus.PROCESSING, TaskStatus.CANCELLING)
         val activeCount = _tasks.value.count { it.status in occupying }
         val slots = config.maxConcurrent - activeCount
@@ -880,6 +983,18 @@ class QueueManager(
                     }
                 }
             } catch (e: Exception) {
+                // A disconnected transport may report an I/O error before cancellation propagates.
+                val current = task(taskId) ?: t
+                if (current.status in setOf(TaskStatus.STARTING, TaskStatus.DOWNLOADING) &&
+                    taskId !in cancelIntents && taskId !in pauseIntents &&
+                    !NetworkPolicy.canDownload(config, network.value)
+                ) {
+                    networkPausedTasks.add(taskId)
+                }
+                if (taskId in networkPausedTasks && taskId !in cancelIntents) {
+                    updateRaw(taskId) { it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1) }
+                    return@launch
+                }
                 val message = if (e is com.yausername.youtubedl_android.YoutubeDL.CanceledException) "下载已中止"
                 else YdlEngine.cleanError(e.message)
                 val cur = (task(taskId) ?: t).copy(
@@ -898,7 +1013,10 @@ class QueueManager(
                 lastProgressAt.remove(taskId)
                 lastLineAt.remove(taskId)
                 // 暂停后继续会复用同一个聚合器，保留已完成的视频/音频流进度。
-                if (task(taskId)?.status != TaskStatus.PAUSED) phaseTrackers.remove(taskId)
+                if (task(taskId)?.status != TaskStatus.PAUSED) {
+                    phaseTrackers.remove(taskId)
+                    networkPausedTasks.remove(taskId)
+                }
                 activeJobs.remove(taskId)
                 if (removeAfterStop.remove(taskId)) {
                     _tasks.value = _tasks.value.filterNot { it.taskId == taskId }
