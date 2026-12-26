@@ -12,6 +12,10 @@ cookies.txt
 
 .zcode/
 
+# Local Codex tooling data and attachments
+/.codebase-memory/
+/.codex-remote-attachments/
+
 /Su Downloader/
 
 .idea/
