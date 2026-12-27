@@ -57,6 +57,10 @@ class BackupManagerTest {
         assertTrue(settings.getBoolean("proxyEnabled"))
         assertEquals("public", settings.getString("storageMode"))
         assertFalse(settings.has("customTreeUri"))
+        assertTrue(BackupManager.parse(text).reselectFolder)
+        assertFalse(settings.has("notificationTipPending"))
+        assertFalse(settings.has("completionTipPending"))
+        assertFalse(settings.has("migrationTipDismissed"))
         assertFalse(settings.has("onboardingCompleted"))
         for (privateValue in listOf("cookie", "alice", "secret", "device-only", "sessionid")) {
             assertFalse(text.contains(privateValue, ignoreCase = true))

@@ -2,6 +2,7 @@ package com.su.downloader.engine
 
 import android.content.Context
 import com.su.downloader.data.ConfigStore
+import com.su.downloader.data.markFirstDownload
 import com.su.downloader.data.CookieStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.PendingTasks
@@ -171,17 +172,18 @@ class QueueManager(
     // ---------- 公共操作(投递到单线程调度器执行) ----------
 
     fun addTask(task: DownloadTask) {
-        scope.launch {
-            _tasks.value = _tasks.value + task
-            persistSoon()
-            schedule()
-        }
+        scope.launch { addTaskAndWait(task) }
     }
 
     suspend fun addTaskAndWait(task: DownloadTask) = withContext(NonCancellable + qDispatcher) {
         _tasks.value = _tasks.value + task
         persistSoon()
         schedule()
+        // Guide state must never turn an accepted task into a submission failure.
+        if (!config.onboardingCompleted) {
+            runCatching { configStore.update(::markFirstDownload) }
+        }
+        Unit
     }
 
     /** 启动阶段一次性导入快照，导入完成前任何空队列保存都不得删除尚未读取的文件。 */

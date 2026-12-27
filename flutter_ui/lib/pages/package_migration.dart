@@ -44,7 +44,10 @@ Future<void> restoreBackup(BuildContext context, NativeApi api) async {
     "${data.number('historyImported')} imported · "
     "${data.number('historySkipped')} duplicates skipped",
   );
-  showAppNotice(context, message);
+  showAppNotice(context, data.flag('reselectFolder')
+      ? context.tr('$message。请在「存储与文件」重新选择自定义目录。',
+          '$message. Select your custom folder again in Storage & Files.')
+      : message);
 }
 
 class PackageMigrationCard extends StatelessWidget {
@@ -53,11 +56,13 @@ class PackageMigrationCard extends StatelessWidget {
     required this.api,
     required this.info,
     required this.actionLabel,
+    this.onDismiss,
   });
 
   final NativeApi api;
   final Data info;
   final String actionLabel;
+  final VoidCallback? onDismiss;
 
   @override
   Widget build(BuildContext context) {
@@ -88,10 +93,17 @@ class PackageMigrationCard extends StatelessWidget {
                 .copyWith(color: context.colorScheme.onSurfaceVariant),
           ),
           const SizedBox(height: 12),
-          FilledButton.tonal(
-            onPressed: () => restoreBackup(context, api),
-            child: Text(actionLabel),
-          ),
+          Wrap(spacing: 8, children: [
+            FilledButton.tonal(
+              onPressed: () => restoreBackup(context, api),
+              child: Text(actionLabel),
+            ),
+            if (onDismiss != null)
+              TextButton(
+                onPressed: onDismiss,
+                child: Text(context.tr('不再提示', 'Dismiss')),
+              ),
+          ]),
         ],
       ),
     );

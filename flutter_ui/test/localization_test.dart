@@ -47,7 +47,7 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocaleTestValue);
     await openApp(tester, FakeApi());
     expect(_dockLabels(tester), chinese);
-    expect(find.text('开始你的第一个下载'), findsOneWidget);
+    expect(find.text('暂无下载任务'), findsOneWidget);
   });
 
   testWidgets('system follows live changes and explicit choices take priority', (
@@ -65,7 +65,7 @@ void main() {
     api.settings.value = {...api.settings.value, 'appLanguage': 'en'};
     await tester.pumpAndSettle();
     expect(_dockLabels(tester), english);
-    expect(find.text('Start your first download'), findsOneWidget);
+    expect(find.text('No downloads'), findsOneWidget);
 
     await _tap(tester, 'New download');
     expect(find.byType(NewTaskSheet), findsOneWidget);
@@ -144,17 +144,15 @@ void main() {
     }
   });
 
-  testWidgets('English onboarding covers all three steps', (tester) async {
+  testWidgets('English welcome links to the share tutorial', (tester) async {
     final api = _LanguageApi('en');
     api.settings.value = {...api.settings.value, 'onboardingCompleted': false};
     await openApp(tester, api);
-    expect(find.byType(OnboardingPage), findsOneWidget);
-    expect(find.text('Welcome to Su Downloader'), findsOneWidget);
-    await _tap(tester, 'Next');
-    expect(find.text('Choose a default save location'), findsOneWidget);
-    await _tap(tester, 'Next');
-    expect(find.text('Notifications and background downloads'), findsOneWidget);
-    expect(find.text('Get started'), findsOneWidget);
+    expect(find.byType(WelcomeCard), findsOneWidget);
+    expect(find.text('Start your first download'), findsOneWidget);
+    await _tap(tester, 'How do I share from another app?');
+    expect(find.textContaining('Download and return'), findsOneWidget);
+    expect(find.text('Related settings'), findsOneWidget);
   });
 
   testWidgets('share activity uses the English preference', (tester) async {

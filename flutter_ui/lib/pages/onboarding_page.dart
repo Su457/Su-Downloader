@@ -1,328 +1,471 @@
 import '../app_widgets.dart';
+import 'help_page.dart';
 import 'package_migration.dart';
+import 'settings_page.dart';
 
-class OnboardingPage extends StatefulWidget {
-  const OnboardingPage({super.key, required this.api});
-
-  final NativeApi api;
-
-  @override
-  State<OnboardingPage> createState() => _OnboardingPageState();
+String storageHint(BuildContext context, Data config, String mode) {
+  if (mode == 'private') {
+    return context.tr(
+      '仅在应用内可见，卸载应用会删除文件。',
+      'Files are available in the app and deleted on uninstall.',
+    );
+  }
+  if (mode == 'custom') {
+    final folder = Uri.tryParse(config.text('customTreeUri'))?.pathSegments;
+    return folder != null && folder.isNotEmpty
+        ? folder.last
+        : context.tr('通过系统选择文件夹并授权访问。', 'Choose a folder and grant access.');
+  }
+  return config.flag('legacyPublicStoragePermission')
+      ? context.tr(
+          '保存到相册或音乐目录，卸载后保留。此设备需要存储权限。',
+          'Saved to Gallery or Music and kept after uninstall. Storage permission required.',
+        )
+      : context.tr(
+          '保存到相册或音乐目录，卸载后保留。',
+          'Saved to Gallery or Music and kept after uninstall.',
+        );
 }
 
-class _OnboardingPageState extends State<OnboardingPage>
-    with WidgetsBindingObserver {
-  final _pages = PageController();
-  int _index = 0;
-  bool _notifications = false;
-  bool _requesting = false;
-  Data? _sibling;
+class WelcomeCard extends StatefulWidget {
+  const WelcomeCard({super.key, required this.api, required this.onAdd});
+  final NativeApi api;
+  final VoidCallback onAdd;
+  @override
+  State<WelcomeCard> createState() => _WelcomeCardState();
+}
 
+class _WelcomeCardState extends State<WelcomeCard> {
+  Data? sibling;
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
-    inspectSibling(widget.api).then((info) {
-      if (mounted && info != null) setState(() => _sibling = info);
-    });
-  }
-
-  @override
-  void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
-    _pages.dispose();
-    super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && _index == 2) {
-      _refreshNotifications();
-    }
-  }
-
-  Future<void> _refreshNotifications() async {
-    final enabled = await perform(
-      context,
-      () => widget.api.call<bool>('notificationStatus'),
-    );
-    if (mounted && enabled != null) setState(() => _notifications = enabled);
-  }
-
-  Future<void> _requestNotifications() async {
-    setState(() => _requesting = true);
-    await perform(
-      context,
-      () => widget.api.call<bool>('requestNotifications', {
-        'openSettingsIfDenied': true,
-      }),
-    );
-    if (!mounted) return;
-    await _refreshNotifications();
-    if (mounted) setState(() => _requesting = false);
-  }
-
-  void _finish() {
-    perform(context, () => widget.api.setSetting('onboardingCompleted', true));
-  }
-
-  void _goTo(int page) {
-    final duration = context.motionDuration(const Duration(milliseconds: 260));
-    if (duration == Duration.zero) {
-      _pages.jumpToPage(page);
-    } else {
-      _pages.animateToPage(page, duration: duration, curve: Curves.easeOutCubic);
+    if (!widget.api.settings.value.flag('migrationTipDismissed')) {
+      inspectSibling(widget.api).then((info) {
+        if (mounted && info != null) setState(() => sibling = info);
+      });
     }
   }
 
   @override
   Widget build(BuildContext context) {
-    final colors = context.colorScheme;
-    return Scaffold(
-      body: SafeArea(
-        child: Center(
-          child: ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 520),
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 8, 0),
-                  child: Row(
-                    children: [
-                      Semantics(
-                        label: context.tr('第 ${_index + 1} 步，共 3 步', 'Step ${_index + 1} of 3'),
-                        child: Row(
-                          children: [
-                            for (var i = 0; i < 3; i++)
-                              Container(
-                                margin: const EdgeInsets.only(right: 6),
-                                width: 8,
-                                height: 8,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: i == _index
-                                      ? colors.primary
-                                      : colors.outlineVariant,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                      const Spacer(),
-                      TextButton(onPressed: _finish, child: Text(context.tr('跳过', 'Skip'))),
-                    ],
-                  ),
-                ),
-                Expanded(
-                  child: PageView(
-                    controller: _pages,
-                    onPageChanged: (page) {
-                      setState(() => _index = page);
-                      if (page == 2) _refreshNotifications();
-                    },
-                    children: [_welcome(), _storage(), _notificationStep()],
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
-                  child: Row(
-                    children: [
-                      if (_index > 0) ...[
-                        TextButton(
-                          onPressed: () => _goTo(_index - 1),
-                          child: Text(context.tr('上一步', 'Back')),
-                        ),
-                        const SizedBox(width: 12),
-                      ],
-                      Expanded(
-                        child: ElasticPress(
-                          child: FilledButton(
-                            style: FilledButton.styleFrom(
-                              minimumSize: const Size(0, 48),
-                            ),
-                            onPressed: _index == 2
-                                ? _finish
-                                : () => _goTo(_index + 1),
-                            child: Text(_index == 2 ? context.tr('开始使用', 'Get started') : context.tr('下一步', 'Next')),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _step(String title, List<Widget> content) => Center(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Text(title, style: AppTextStyle.title1.of(context)),
-          const SizedBox(height: 16),
-          ...content,
-        ],
-      ),
-    ),
-  );
-
-  Widget _card(Glyph icon, String title, String detail, {String? mode}) {
-    final selected =
-        widget.api.settings.value.text('storageMode', 'public') == mode;
-    final colors = context.colorScheme;
-    return Semantics(
-      selected: mode == null ? null : selected,
-      child: SurfaceCard(
-        onTap: mode == null
-            ? null
-            : () => perform(context, () async {
-                if (mode == 'custom') {
-                  await widget.api.call<Object?>('pickCustomDirectory');
-                } else {
-                  await widget.api.setSetting('storageMode', mode);
-                }
-              }),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            GlyphIcon(icon, color: colors.primary),
-            const SizedBox(width: 12),
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+    final config = widget.api.settings.value;
+    final mode = config.text('storageMode', 'public');
+    final location = switch (mode) {
+      'private' => '应用专属目录',
+      'custom' => '自定义目录',
+      _ => '公共媒体目录',
+    };
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 12,
+      children: [
+        SurfaceCard(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Stack(
+                alignment: Alignment.topCenter,
                 children: [
-                  Text(title, style: AppTextStyle.headline.of(context)),
-                  const SizedBox(height: 6),
-                  Text(
-                    detail,
-                    style: AppTextStyle.subheadline
-                        .of(context)
-                        .copyWith(color: colors.onSurfaceVariant),
+                  const _MediaIllustration(),
+                  Align(
+                    alignment: Alignment.topRight,
+                    child: IconButton(
+                      tooltip: context.tr('跳过引导', 'Skip guide'),
+                      icon: const GlyphIcon(AppGlyphs.close),
+                      onPressed: () => perform(
+                        context,
+                        () =>
+                            widget.api.setSetting('onboardingCompleted', true),
+                      ),
+                    ),
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              Text(
+                context.tr('开始你的第一个下载', 'Start your first download'),
+                textAlign: TextAlign.center,
+                style: AppTextStyle.title2.of(context),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                context.tr(
+                  '复制作品链接，粘贴后选择清晰度和格式。',
+                  'Copy a link, paste it here, then choose quality and format.',
+                ),
+                textAlign: TextAlign.center,
+                style: AppTextStyle.subheadline
+                    .of(context)
+                    .copyWith(color: context.colorScheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 22),
+              FilledButton.icon(
+                onPressed: widget.onAdd,
+                icon: const GlyphIcon(AppGlyphs.add),
+                label: Text(context.tr('新建下载', 'New download')),
+              ),
+              TextButton(
+                onPressed: () => BaseNavigator.push(
+                  context,
+                  HelpArticle(api: widget.api, topic: shareHelp),
+                ),
+                child: Text(
+                  context.tr('如何从其他应用分享？', 'How do I share from another app?'),
+                ),
+              ),
+            ],
+          ),
+        ),
+        generateSection(
+          items: [
+            ListItem.open(
+              leading: const GlyphIcon(AppGlyphs.export),
+              title: Text(context.tr('保存位置', 'Save location')),
+              subtitle: Text(
+                '${localizedLabel(context, location)} · ${storageHint(context, config, mode)}',
+                maxLines: 4,
+                overflow: TextOverflow.ellipsis,
+              ),
+              widget: SettingsGroupPage(
+                api: widget.api,
+                group: '存储与文件',
+                focusKey: 'storageMode',
+              ),
             ),
-            if (selected) GlyphIcon(AppGlyphs.checkCircle, color: colors.primary),
+          ],
+        ),
+        if (sibling != null && !config.flag('migrationTipDismissed'))
+          PackageMigrationCard(
+            api: widget.api,
+            info: sibling!,
+            actionLabel: localizedLabel(context, '从备份恢复'),
+            onDismiss: () => perform(
+              context,
+              () => widget.api.setSetting('migrationTipDismissed', true),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class _MediaIllustration extends StatelessWidget {
+  const _MediaIllustration();
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colorScheme;
+    Widget tile(
+      Glyph glyph,
+      double angle,
+      Color background,
+      Color foreground,
+    ) => Transform.rotate(
+      angle: angle,
+      child: Container(
+        width: 62,
+        height: 64,
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(16),
+        ),
+        alignment: Alignment.center,
+        child: GlyphIcon(glyph, size: 32, color: foreground),
+      ),
+    );
+    return ExcludeSemantics(
+      child: SizedBox(
+        width: 132,
+        height: 112,
+        child: Stack(
+          alignment: Alignment.bottomCenter,
+          children: [
+            Positioned(
+              left: 10,
+              top: 20,
+              child: tile(
+                AppGlyphs.photos,
+                -.21,
+                colors.secondaryContainer,
+                colors.onSecondaryContainer,
+              ),
+            ),
+            Positioned(
+              right: 10,
+              top: 12,
+              child: tile(
+                AppGlyphs.playPause(0),
+                .18,
+                colors.primaryContainer,
+                colors.onPrimaryContainer,
+              ),
+            ),
+            Container(
+              width: 50,
+              height: 50,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: colors.primary,
+                shape: BoxShape.circle,
+                border: Border.all(color: colors.surface, width: 3),
+              ),
+              child: GlyphIcon(
+                AppGlyphs.cloudDownload,
+                size: 26,
+                color: colors.onPrimary,
+              ),
+            ),
           ],
         ),
       ),
     );
   }
+}
 
-  Widget _welcome() => _step(context.tr('欢迎使用 Su Downloader', 'Welcome to Su Downloader'), [
-    Text(
-      context.tr(
-        '视频 · 图片 · GIF · 音频 · 实况照片',
-        'Videos · Images · GIFs · Audio · Live Photos',
-      ),
-      style: AppTextStyle.subheadline.of(context).copyWith(
-        color: context.colorScheme.primary,
-      ),
-    ),
-    const SizedBox(height: 24),
-    _card(
-      AppGlyphs.send,
-      context.tr('系统分享直接下载', 'Download from the share menu'),
-      context.tr(
-        '在抖音、小红书、X、B 站等应用中点击「分享 → Su Downloader」。',
-        'In Douyin, Xiaohongshu, X, Bilibili or another app, choose Share → Su Downloader.',
-      ),
-    ),
-    const SizedBox(height: 12),
-    _card(
-      AppGlyphs.paste,
-      context.tr('粘贴单条或批量链接', 'Paste one link or a batch'),
-      context.tr(
-        '回到应用内一键粘贴，支持图集逐项勾选与最多 20 条批量下载。',
-        'Paste up to 20 links at once or pick individual items from a gallery.',
-      ),
-    ),
-    const SizedBox(height: 20),
-    Text(
-      context.tr(
-        '无需强制登录即可使用基础下载，按需登录解锁高清或受限内容。',
-        'Basic downloads work without signing in. Some high-quality or restricted media may require an account.',
-      ),
-      style: AppTextStyle.footnote.of(context).copyWith(
-        color: context.colorScheme.onSurfaceVariant,
-      ),
-    ),
-  ]);
+class NotificationAccess extends StatefulWidget {
+  const NotificationAccess({super.key, required this.api, this.tip = false});
+  final NativeApi api;
+  final bool tip;
+  @override
+  State<NotificationAccess> createState() => _NotificationAccessState();
+}
 
-  Widget _storage() => _step(context.tr('设置默认保存位置', 'Choose a default save location'), [
-    if (_sibling case final info?) ...[
-      PackageMigrationCard(
-        api: widget.api,
-        info: info,
-        actionLabel: context.tr('从备份恢复', 'Restore from backup'),
-      ),
-      const SizedBox(height: 12),
-    ],
-    _card(
-      AppGlyphs.photos,
-      context.tr('公共媒体目录（推荐）', 'Public media folder (recommended)'),
-      widget.api.settings.value.flag('legacyPublicStoragePermission')
-          ? context.tr(
-            '系统相册与文件管理器直接可见，当前系统需要存储权限，卸载应用不会丢失已保存文件。',
-            'Files appear in your gallery and file manager and remain after uninstalling. This device requires storage permission.',
-          )
-          : context.tr(
-            '系统相册与文件管理器直接可见，无需额外存储权限，卸载应用不会丢失已保存文件。',
-            'Files appear in your gallery and file manager and remain after uninstalling. No extra storage permission is needed.',
+class _NotificationAccessState extends State<NotificationAccess>
+    with WidgetsBindingObserver {
+  bool? enabled;
+  bool requesting = false;
+  bool denied = false;
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refresh();
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !requesting) refresh();
+  }
+
+  Future<void> refresh() async {
+    final status = await perform(
+      context,
+      () => widget.api.call<bool>('notificationStatus'),
+    );
+    if (!mounted || requesting) return;
+    setState(() => enabled = status);
+    if (status == true && widget.tip) dismiss();
+  }
+
+  void dismiss() => perform(
+    context,
+    () => widget.api.setSetting('notificationTipPending', false),
+  );
+  Future<void> request() async {
+    if (requesting) return;
+    setState(() => requesting = true);
+    final api = widget.api;
+    final tip = widget.tip;
+    final allowed = await perform(context, () async {
+      final result = await api.call<bool>('requestNotifications', {
+        'openSettingsIfDenied': false,
+      });
+      if (tip && result != null) {
+        await api.setSetting('notificationTipPending', false);
+      }
+      return result;
+    });
+    if (!mounted) return;
+    setState(() {
+      requesting = false;
+      enabled = allowed;
+      denied = allowed == false;
+    });
+    if (widget.tip && allowed == false) {
+      showAppNotice(
+        context,
+        context.tr(
+          '下载会继续，可稍后在「设置 → 通知与后台」开启通知。',
+          'Downloads continue. Enable notifications later in Settings → Notifications & Background.',
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final enable = context.tr('开启通知', 'Enable notifications');
+    if (!widget.tip) {
+      return ListItem(
+        title: Text(localizedLabel(context, '系统通知权限')),
+        subtitle: Text(
+          enabled == true
+              ? context.tr('已开启通知', 'Notifications enabled')
+              : denied
+              ? context.tr(
+                  '未获授权，点此前往系统设置',
+                  'Permission denied. Tap to open system settings',
+                )
+              : enabled == false
+              ? context.tr('尚未开启通知，点此申请', 'Off. Tap to enable notifications')
+              : context.tr('正在检查…', 'Checking…'),
+        ),
+        trailing: enabled == true
+            ? const GlyphIcon(AppGlyphs.check)
+            : const GlyphIcon(AppGlyphs.chevronForward),
+        onTap: requesting || enabled == true
+            ? null
+            : denied
+            ? () => perform(
+                context,
+                () => widget.api.call<Object?>('openNotificationSettings'),
+              )
+            : request,
+      );
+    }
+    if (enabled != false) return const SizedBox.shrink();
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: 6,
+        children: [
+          Text(
+            context.tr('在通知栏查看下载进度', 'Follow downloads in notifications'),
+            style: AppTextStyle.headline.of(context),
           ),
-      mode: 'public',
-    ),
-    const SizedBox(height: 12),
-    _card(
-      AppGlyphs.lock,
-      context.tr('应用专属目录', 'App folder'),
-      context.tr(
-        '仅应用内可见、不入系统相册；卸载应用时文件会一并删除。',
-        'Files are visible only in the app and are deleted when you uninstall it.',
+          Text(
+            context.tr(
+              '离开应用后也能查看进度、暂停或取消。不开启也能下载。',
+              'Check progress, pause or cancel outside the app. Notifications are optional.',
+            ),
+            style: AppTextStyle.footnote.of(context),
+          ),
+          Wrap(
+            spacing: 8,
+            children: [
+              FilledButton.tonal(
+                onPressed: requesting ? null : request,
+                child: Text(enable),
+              ),
+              TextButton(
+                onPressed: requesting ? null : dismiss,
+                child: Text(context.tr('暂不开启', 'Not now')),
+              ),
+            ],
+          ),
+        ],
       ),
-      mode: 'private',
-    ),
-    const SizedBox(height: 12),
-    _card(
-      AppGlyphs.export,
-      context.tr('自定义目录', 'Custom folder'),
-      context.tr(
-        '通过系统目录选择器指定保存位置；卸载应用不删除已导出文件。',
-        'Choose a folder with the system picker. Exported files remain after uninstalling.',
-      ),
-      mode: 'custom',
-    ),
-  ]);
+    );
+  }
+}
 
-  Widget _notificationStep() => _step(context.tr('通知与后台下载', 'Notifications and background downloads'), [
-    _card(
-      _notifications ? AppGlyphs.checkCircle : AppGlyphs.cloudDownload,
-      _notifications ? context.tr('已开启通知', 'Notifications are on') : context.tr('尚未开启通知', 'Notifications are off'),
-      context.tr(
-        '开启后可查看常驻的后台下载进度，接收系统分享完成提醒和实况合成状态提示。',
-        'See ongoing progress, completion alerts for shared links and Live Photo processing updates.',
+class FirstDownloadTips extends StatefulWidget {
+  const FirstDownloadTips({
+    super.key,
+    required this.api,
+    required this.showHistory,
+  });
+  final NativeApi api;
+  final VoidCallback showHistory;
+  @override
+  State<FirstDownloadTips> createState() => _FirstDownloadTipsState();
+}
+
+class _FirstDownloadTipsState extends State<FirstDownloadTips> {
+  String? shownId;
+  @override
+  Widget build(BuildContext context) {
+    final api = widget.api;
+    final settings = api.settings.value;
+    final tasks = api.tasks.value;
+    final pending = settings.flag('completionTipPending');
+    final completed = tasks
+        .where(
+          (t) =>
+              t.text('status') == 'completed' &&
+              (t['actions'] as List? ?? []).contains('open') &&
+              (shownId == null ? pending : shownId == t.text('taskId')),
+        )
+        .firstOrNull;
+    if (completed == null) {
+      if (settings.flag('notificationTipPending') &&
+          tasks.any(
+            (t) => ![
+              'completed',
+              'failed',
+              'cancelled',
+            ].contains(t.text('status')),
+          )) {
+        return NotificationAccess(api: api, tip: true);
+      }
+      return const SizedBox.shrink();
+    }
+    final id = completed.text('taskId');
+    if (shownId == null &&
+        PageActivityScope.isActiveOf(context) &&
+        ModalRoute.of(context)?.isCurrent != false) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || shownId != null) return;
+        shownId = id;
+        perform(context, () => api.setSetting('completionTipPending', false));
+      });
+    }
+    final destination = switch (completed.text('storageMode')) {
+      'private' => context.tr(
+        '已保存到应用专属目录，卸载前请迁出文件。',
+        'Saved in the app folder. Move files before uninstalling.',
       ),
-    ),
-    const SizedBox(height: 16),
-    if (!_notifications)
-      FilledButton.tonal(
-        onPressed: _requesting ? null : _requestNotifications,
-        child: Text(context.tr('开启进度通知', 'Enable progress notifications')),
+      'custom' => context.tr('已保存到所选的自定义目录。', 'Saved to your chosen folder.'),
+      _ when completed.flag('isAudio') && !completed.flag('isCollection') =>
+        context.tr('已保存到公共音乐目录。', 'Saved to Music.'),
+      _ => context.tr(
+        '已保存到公共媒体目录，可在相册查看。',
+        'Saved to public media. Check your gallery.',
       ),
-    const SizedBox(height: 8),
-    Text(
-      context.tr(
-        '通知为可选项，稍后也可在系统设置中更改。',
-        'Notifications are optional. You can change them later in system settings.',
+    };
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  context.tr('首次下载完成', 'First download complete'),
+                  style: AppTextStyle.headline.of(context),
+                ),
+              ),
+              IconButton(
+                tooltip: context.tr('关闭提示', 'Dismiss tip'),
+                icon: const GlyphIcon(AppGlyphs.close),
+                onPressed: () => setState(() => shownId = ''),
+              ),
+            ],
+          ),
+          Text(destination),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: () =>
+                    perform(context, () => api.taskAction(id, 'open')),
+                child: Text(context.tr('打开文件', 'Open file')),
+              ),
+              if (settings.flag('saveHistory', true))
+                TextButton(
+                  onPressed: widget.showHistory,
+                  child: Text(context.tr('查看历史', 'View history')),
+                ),
+            ],
+          ),
+        ],
       ),
-      textAlign: TextAlign.center,
-      style: AppTextStyle.footnote.of(context),
-    ),
-  ]);
+    );
+  }
 }

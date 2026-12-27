@@ -214,16 +214,13 @@ class FlutterBridge internal constructor(
 
     private fun notificationsEnabled() = NotificationManagerCompat.from(app).areNotificationsEnabled()
 
-    private fun promptNotifications(once: Boolean): CompletableDeferred<Boolean>? {
+    private fun promptNotifications(): CompletableDeferred<Boolean>? {
         if (Build.VERSION.SDK_INT < 33 || activity.isFinishing || activity.isDestroyed) return null
         notificationRequest?.let { return it }
-        val prefs = app.getSharedPreferences("permissions", Context.MODE_PRIVATE)
-        if (once && prefs.getBoolean("notificationsPrompted", false)) return null
         val pending = CompletableDeferred<Boolean>()
         notificationRequest = pending
         try {
             activity.requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 703)
-            prefs.edit().putBoolean("notificationsPrompted", true).apply()
         } catch (e: Exception) {
             notificationRequest = null
             throw e
@@ -231,14 +228,9 @@ class FlutterBridge internal constructor(
         return pending
     }
 
-    private fun requestNotificationsOnce() {
-        // Keep the share sheet and download actions independent of the permission result.
-        if (share == null && !notificationsEnabled()) promptNotifications(once = true)
-    }
-
     private suspend fun requestNotifications(openSettingsIfDenied: Boolean): Boolean {
         if (notificationsEnabled()) return true
-        if (promptNotifications(once = false)?.await() == true) return true
+        if (promptNotifications()?.await() == true) return true
         if (openSettingsIfDenied && !activity.isFinishing && !activity.isDestroyed) {
             openNotificationSettings()
         }
@@ -292,7 +284,6 @@ class FlutterBridge internal constructor(
                 LaunchTheme.synchronize(activity, LaunchColors.fromArguments(args)); null
             }
             "parse" -> {
-                if (text("url").isNotBlank()) requestNotificationsOnce()
                 if (args["autoDownload"] == true && share == null) ensureWriteAccess()
                 if (share != null) {
                     require(args["autoDownload"] != true) { "分享页请通过确认按钮开始下载" }
@@ -320,14 +311,12 @@ class FlutterBridge internal constructor(
                     requireNotNull((it as? String)?.let(::publicHttpUrl)) { "请提供有效的公开 HTTP(S) 链接" }
                 }
                 val options = batchOptions(args["options"])
-                requestNotificationsOnce()
                 ensureWriteAccess()
                 app.batchParseCoordinator.enqueueAll(urls, options)
             }
             "cancelBatch" -> app.batchParseCoordinator.cancel().let { null }
             "clearBatch" -> app.batchParseCoordinator.clear().let { null }
             "enqueue" -> {
-                requestNotificationsOnce()
                 ensureWriteAccess()
                 val options = (args["options"] as? Map<*, *>)?.entries?.associate { it.key.toString() to it.value }.orEmpty()
                 val generation = (args["generation"] as? Number)?.toLong() ?: -1
@@ -335,7 +324,6 @@ class FlutterBridge internal constructor(
                 else app.downloadActions.enqueue(options, generation)
             }
             "shareDownload" -> {
-                requestNotificationsOnce()
                 ensureWriteAccess()
                 requireNotNull(share) { "当前不是分享会话" }.download(text("url"))
             }
@@ -344,7 +332,6 @@ class FlutterBridge internal constructor(
                 val urls = (args["urls"] as? List<*>)?.map {
                     requireNotNull(it as? String) { "分享链接无效" }
                 }.orEmpty()
-                requestNotificationsOnce()
                 ensureWriteAccess()
                 session.downloadAll(urls)
             }
@@ -359,7 +346,6 @@ class FlutterBridge internal constructor(
                 val action = text("action")
                 require(action in taskActions(task, privateRoot)) { "任务状态已变化，请重试" }
                 if (action in setOf("resume", "retry", "retryFailedItems")) {
-                    requestNotificationsOnce()
                     ensureWriteAccess(task.storageMode)
                 }
                 when (action) {
@@ -373,7 +359,6 @@ class FlutterBridge internal constructor(
                     }
                     "reparse" -> {
                         require(share == null && !actions.parsing.value.parsing) { "请先完成当前解析" }
-                        requestNotificationsOnce()
                         YdlEngine.invalidateParse(task)
                         actions.parse(task.url, autoDownload = false)
                     }
@@ -405,7 +390,6 @@ class FlutterBridge internal constructor(
                         HistoryDb.folderUri(record.optionsJson),
                         HistoryDb.mediaKindOf(record.optionsJson).isGallery)
                     "retry" -> {
-                        requestNotificationsOnce()
                         ensureWriteAccess(app.queueManager.task(record.taskId)?.storageMode.orEmpty())
                         app.downloadActions.retryHistory(record)
                     }
@@ -416,9 +400,6 @@ class FlutterBridge internal constructor(
             }
             "clearHistory" -> app.historyDb.clearFinished().let { null }
             "updateSettings" -> {
-                if (text("key") in setOf("notifyOnComplete", "persistentProgress") && args["value"] == true) {
-                    requestNotificationsOnce()
-                }
                 if ((text("key") == "storageMode" && text("value") == "public") ||
                     (text("key") == "usePublicStorage" && args["value"] == true)) ensureWriteAccess("public")
                 updateSetting(app.configStore, text("key"), args["value"])

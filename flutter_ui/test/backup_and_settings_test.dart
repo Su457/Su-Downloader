@@ -39,14 +39,14 @@ Future<void> _tap(WidgetTester tester, String title) async {
 }
 
 void main() {
-  testWidgets('five sections keep all nine destinations and About', (tester) async {
+  testWidgets('five sections include all eleven destinations', (tester) async {
     await _settings(tester, FakeApi());
     for (final label in ['下载', '通用', '网络与账号', '数据与维护', '关于']) {
       expect(find.widgetWithText(ListHeader, label), findsOneWidget);
     }
     for (final title in [
       '下载偏好', '存储与文件', '字幕', '外观与交互', '通知与后台',
-      '网络代理', '账号与登录', '隐私与备份', '下载引擎', '关于与反馈',
+      '网络代理', '账号与登录', '隐私与备份', '下载引擎', '使用帮助', '关于与反馈',
     ]) {
       expect(find.text(title), findsOneWidget);
     }

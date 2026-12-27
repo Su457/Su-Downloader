@@ -1,10 +1,13 @@
 import '../app_widgets.dart';
 import 'login_page.dart';
+import 'help_page.dart';
+import 'onboarding_page.dart';
 import 'new_task_sheet.dart';
 import 'settings_page.dart';
 
 class DownloadPage extends StatelessWidget {
-  const DownloadPage({super.key, required this.api, required this.scaffoldKey});
+  const DownloadPage({super.key, required this.api, required this.scaffoldKey, required this.showHistory});
+  final VoidCallback showHistory;
   final NativeApi api;
   final GlobalKey<CommonScaffoldState> scaffoldKey;
   void add(BuildContext context) => showSheet<void>(
@@ -12,9 +15,11 @@ class DownloadPage extends StatelessWidget {
     builder: (_) => NewTaskSheet(api: api),
   );
   @override
-  Widget build(BuildContext context) => ValueListenableBuilder<List<Data>>(
-    valueListenable: api.tasks,
-    builder: (context, tasks, _) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: Listenable.merge([api.tasks, api.settings]),
+    builder: (context, _) {
+      final tasks = api.tasks.value;
+      final welcome = tasks.isEmpty && !api.settings.value.flag('onboardingCompleted', true);
       final active = tasks
           .where(
             (t) => ![
@@ -36,12 +41,13 @@ class DownloadPage extends StatelessWidget {
       return CommonScaffold(
         key: scaffoldKey,
         title: context.tr('下载', 'Downloads'),
-        primaryAction: IconButtonData(
-          glyph: AppGlyphs.addCircle,
-          tooltip: context.tr('新建下载', 'New download'),
-          onPressed: () => add(context),
-        ),
+        primaryAction: tasks.isEmpty ? IconButtonData(
+          glyph: AppGlyphs.info,
+          tooltip: localizedLabel(context, '使用帮助'),
+          onPressed: () => BaseNavigator.push(context, HelpPage(api: api)),
+        ) : null,
         menuItems: [
+          if (tasks.isNotEmpty)
           CommonPopupMenuItem(
             label: context.tr('全部暂停', 'Pause all'),
             glyph: AppGlyphs.block,
@@ -56,6 +62,7 @@ class DownloadPage extends StatelessWidget {
               child: AppList(
                 key: const PageStorageKey('queue'),
                 children: [
+                  if (tasks.isNotEmpty)
                   SurfaceCard(
                     child: Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -136,18 +143,15 @@ class DownloadPage extends StatelessWidget {
                           ),
                   ),
                   _BatchBanner(api: api),
-                  if (tasks.isEmpty)
+                  if (welcome)
+                    WelcomeCard(api: api, onAdd: () => add(context))
+                  else if (tasks.isEmpty)
                     EmptyCard(
-                      context.tr('开始你的第一个下载', 'Start your first download'),
-                      context.tr(
-                        '粘贴链接，选择内容，其余交给下载器。',
-                        'Paste a link and choose what to download. We’ll do the rest.',
-                      ),
-                      action: FilledButton(
-                        onPressed: () => add(context),
-                        child: Text(context.tr('添加下载', 'Add download')),
-                      ),
-                    ),
+                      context.tr('暂无下载任务', 'No downloads'),
+                      context.tr('点「新建下载」粘贴链接，或从其他应用分享。', 'Start a new download or share a link from another app.'),
+                    )
+                  else
+                    FirstDownloadTips(api: api, showHistory: showHistory),
                   if (active.isNotEmpty)
                     Text(context.tr('进行中', 'In progress'), style: AppTextStyle.footnote.of(context)),
                   ...active.map((t) => _TaskCard(api: api, task: t)),
@@ -158,6 +162,7 @@ class DownloadPage extends StatelessWidget {
                 ],
               ),
             ),
+            if (!welcome)
             Positioned(
               right: 20,
               bottom: context.bottomInset + 16,

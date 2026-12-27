@@ -148,6 +148,8 @@ const _englishLabels = {
   '通用': 'General',
   '账号与登录': 'Accounts & Sign-in',
   '关于与反馈': 'About & Feedback',
+  '系统通知权限': 'System notification permission',
+  '使用帮助': 'Help',
   '站点登录与 Cookie': 'Site sign-in and cookies',
   '默认下载选项': 'Download defaults',
   '下载任务': 'Download tasks',

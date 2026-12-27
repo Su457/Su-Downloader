@@ -456,6 +456,7 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
       final config = widget.api.settings.value;
       final parsing = !batching && state.flag('parsing');
       final hasResult = info.isNotEmpty;
+      final guiding = widget.sharedUrl == null && !config.flag('onboardingCompleted', true);
       final duplicate = dataOf(state['duplicate']);
       final kind = info.text('mediaKind');
       final collection = isCollection(info);
@@ -529,6 +530,17 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
+                            if (guiding && !hasResult && !parsing && !batching)
+                              Padding(
+                                padding: const EdgeInsets.only(bottom: 10),
+                                child: Text(
+                                  context.tr('可粘贴整段分享文字或最多 20 条链接。', 'Paste the full share text or up to 20 links.') +
+                                      (config.flag('clipboardAutoDetect', true)
+                                          ? context.tr('打开面板时会检查剪贴板，可在「隐私与备份」关闭。', ' Clipboard suggestions can be turned off in Privacy & Backup.')
+                                          : ''),
+                                  style: AppTextStyle.footnote.of(context),
+                                ),
+                              ),
                             if (clipboardLink case final url?)
                               ValueListenableBuilder<TextEditingValue>(
                                 valueListenable: link,
@@ -719,6 +731,11 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             spacing: 16,
                             children: [
+                              if (guiding && hasResult)
+                                Text(showGrid
+                                    ? context.tr('点缩略图选择要下载的内容。', 'Tap thumbnails to choose what to save.')
+                                    : context.tr('确认作品后，可在下方调整内容、清晰度和格式。', 'Check the preview and adjust content, quality and format below.'),
+                                  style: AppTextStyle.footnote.of(context)),
                               if (collection)
                                 choice(
                                   context.tr('下载内容', 'Content'),

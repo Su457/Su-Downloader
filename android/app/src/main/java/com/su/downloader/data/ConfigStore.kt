@@ -20,6 +20,9 @@ class ConfigStore(private val context: Context) {
 
     object Keys {
         val onboardingCompleted = booleanPreferencesKey("app.onboarding_completed")
+        val notificationTipPending = booleanPreferencesKey("app.notification_tip_pending")
+        val completionTipPending = booleanPreferencesKey("app.completion_tip_pending")
+        val migrationTipDismissed = booleanPreferencesKey("app.migration_tip_dismissed")
         val updateChannel = stringPreferencesKey("app.update_channel")
         val defaultDirectory = stringPreferencesKey("download.default_directory")
         val storageMode = stringPreferencesKey("download.storage_mode")
@@ -74,6 +77,9 @@ class ConfigStore(private val context: Context) {
             onboardingCompleted = AppConfig.resolveOnboardingCompleted(
                 p[Keys.onboardingCompleted], hasAnyExistingPrefs = p.asMap().isNotEmpty(),
             ),
+            notificationTipPending = p[Keys.notificationTipPending] ?: false,
+            completionTipPending = p[Keys.completionTipPending] ?: false,
+            migrationTipDismissed = p[Keys.migrationTipDismissed] ?: false,
             defaultDirectory = p[Keys.defaultDirectory] ?: "Download/Su Downloader",
             storageMode = AppConfig.resolveStorageMode(p[Keys.storageMode], p[Keys.usePublicStorage]),
             customTreeUri = p[Keys.customTreeUri].orEmpty(),
@@ -125,4 +131,13 @@ class ConfigStore(private val context: Context) {
             transform(prefs)
         }
     }
+}
+
+// ConfigStore.update sets an explicit false for a clean install. Missing on older profiles means done.
+internal fun markFirstDownload(prefs: androidx.datastore.preferences.core.MutablePreferences) {
+    val keys = ConfigStore.Keys
+    if (prefs[keys.onboardingCompleted] != false) return
+    prefs[keys.onboardingCompleted] = true
+    prefs[keys.notificationTipPending] = true
+    prefs[keys.completionTipPending] = true
 }

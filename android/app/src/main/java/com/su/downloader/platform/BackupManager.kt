@@ -23,9 +23,11 @@ internal data class BackupImportResult(
     val historyImported: Int,
     val historySkipped: Int,
     val sourcePackage: String,
+    val reselectFolder: Boolean = false,
 ) {
     fun toMap() = mapOf(
         "settingsApplied" to settingsApplied, "historyImported" to historyImported,
+        "reselectFolder" to reselectFolder,
         "historySkipped" to historySkipped, "sourcePackage" to sourcePackage,
     )
 }
@@ -34,6 +36,7 @@ internal data class ParsedBackup(
     val settings: JSONObject,
     val history: List<HistoryRecord>,
     val sourcePackage: String,
+    val reselectFolder: Boolean = false,
 )
 
 internal fun sanitizeProxyUrlForBackup(proxyUrl: String): String {
@@ -137,6 +140,7 @@ internal object BackupManager {
             .put("appVersion", BuildConfig.VERSION_NAME)
             .put("packageName", packageName)
             .put("exportedAt", exportedAt)
+            .put("reselectFolder", config.storageMode == "custom")
             .put("settings", settings)
         // Encode one row at a time rather than retaining a second full history as JSON objects.
         return buildString {
@@ -193,7 +197,7 @@ internal object BackupManager {
                     mediaId = row.optString("mediaId"), outputFiles = List(files.length()) { files.getString(it) },
                 )
             }
-            return ParsedBackup(settings, records, root.optString("packageName"))
+            return ParsedBackup(settings, records, root.optString("packageName"), root.optBoolean("reselectFolder"))
         } catch (_: JSONException) {
             throw IllegalArgumentException(INVALID)
         } catch (_: StackOverflowError) {
@@ -235,6 +239,6 @@ internal object BackupManager {
         val (imported, skipped) = app.historyDb.importRecords(backup.history)
         var applied = 0
         app.configStore.update { prefs -> applied = applySettings(backup.settings, prefs) }
-        return BackupImportResult(applied, imported, skipped, backup.sourcePackage)
+        return BackupImportResult(applied, imported, skipped, backup.sourcePackage, backup.reselectFolder)
     }
 }

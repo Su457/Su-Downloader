@@ -23,6 +23,14 @@ internal fun updateSetting(key: String, value: Any?): (MutablePreferences) -> Un
             "onboardingCompleted" -> {
                 prefs[ConfigStore.Keys.onboardingCompleted] = requireNotNull(value as? Boolean) { "设置值必须为开关" }
             }
+            "notificationTipPending", "completionTipPending", "migrationTipDismissed" -> {
+                val tip = when (key) {
+                    "notificationTipPending" -> ConfigStore.Keys.notificationTipPending
+                    "completionTipPending" -> ConfigStore.Keys.completionTipPending
+                    else -> ConfigStore.Keys.migrationTipDismissed
+                }
+                prefs[tip] = requireNotNull(value as? Boolean) { "设置值必须为开关" }
+            }
             "shareMode" -> prefs[ConfigStore.Keys.shareMode] = validatedShareMode(value)
             "defaultDirectory" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }

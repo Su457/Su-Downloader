@@ -2,6 +2,7 @@ package com.su.downloader.platform
 
 import androidx.datastore.preferences.core.mutablePreferencesOf
 import com.su.downloader.data.ConfigStore
+import com.su.downloader.data.markFirstDownload
 import com.su.downloader.data.model.AppConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -34,6 +35,25 @@ class OnboardingConfigTest {
                 updateSetting("appLanguage", invalid)(prefs)
             }
             assertEquals("en", prefs[ConfigStore.Keys.appLanguage])
+        }
+    }
+
+    @Test fun onlyFirstAdmissionOnFreshInstallEnablesTips() {
+        val keys = ConfigStore.Keys
+        val prefs = mutablePreferencesOf(keys.onboardingCompleted to false)
+        markFirstDownload(prefs)
+        assertEquals(true, prefs[keys.onboardingCompleted])
+        assertEquals(true, prefs[keys.notificationTipPending])
+        assertEquals(true, prefs[keys.completionTipPending])
+        updateSetting("notificationTipPending", false)(prefs)
+        updateSetting("completionTipPending", false)(prefs)
+        markFirstDownload(prefs)
+        assertEquals(false, prefs[keys.notificationTipPending])
+        assertEquals(false, prefs[keys.completionTipPending])
+        for (old in listOf(mutablePreferencesOf(), mutablePreferencesOf(keys.onboardingCompleted to true))) {
+            markFirstDownload(old)
+            assertFalse(old.contains(keys.notificationTipPending))
+            assertFalse(old.contains(keys.completionTipPending))
         }
     }
 

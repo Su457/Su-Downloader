@@ -3,6 +3,8 @@ import 'appearance_page.dart';
 import '../app_widgets.dart';
 import 'login_page.dart';
 import 'package_migration.dart';
+import 'help_page.dart';
+import 'onboarding_page.dart';
 
 class SettingSpec {
   const SettingSpec(
@@ -36,7 +38,7 @@ const _sections = {
   '通用': ['外观与交互', '通知与后台'],
   '网络与账号': ['网络代理', '账号与登录'],
   '数据与维护': ['隐私与备份', '下载引擎'],
-  '关于': ['关于与反馈'],
+  '关于': ['使用帮助', '关于与反馈'],
 };
 
 const settingGroups = <String, List<SettingSpec>>{
@@ -194,7 +196,8 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('clearCookies', '清除所有登录凭证', 'action'),
   ],
   '通知与后台': [
-    SettingSpec('notifyOnComplete', '下载结果通知', 'bool', section: '通知'),
+    SettingSpec('notificationAccess', '系统通知权限', 'permission', section: '通知'),
+    SettingSpec('notifyOnComplete', '下载结果通知', 'bool'),
     SettingSpec('persistentProgress', '在通知中显示下载进度', 'bool'),
     SettingSpec('romKeepAliveGuide', '后台运行设置', 'guide', section: '后台运行'),
   ],
@@ -209,6 +212,7 @@ const settingGroups = <String, List<SettingSpec>>{
     SettingSpec('exportBackup', '导出备份', 'backup', section: '备份与恢复'),
     SettingSpec('importBackup', '从备份恢复', 'backup'),
   ],
+  '使用帮助': [],
   '关于与反馈': [
     SettingSpec('appUpdate', '应用更新', 'action'),
     SettingSpec('feedback', '问题反馈', 'action'),
@@ -279,6 +283,7 @@ class _SettingsPageState extends State<SettingsPage> {
           api: widget.api,
           focusClear: focus == 'clearCookies',
         ),
+        '使用帮助' => HelpPage(api: widget.api),
         '关于与反馈' => AboutPage(
           api: widget.api,
           version: config.text('appVersion', '1.6.3'),
@@ -300,6 +305,7 @@ class _SettingsPageState extends State<SettingsPage> {
           '账号与登录' => AppGlyphs.account,
           '隐私与备份' => AppGlyphs.lock,
           '下载引擎' => AppGlyphs.wrench,
+          '使用帮助' => AppGlyphs.textShort,
           _ => AppGlyphs.info,
         }),
         title: Text(localizedLabel(context, group)),
@@ -343,6 +349,14 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: Text(localizedLabel(context, group)),
                   widget: destination(group, config, spec.key),
                 ),
+        if (query.isNotEmpty)
+          for (final topic in helpSections.values.expand((items) => items))
+            if (matchesSetting(query, '使用帮助', topic.title, keywords: topic.english))
+              ListItem.open(
+                title: Text(context.tr(topic.title, topic.english)),
+                subtitle: Text(localizedLabel(context, '使用帮助')),
+                widget: HelpArticle(api: widget.api, topic: topic),
+              ),
       ];
       return CommonScaffold(
         key: widget.scaffoldKey,
@@ -559,8 +573,6 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
   List<Widget> storageSections(Data config) {
     final spec = settingGroups['存储与文件']!.first;
     final selected = config.text('storageMode', 'public');
-    final uri = Uri.tryParse(config.text('customTreeUri'));
-    final segments = uri?.pathSegments ?? const <String>[];
     final scheme = context.colorScheme;
     final data = stats;
     final free = data?.number('freeBytes') ?? 0;
@@ -575,13 +587,11 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
             for (final choice in spec.choices)
               ListItem(
                 title: Text(localizedLabel(context, choice.$2)),
-                subtitle: choice.$1 == 'custom' && segments.isNotEmpty
-                    ? Text(
-                        segments.last,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                      )
-                    : null,
+                subtitle: Text(
+                  storageHint(context, config, choice.$1 as String),
+                  maxLines: 4,
+                  overflow: TextOverflow.ellipsis,
+                ),
                 trailing: selected == choice.$1
                     ? GlyphIcon(AppGlyphs.check, color: scheme.primary)
                     : null,
@@ -713,6 +723,13 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
       if (['proxyUrl', 'proxyType'].contains(spec.key) &&
           !config.flag('proxyEnabled') &&
           spec.key != widget.focusKey) {
+        continue;
+      }
+      if (spec.kind == 'permission') {
+        items.add(NotificationAccess(
+          key: widget.focusKey == spec.key ? target : null,
+          api: widget.api,
+        ));
         continue;
       }
       if (spec.kind == 'engine') {

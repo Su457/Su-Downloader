@@ -12,10 +12,14 @@ class _MigrationApi extends FakeApi {
   }
 
   final bool installed;
+  bool reselectFolder = false;
 
   @override
   Future<T?> call<T>(String method, [Data args = const {}]) async {
     await super.call<T>(method, args);
+    if (method == 'updateSettings') {
+      settings.value = {...settings.value, args.text('key'): args['value']};
+    }
     if (method == 'siblingInstall' && installed) {
       return {
         'siblingPackage': 'com.su.downloader.preview',
@@ -28,6 +32,7 @@ class _MigrationApi extends FakeApi {
     if (method == 'importBackup') {
       return {
         'settingsApplied': 5,
+        'reselectFolder': reselectFolder,
         'historyImported': 8,
         'historySkipped': 2,
       } as T;
@@ -47,6 +52,24 @@ Future<void> _tap(WidgetTester tester, String label) async {
 }
 
 void main() {
+  testWidgets('dismissing migration keeps the first download action', (tester) async {
+    final api = _MigrationApi(installed: true, onboarding: true);
+    await openApp(tester, api);
+    await _tap(tester, '不再提示');
+    expect(api.settings.value.flag('migrationTipDismissed'), isTrue);
+    expect(find.byType(PackageMigrationCard), findsNothing);
+    expect(find.text('新建下载'), findsOneWidget);
+  });
+
+  testWidgets('custom folder backup prompts for fresh directory access', (tester) async {
+    final api = _MigrationApi(installed: true, onboarding: true)..reselectFolder = true;
+    await openApp(tester, api);
+    await _tap(tester, '从备份恢复');
+    await _tap(tester, '恢复');
+    expect(find.textContaining('重新选择自定义目录').hitTestable(), findsOneWidget);
+    expect(api.calls.where((call) => call.$1 == 'pickCustomDirectory'), isEmpty);
+  });
+
   for (final onboarding in [true, false]) {
     final page = onboarding ? 'Onboarding storage' : 'Privacy settings';
     const action = '从备份恢复';
@@ -54,9 +77,7 @@ void main() {
     Future<void> openPage(WidgetTester tester, _MigrationApi api) async {
       await openApp(tester, api);
       if (onboarding) {
-        expect(find.text(_guidance), findsNothing);
-        await _tap(tester, '下一步');
-        expect(find.text('设置默认保存位置'), findsOneWidget);
+        expect(find.text('开始你的第一个下载'), findsOneWidget);
       } else {
         await tester.tap(find.text('设置').last);
         await tester.pumpAndSettle();
@@ -83,7 +104,7 @@ void main() {
       expect(api.calls.where((c) => c.$1 == 'importBackup'), isEmpty);
       await _tap(tester, '恢复');
       expect(api.calls.where((c) => c.$1 == 'importBackup'), hasLength(1));
-      expect(find.text('已恢复 5 项设置，导入 8 条历史，跳过 2 条重复记录'), findsOneWidget);
+      expect(find.text('已恢复 5 项设置，导入 8 条历史，跳过 2 条重复记录').hitTestable(), findsOneWidget);
     });
 
     testWidgets('$page hides migration without a sibling', (tester) async {
