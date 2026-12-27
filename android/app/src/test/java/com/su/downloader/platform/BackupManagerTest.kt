@@ -1,6 +1,7 @@
 package com.su.downloader.platform
 
 import androidx.datastore.preferences.core.mutablePreferencesOf
+import com.su.downloader.BuildConfig
 import com.su.downloader.data.ConfigStore
 import com.su.downloader.data.HistoryDb
 import com.su.downloader.data.model.AppConfig
@@ -49,7 +50,7 @@ class BackupManagerTest {
         val text = BackupManager.serialize(config, listOf(history), source, time)
         val root = JSONObject(text)
         assertEquals(1, root.getInt("schemaVersion"))
-        assertEquals("1.6.3", root.getString("appVersion"))
+        assertEquals(BuildConfig.VERSION_NAME, root.getString("appVersion"))
         assertEquals(source, root.getString("packageName"))
         assertEquals(time, root.getString("exportedAt"))
         val settings = root.getJSONObject("settings")

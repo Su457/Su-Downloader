@@ -1,7 +1,7 @@
 name: flutter_ui
 description: Su Downloader Android interface.
 publish_to: none
-version: 1.6.3+12
+version: 1.7.0+13
 environment:
   sdk: '>=3.13.0 <4.0.0'
 dependencies:
