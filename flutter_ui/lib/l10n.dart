@@ -51,6 +51,9 @@ String siteLabel(BuildContext context, String site) => switch (site) {
 // The existing bridge includes formatted sizes, speeds and times in detail.
 // Keep those values and the original technical error in the details sheet.
 String taskDetailFor(BuildContext context, Data task) {
+  if (task.flag('pausedBySystem') && task.text('status') == 'paused') {
+    return context.tr('系统限制了后台下载，点继续恢复任务。', 'Background download paused by the system. Tap resume to continue.');
+  }
   final detail = task.text('detail', task.text('error'));
   if (!context.isEn) return detail;
   final status = task.text('status');

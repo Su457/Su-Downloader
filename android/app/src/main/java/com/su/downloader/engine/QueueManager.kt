@@ -44,7 +44,7 @@ internal fun DownloadTask.forRetry(onlyFailed: Boolean, now: String): DownloadTa
         taskId = if (separate) UUID.randomUUID().toString().replace("-", "") else taskId,
         selectedIndices = if (onlyFailed) failedIndices.distinct().sorted() else selectedIndices,
         failedIndices = emptyList(),
-        status = TaskStatus.QUEUED, progress = 0f, speed = 0L, eta = -1,
+        status = TaskStatus.QUEUED, pausedBySystem = false, progress = 0f, speed = 0L, eta = -1,
         downloadedBytes = 0L, totalBytes = 0L, resultPath = "", error = "", stageNote = "",
         filenameAllocated = status == TaskStatus.FAILED && filenameAllocated,
         conflictAction = if (separate) "rename" else conflictAction,
@@ -80,6 +80,7 @@ class QueueManager(
     private val publishing = mutableSetOf<String>()
     private var exporting = false
     private val activeJobs = ConcurrentHashMap<String, Job>()
+    private val systemPauseIntents = ConcurrentHashMap.newKeySet<String>()
     private val pauseIntents = ConcurrentHashMap.newKeySet<String>()
     private val networkPausedTasks = ConcurrentHashMap.newKeySet<String>()
     private var waitingForForeground = false
@@ -217,12 +218,12 @@ class QueueManager(
         }
     }
 
-    fun pauseAll(includeProcessing: Boolean = false) {
+    fun pauseAll(includeProcessing: Boolean = false, systemRestriction: Boolean = false) {
         scope.launch {
             // Stop queued work first so a released slot cannot start another download.
             _tasks.value = _tasks.value.map {
                 when {
-                    it.status == TaskStatus.QUEUED -> it.copy(status = TaskStatus.PAUSED, stageNote = "")
+                    it.status == TaskStatus.QUEUED -> it.copy(status = TaskStatus.PAUSED, stageNote = "", pausedBySystem = systemRestriction)
                     it.taskId in networkPausedTasks -> it.copy(stageNote = "")
                     else -> it
                 }
@@ -233,6 +234,7 @@ class QueueManager(
                 if (task.status == TaskStatus.STARTING || task.status == TaskStatus.DOWNLOADING ||
                     (includeProcessing && task.status == TaskStatus.PROCESSING)
                 ) {
+                    if (systemRestriction) systemPauseIntents.add(task.taskId)
                     pauseIntents.add(task.taskId)
                     stopActiveTask(task)
                 }
@@ -246,7 +248,7 @@ class QueueManager(
             networkPausedTasks.remove(taskId)
             val t = task(taskId) ?: return@launch
             if (t.status == TaskStatus.PAUSED) {
-                updateRaw(taskId) { it.copy(status = TaskStatus.QUEUED, stageNote = "") }
+                updateRaw(taskId) { it.copy(status = TaskStatus.QUEUED, stageNote = "", pausedBySystem = false) }
                 persistSoon()
                 schedule()
             }
@@ -362,7 +364,7 @@ class QueueManager(
             it.status in TaskStatus.ACTIVE && it.taskId !in cancelIntents)
             it.copy(status = TaskStatus.QUEUED, speed = 0L, eta = -1)
         else if (it.status in TaskStatus.ACTIVE && it.taskId in pauseIntents && it.taskId !in cancelIntents)
-            it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1)
+            it.copy(status = TaskStatus.PAUSED, speed = 0L, eta = -1, pausedBySystem = it.taskId in systemPauseIntents)
         else it
     }
 
@@ -1009,6 +1011,9 @@ class QueueManager(
             } finally {
                 if (taskId in cancelIntents || task(taskId)?.status == TaskStatus.CANCELLED || taskId in removeAfterStop) {
                     cleanStage(t)
+                }
+                if (systemPauseIntents.remove(taskId) && task(taskId)?.status == TaskStatus.PAUSED) {
+                    updateRaw(taskId) { it.copy(pausedBySystem = true) }
                 }
                 pauseIntents.remove(taskId)
                 cancelIntents.remove(taskId)

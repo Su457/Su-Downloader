@@ -42,6 +42,7 @@ internal fun DownloadTask.toUi(privateRoot: String? = null) = mapOf(
     "diagnosis" to if (status == TaskStatus.FAILED) diagnoseParseFailure(url, error) else null,
     "isAudio" to (downloadType == DownloadType.AUDIO || downloadType == DownloadType.MP3),
     "isCollection" to downloadBackend.isCollection,
+    "pausedBySystem" to (status == TaskStatus.PAUSED && pausedBySystem),
     "selectedIndices" to selectedIndices, "failedIndices" to failedIndices,
     "storageMode" to storageMode,
     "quality" to quality, "fileFormat" to fileFormat, "actions" to taskActions(this, privateRoot),

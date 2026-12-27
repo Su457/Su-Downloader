@@ -166,6 +166,7 @@ data class DownloadTask(
     /** Original zero-based positions. An empty selection uses the gallery preset. */
     val selectedIndices: List<Int> = emptyList(),
     val failedIndices: List<Int> = emptyList(),
+    val pausedBySystem: Boolean = false,
 ) {
     val isActive: Boolean get() = status in TaskStatus.ACTIVE
 

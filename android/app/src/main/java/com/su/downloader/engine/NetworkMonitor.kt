@@ -18,11 +18,11 @@ data class NetworkState(
 
 object NetworkPolicy {
     fun canDownload(config: AppConfig, state: NetworkState): Boolean =
-        state.connected && (!config.wifiOnly || !state.metered)
+        state.connected && (!config.wifiOnly || state.wifi)
 
     fun blockReason(config: AppConfig, state: NetworkState): String = when {
         !state.connected -> "无网络连接，等待恢复"
-        config.wifiOnly && state.metered -> "等待 Wi-Fi 连接"
+        config.wifiOnly && !state.wifi -> "等待 Wi-Fi 连接"
         else -> ""
     }
 

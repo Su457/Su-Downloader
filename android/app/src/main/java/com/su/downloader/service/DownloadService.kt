@@ -26,8 +26,10 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -52,6 +54,16 @@ internal fun handleServiceTimeout(
     } finally {
         stop()
     }
+}
+
+internal data class ProgressDetails(val name: String, val percent: Int, val speedLabel: String?)
+
+internal fun progressDetails(task: DownloadTask, enabled: Boolean): ProgressDetails? {
+    if (!enabled) return null
+    val speedLabel = if (task.status == TaskStatus.DOWNLOADING) {
+        "${Formatter.humanPercent(task.progress)} · ${Formatter.humanSpeed(task.speed)}"
+    } else null
+    return ProgressDetails(task.title, task.progress.toInt().coerceIn(0, 100), speedLabel)
 }
 
 internal data class ParsingState(
@@ -90,6 +102,7 @@ class DownloadService : Service() {
     private val lastStatuses = mutableMapOf<String, String>()
     private var doneNotificationId = 2000
     private var observing = false
+    @Volatile private var showProgress = true
     private var lastNotifAt = 0L
     @Volatile private var latestStartId = 0
     @Volatile private var destroyed = false
@@ -99,6 +112,7 @@ class DownloadService : Service() {
         super.onCreate()
         destroyed = false
         serviceRunning = true
+        showProgress = SuApp.queueManager.config.persistentProgress
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -120,6 +134,14 @@ class DownloadService : Service() {
             observing = true
             scope.launch {
                 launch { observeQueue() }
+                launch {
+                    SuApp.configStore.config.map { it.persistentProgress }.distinctUntilChanged().collect { enabled ->
+                        if (enabled != showProgress) {
+                            showProgress = enabled
+                            if (SuApp.queueManager.hasActiveWork) refreshForeground(force = true)
+                        }
+                    }
+                }
                 launch { observeParsing() }
                 launch { watchIdle() }
             }
@@ -256,6 +278,7 @@ class DownloadService : Service() {
         startAsForeground(notification)
     }
 
+    @Synchronized
     private fun updateForeground(active: List<DownloadTask>, force: Boolean = false) {
         // 通知刷新节流:500ms 内只更新一次,避免高频进度打爆系统通知
         val now = System.currentTimeMillis()
@@ -267,18 +290,20 @@ class DownloadService : Service() {
         val title = if (current.status == TaskStatus.PROCESSING) "正在合并/转码…"
         else "正在下载 · ${active.size} 个任务"
 
-        val progress = current.progress.toInt().coerceIn(0, 100)
         val builder = NotificationCompat.Builder(this, SuApp.CHANNEL_PROGRESS)
             .setSmallIcon(android.R.drawable.stat_sys_download)
             .setContentTitle(title)
-            .setContentText(current.title)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setContentIntent(contentIntent())
-            .setProgress(100, progress, current.status == TaskStatus.PROCESSING)
 
+        // Android requires a foreground notification even when progress details are off.
+        progressDetails(current, showProgress)?.let { details ->
+            builder.setContentText(details.name)
+                .setProgress(100, details.percent, current.status == TaskStatus.PROCESSING)
+                .setSubText(details.speedLabel)
+        }
         if (current.status == TaskStatus.DOWNLOADING) {
-            builder.setSubText("${Formatter.humanPercent(current.progress)} · ${Formatter.humanSpeed(current.speed)}")
             builder.addAction(0, "暂停", servicePending(ACTION_PAUSE_TASK, current.taskId))
         }
         builder.addAction(0, "取消", servicePending(ACTION_CANCEL_TASK, current.taskId))
@@ -379,7 +404,7 @@ class DownloadService : Service() {
         serviceRunning = false
         scope.cancel()
         handleServiceTimeout(
-            pause = { SuApp.queueManager.pauseAll(includeProcessing = true) },
+            pause = { SuApp.queueManager.pauseAll(includeProcessing = true, systemRestriction = true) },
             schedulePersistence = {
                 persistQueue()
             },

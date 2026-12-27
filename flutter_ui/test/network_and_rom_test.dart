@@ -35,7 +35,9 @@ Future<void> _tap(WidgetTester tester, String text) async {
 }
 
 void main() {
-  testWidgets('metered download at threshold needs explicit confirmation', (tester) async {
+  testWidgets('metered download at threshold needs explicit confirmation', (
+    tester,
+  ) async {
     final api = _NetworkApi();
     api.acceptSnapshot({
       'revision': 1,
@@ -55,8 +57,8 @@ void main() {
     await openApp(tester, api);
     await _tap(tester, '解析完成，继续选择下载内容');
     await _tap(tester, '开始下载');
-    expect(find.text('使用移动网络下载？'), findsOneWidget);
-    expect(find.text('当前处于移动网络，本次预计消耗 50.0 MB，是否继续下载？'), findsOneWidget);
+    expect(find.text('使用计费网络下载？'), findsOneWidget);
+    expect(find.text('当前网络按流量计费，本次预计消耗 50.0 MB，是否继续下载？'), findsOneWidget);
     await _tap(tester, '取消');
     final enqueues = api.calls.where((call) => call.$1 == 'enqueue');
     expect(enqueues, isEmpty);

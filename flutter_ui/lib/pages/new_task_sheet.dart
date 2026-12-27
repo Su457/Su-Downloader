@@ -232,14 +232,15 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
     final threshold = config.number('mobileDataWarnMb', 100);
     if (!config.flag('wifiOnly') &&
         threshold > 0 &&
+        widget.api.network.value.flag('connected') &&
         widget.api.network.value.flag('metered') &&
         estimatedSize >= threshold * 1024 * 1024) {
       final accepted = await confirm(
         context,
-        context.tr('使用移动网络下载？', 'Download over mobile data?'),
+        context.tr('使用计费网络下载？', 'Download on a metered network?'),
         context.tr(
-          '当前处于移动网络，本次预计消耗 ${bytes(estimatedSize)}，是否继续下载？',
-          'This download will use about ${bytes(estimatedSize)} of mobile data. Continue?',
+          '当前网络按流量计费，本次预计消耗 ${bytes(estimatedSize)}，是否继续下载？',
+          'This download will use about ${bytes(estimatedSize)} of metered data. Continue?',
         ),
         accept: context.tr('继续下载', 'Continue download'),
       );

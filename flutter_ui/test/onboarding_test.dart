@@ -112,6 +112,28 @@ void main() {
     expect(find.byType(DownloadPage), findsOneWidget);
   });
 
+  testWidgets('system pause links to background guide, manual pause does not', (
+    tester,
+  ) async {
+    final api = _OnboardingApi();
+    api.settings.value = {...api.settings.value, 'onboardingCompleted': true};
+    final task = {
+      'taskId': 'first',
+      'status': 'paused',
+      'title': '作品',
+      'actions': ['resume'],
+    };
+    api.tasks.value = [task];
+    await openApp(tester, api);
+    expect(find.text('后台运行设置'), findsNothing);
+    api.tasks.value = [
+      {...task, 'pausedBySystem': true},
+    ];
+    await tester.pumpAndSettle();
+    await _tap(tester, '后台运行设置');
+    expect(api.argumentsFor('romKeepAliveGuide'), hasLength(1));
+  });
+
   testWidgets('first launch via /share bypasses onboarding', (tester) async {
     tester.platformDispatcher.defaultRouteNameTestValue = SharePage.route;
     addTearDown(tester.platformDispatcher.clearDefaultRouteNameTestValue);

@@ -115,6 +115,7 @@ object PendingTasks {
                     put("conflict_action", t.conflictAction)
                     put("filename_allocated", t.filenameAllocated)
                     put("status", t.status)
+                    if (t.status == TaskStatus.PAUSED && t.pausedBySystem) put("paused_by_system", true)
                     put("progress", t.progress.toDouble())
                     put("downloaded_bytes", t.downloadedBytes)
                     put("total_bytes", t.totalBytes)
@@ -235,6 +236,7 @@ object PendingTasks {
                         } == true
                     },
                     status = if (o.optString("status") == TaskStatus.PAUSED) TaskStatus.PAUSED else TaskStatus.QUEUED,
+                    pausedBySystem = o.optString("status") == TaskStatus.PAUSED && o.optBoolean("paused_by_system"),
                     progress = o.optDouble("progress", 0.0).toFloat().coerceIn(0f, 99.5f),
                     downloadedBytes = o.optLong("downloaded_bytes", 0L).coerceAtLeast(0L),
                     totalBytes = o.optLong("total_bytes", 0L).coerceAtLeast(0L),

@@ -424,7 +424,13 @@ class _TaskCard extends StatelessWidget {
             primary: !actions.contains('retryFailedItems') &&
                 !['login', 'expired', 'forbidden', 'partial', 'engine'].contains(kind),
           ),
-      ] else if (actions.contains('retryFailedItems'))
+      ] else if (status == 'paused' && task.flag('pausedBySystem'))
+        AppActionChip(
+          label: localizedLabel(context,'后台运行设置'),
+          glyph: AppGlyphs.settings,
+          onPressed: () => settings('通知与后台','romKeepAliveGuide'),
+        )
+      else if (actions.contains('retryFailedItems'))
         actionButton(
           context.tr('仅重试失败项', 'Retry failed items'),
           'retryFailedItems',

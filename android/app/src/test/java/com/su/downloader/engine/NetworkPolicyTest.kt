@@ -18,18 +18,19 @@ class NetworkPolicyTest {
     private val offline = cellular.copy(connected = false)
     private val mb = 1024L * 1024L
 
-    @Test fun connectionAndMeteringControlSchedulingAndNotes() {
+    @Test fun wifiOnlyUsesTransportRegardlessOfMetering() {
         assertFalse(defaults.wifiOnly)
         assertTrue(defaults.autoResumeOnNetwork)
         assertEquals(100, defaults.mobileDataWarnMb)
         for (only in listOf(false, true)) {
             val config = defaults.copy(wifiOnly = only)
             assertTrue(NetworkPolicy.canDownload(config, wifi))
-            assertTrue(NetworkPolicy.canDownload(config, wifi.copy(wifi = false)))
+            assertTrue(NetworkPolicy.canDownload(config, wifi.copy(metered = true)))
+            assertEquals("", NetworkPolicy.blockReason(config, wifi.copy(metered = true)))
             assertEquals("", NetworkPolicy.blockReason(config, wifi))
             assertFalse(NetworkPolicy.canDownload(config, offline))
             assertEquals("无网络连接，等待恢复", NetworkPolicy.blockReason(config, offline))
-            for (state in listOf(cellular, wifi.copy(metered = true))) {
+            for (state in listOf(cellular, cellular.copy(metered = false))) {
                 assertEquals(!only, NetworkPolicy.canDownload(config, state))
                 assertEquals(if (only) "等待 Wi-Fi 连接" else "", NetworkPolicy.blockReason(config, state))
             }

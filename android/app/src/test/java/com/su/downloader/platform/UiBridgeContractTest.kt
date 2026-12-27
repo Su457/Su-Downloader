@@ -18,6 +18,13 @@ class UiBridgeContractTest {
         assertFalse(site.toString().contains("SESSDATA"))
     }
 
+    @Test fun onlySystemPausedTasksOfferBackgroundSettings() {
+        assertEquals(false, task(TaskStatus.PAUSED).toUi()["pausedBySystem"])
+        val stopped = task(TaskStatus.PAUSED).copy(pausedBySystem = true)
+        assertEquals(true, stopped.toUi()["pausedBySystem"])
+        assertEquals(false, stopped.copy(status = TaskStatus.DOWNLOADING).toUi()["pausedBySystem"])
+    }
+
     @Test fun parseDiagnosisKeepsDetailsAndClearsWithTheError() {
         val snapshot = ParseSnapshot(url = "https://b23.tv/abcd", error = "Cookies have expired")
         val dto = snapshot.toUi()
