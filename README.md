@@ -10,9 +10,14 @@ Su Downloader 是 Windows 和 Android 上的视频、音频与图集下载管理
 | [Android 版](android/README.md) | Android 7.0（API 24）及以上的 ARM64 手机。Kotlin 宿主内置 yt-dlp 与 FFmpeg，提供后台下载、内置登录和媒体处理 |
 | [Flutter 界面](flutter_ui/README.md) | Android 客户端的界面模块，使用 FlClash 公共组件，通过平台通道访问 Kotlin 引擎 |
 
-**Android 升级前请确认应用身份。** Flutter 签名 Release 沿用预览版的 `com.su.downloader.preview`，旧 Compose 版使用 `com.su.downloader`。两者可同名共存，数据独立。要保留原 Flutter 数据，请用签名相同、版本兼容的安装包覆盖安装，勿先卸载或清除数据。
+**首次安装**时，请先查看 [GitHub Releases](https://github.com/Su457/Su-Downloader/releases) 的版本说明和 APK 附件。最近发布的是旧 Compose 版 [v1.6.0](docs/releases/v1.6.0.md)。当前 [Android 构建配置](android/app/build.gradle.kts) 与 [Flutter 包配置](flutter_ui/pubspec.yaml) 为 **1.7.0（版本码 13，尚未发布）**。下文介绍当前源码的功能，版本差异见 [Android 变更记录](android/CHANGELOG.md)。
 
-[Android 构建配置](android/app/build.gradle.kts) 与 [Flutter 包配置](flutter_ui/pubspec.yaml) 当前为 `1.6.3`（版本码 `12`）。实际可下载版本请以 [GitHub Releases](https://github.com/Su457/Su-Downloader/releases) 中列出的附件为准。旧 Compose 版见 [v1.6.0 发布说明](docs/releases/v1.6.0.md) 和 [v1.5.0 发布说明](docs/releases/v1.5.0.md)。
+**已有安装时，先核对包名。**
+
+- **Flutter 预览版**（`com.su.downloader.preview`）沿用原包名。请用签名相同、版本兼容的 Flutter 安装包覆盖安装，保留原应用和数据。
+- **旧 Compose 版**（`com.su.downloader`）可与 Flutter 版同时安装。若原应用支持导出备份，可在原应用导出设置和历史，再到 Flutter 版「设置 → 隐私与备份」恢复。请在新版重新登录、重新添加未完成的任务。备份不包含媒体文件。卸载前请先移出应用专属目录里的重要文件。
+
+更多安装与迁移说明见 [Android 指南](android/README.md)。旧版资料另见 [v1.5.0 发布说明](docs/releases/v1.5.0.md)。
 
 ## Android 核心特性
 
@@ -61,11 +66,11 @@ Su Downloader 是 Windows 和 Android 上的视频、音频与图集下载管理
 
 **相册里找不到文件，或实况变成了静态图片？** 先从完成卡片打开目录。应用专属目录的文件可点「存入相册」。vivo/iQOO 实况通常保存在 `DCIM/Su Downloader`，移动时请一起保留同目录、同名的 JPG 与 MP4。其他设备尝试生成单文件 Motion Photo，识别效果取决于相册版本。
 
-**锁屏后下载中断怎么办？** 打开「设置 → 通知与后台 → 后台运行与防杀引导」，按厂商提示检查后台运行、电池优化和通知权限。系统仍可能限制前台服务时长，收到恢复通知后可点按继续。
+**锁屏后下载中断怎么办？** 打开「设置 → 通知与后台 → 后台运行设置」，按厂商提示检查后台运行、电池优化和通知权限。系统仍可能限制前台服务时长，收到恢复通知后可点按继续。
 
-**为什么有两个同名应用，如何迁移？** `com.su.downloader.preview` 与旧版 `com.su.downloader` 可共存。若来源版本支持备份，在「设置 → 隐私与安全」导出设置与历史，再在目标版本从备份恢复。历史按任务 ID 合并。请另行保留媒体、重新登录和授权自选目录。确认迁移完成前请保留原应用及数据。
+**为什么有两个同名应用，如何迁移？** `com.su.downloader.preview` 与旧版 `com.su.downloader` 可共存。若来源版本支持备份，在「设置 → 隐私与备份（旧版为隐私与安全）」导出设置与历史，再在目标版本从备份恢复。历史按任务 ID 合并。请另行保留媒体、重新登录和授权自选目录。确认迁移完成前请保留原应用及数据。
 
-**设置了代理，为什么部分站点仍直连？如何反馈？** 命中直连规则的哔哩哔哩、抖音、小红书等站点和 CDN 默认直连，其他请求按代理配置分流。反馈时请用「设置 → 隐私与安全 → 复制脱敏诊断信息」，检查后再粘贴。请勿公开 Cookie、令牌、代理凭据、私人链接或备份文件。备份仍可能包含历史标题和本机路径。
+**设置了代理，为什么部分站点仍直连？如何反馈？** 命中直连规则的哔哩哔哩、抖音、小红书等站点和 CDN 默认直连，其他请求按代理配置分流。反馈时请用「设置 → 关于与反馈 → 复制脱敏诊断信息」，检查后再粘贴。请勿公开 Cookie、令牌、代理凭据、私人链接或备份文件。备份仍可能包含历史标题和本机路径。
 
 ## 快速开始
 
@@ -81,6 +86,12 @@ python -m venv .venv
 ```
 
 FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本机浏览器。依赖、认证及排障见 [Windows 指南](windows/README.md)。
+
+### 在 Android 上完成第一次下载
+
+1. 从其他应用分享链接到 Su Downloader，或在下载页点「新建下载」并粘贴分享文本。
+2. 查看解析结果，选择画质和保存位置。首次使用自定义目录时，按系统提示授权。
+3. 下载完成后可直接打开文件。遇到等待网络、登录或保存问题，可从「设置 → 使用帮助」进入对应设置。
 
 ### 构建 Android 客户端
 

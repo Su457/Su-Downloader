@@ -67,17 +67,18 @@ Keep attribution, licenses and local changes with each package.
 
 ## UI and development history
 
-> Snapshot of the implementation and test results at `0a4247a` (2026-12-25).
+> Android and Flutter implementation through `67a3e2a` (2026-12-27).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations, while
 `/share` serves the standalone transparent system-share bottom sheet
 (`SharePage`) sharing `SuApp.flutterEngineGroup` and supporting three share
 modes (`sheet`, `preview`, `quick`) plus multi-link batch sharing (up to 20
-links). Fresh installs show a skippable 3-step `OnboardingPage` (welcome,
-storage selection with sibling-package migration prompt when present, on-demand
-notification permission) while upgrading installs and `/share` bypass
-onboarding. Full Chinese/English localization (`lib/l10n.dart`,
+links). New installs open the normal Downloads tab with a dismissible welcome card,
+storage shortcut and optional migration prompt. The first queue admission enables
+contextual notification and completion tips. Permission requests require a tap.
+Upgrades and `/share` skip the welcome card. Searchable help articles link to settings.
+Full Chinese/English localization (`lib/l10n.dart`,
 `ui_localizations.dart`) supports live system-locale tracking plus explicit
 `zh`/`en` switching (`appLanguage`) while preserving canonical group keys and
 Chinese defaults in existing widget tests. New-task and share previews add
@@ -87,17 +88,13 @@ confirmation dialogs, and multi-link batch paste with live progress cards.
 Appearance settings cover language, theme mode, AMOLED pure-black, up to 32
 saved custom theme colors, 4 color styles, Material You dynamic color, 3 glass
 modes, `0.85`–`1.4` text scaling and mini screen previews. The root Settings
-page organizes the eight subpages plus About under five visual sections
-(`下载`, `通用`, `网络与账号`, `安全与维护`, `关于`), places `douyinParseMode`
-under `下载偏好` (`f2bf96d`), collapses `yt-dlp 高级参数` by default, splits
-`存储与文件` into independent grouped sections (with floating-notice feedback
-when exporting an empty private folder), configures network policies
-(`wifiOnly`, `mobileDataWarnMb`, `autoResumeOnNetwork`), manufacturer-specific
-keep-alive guidance, a `隐私与安全` group (`clipboardAutoDetect`,
-`saveHistory`, sanitized `exportDiagnostics`, SAF backup/restore and sibling
-migration card), and an `AboutPage` combining GitHub Releases self-update
-checks (with SHA-256 + package/signer verification), separate yt-dlp engine
-update controls, disclaimer and open-source attributions. Floating notices
+page has eleven destinations across five sections. Download preferences group
+content, task limits, Wi-Fi and metered data rules, and incoming shares.
+Proxy and site sign-in have separate destinations. Privacy & Backup includes
+clipboard detection, history and migration. About & Feedback contains app
+updates, feedback links, redacted diagnostics and licenses. Engine updates
+are under Download engine. Search accepts aliases and opens the matching control, expanding
+advanced yt-dlp arguments when needed. Floating notices
 (`showAppNotice`), rounded progress bars (`AppProgressBar`), tiered action
 chips (`AppActionChip`) and icon-grouped detail sheets unify interaction
 feedback across all pages. History cards drop their standalone glass border to
@@ -107,7 +104,7 @@ covers, move actions into a top-right `⋮` menu shared with long press, and sho
 inline error + `重试`/`删除` chips only on failed entries; `ScrollingSegments`
 clips horizontal filter bars to a full pill with dynamic 20px edge scroll fades.
 Completed and failed download cards expose direct media/share/recovery controls.
-The current Flutter/Android version configuration remains `1.6.3+12` (with
+The current Flutter/Android version configuration is `1.7.0+13` (with
 `appVersion` read dynamically from native `BuildConfig.VERSION_NAME`).
 
 For the implementation timeline, legacy Compose removal, rollback packages and
@@ -115,7 +112,12 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md),
 [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md)
 and [Douyin watermark fallback fix](../docs/archive/development/android-douyin-watermark-fallback-20261225.md).
-[Android CHANGELOG](../android/CHANGELOG.md) records user-visible changes up to
-`0a4247a` (2026-12-25), where 237 Android unit tests (31 suites), 91 Flutter
+[Android CHANGELOG](../android/CHANGELOG.md) includes the unreleased 1.7.0 changes.
+At `67a3e2a`, 111 Flutter tests and 242 Android unit tests passed. Flutter
+analysis reported no issues and the Debug APK built successfully. See the
+[Android development log](../docs/archive/Android开发记录.md#android-170-本地验证)
+for the scope of those checks.
+
+At `0a4247a` (2026-12-25), 237 Android unit tests (31 suites), 91 Flutter
 tests, 28 Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
 `:app:lintDebug` (0 errors, 50 non-blocking warnings) passed.
