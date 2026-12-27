@@ -1,12 +1,13 @@
 # Su Downloader
 
-Su Downloader 是 Windows 和 Android 上的视频、音频与图集下载管理器。粘贴媒体链接或分享文本，选择画质、格式和保存位置后即可加入队列。两个客户端各自保存设置、凭据、任务和历史，不会自动同步。
+Su Downloader 目前主要开发 **Android 版**，支持下载视频、音频和图集。粘贴链接或从其他应用分享文本，选择画质、格式和保存位置，即可加入后台下载队列。
 
-## 选择平台
+[Windows 桌面版](windows/README.md) 处于早期开发阶段，可从源码运行。两端独立保存设置、登录凭据、任务和历史记录，功能与更新进度各有差异。
+
+## Android 下载与升级
 
 | 入口 | 运行环境与用途 |
 | --- | --- |
-| [Windows 桌面版](windows/README.md) | Windows 10/11，Python 3.10+ 与 PySide6。使用 yt-dlp、外部 FFmpeg 和 SQLite，支持系统托盘与明暗主题 |
 | [Android 版](android/README.md) | Android 7.0（API 24）及以上的 ARM64 手机。Kotlin 宿主内置 yt-dlp 与 FFmpeg，提供后台下载、内置登录和媒体处理 |
 | [Flutter 界面](flutter_ui/README.md) | Android 客户端的界面模块，使用 FlClash 公共组件，通过平台通道访问 Kotlin 引擎 |
 
@@ -76,17 +77,6 @@ Su Downloader 是 Windows 和 Android 上的视频、音频与图集下载管理
 
 下面两组 PowerShell 命令均从仓库根目录开始。
 
-### 运行 Windows 客户端
-
-```powershell
-cd windows
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe main.py
-```
-
-FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本机浏览器。依赖、认证及排障见 [Windows 指南](windows/README.md)。
-
 ### 在 Android 上完成第一次下载
 
 1. 从其他应用分享链接到 Su Downloader，或在下载页点「新建下载」并粘贴分享文本。
@@ -102,6 +92,17 @@ FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本�
 ```
 
 准备好原有签名材料并按 [Android 指南](android/README.md#签名和交付) 配置本地 `android/keystore.properties`（或签名环境变量）后，可运行 `.\android\封装.bat` 生成 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。脚本从实际构建结果读取版本名。Debug 使用独立的 `com.su.downloader.debug`，可与旧 Compose 版和 Flutter Release 并存。
+
+### 从源码运行 Windows 客户端（早期开发）
+
+```powershell
+cd windows
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe main.py
+```
+
+FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本机浏览器。依赖、认证及排障见 [Windows 指南](windows/README.md)。
 
 ## 仓库结构与资料
 
