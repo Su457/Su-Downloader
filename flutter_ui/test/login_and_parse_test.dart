@@ -42,12 +42,12 @@ void main() {
     await openApp(tester, api);
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('网络与登录'));
+    await tester.ensureVisible(find.text('账号与登录'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账号与登录'));
     await tester.pumpAndSettle();
     expect(find.text('1 个已过期 · 1 个即将到期'), findsOneWidget);
     expect(find.text('抖音自动获取 Cookie'), findsNothing);
-    await tester.tap(find.text('登录账号与 Cookie'));
-    await tester.pumpAndSettle();
     expect(find.text('凭证已过期'), findsOneWidget);
     expect(find.text('7 天内到期'), findsOneWidget);
     expect(find.text('凭证不完整'), findsOneWidget);
@@ -75,10 +75,33 @@ void main() {
     await tester.tap(find.byTooltip('重新检查凭证'));
     await tester.pumpAndSettle();
     expect(api.calls.last.$1, 'loginSites');
-    await tester.binding.handlePopRoute();
+    await tester.ensureVisible(find.text('1 个即将到期'));
     await tester.pumpAndSettle();
     expect(find.text('1 个即将到期'), findsOneWidget);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('global credential removal requires confirmation and reloads sites', (tester) async {
+    final api = _SiteApi();
+    await openApp(tester, api);
+    await tester.tap(find.text('设置').last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('账号与登录'));
+    await tester.pumpAndSettle();
+    final clear = find.text('清除所有登录凭证');
+    await tester.ensureVisible(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(api.calls.where((c) => c.$1 == 'clearCookies'), isEmpty);
+    await tester.tap(clear);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('清除').last);
+    await tester.pumpAndSettle();
+    expect(api.calls.where((c) => c.$1 == 'clearCookies').single.$2, isEmpty);
+    expect(api.calls.last.$1, 'loginSites');
   });
 
   Future<FakeApi> showError(
@@ -240,7 +263,9 @@ void main() {
       });
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      await tester.tap(find.text('引擎与高级'));
+      await tester.ensureVisible(find.text('下载引擎'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('下载引擎'));
       await tester.pumpAndSettle();
       expect(find.text('抖音视频解析'), findsNothing);
       expect(find.text('yt-dlp 版本与更新'), findsOneWidget);

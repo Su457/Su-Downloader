@@ -12,9 +12,9 @@ void main() {
     await openApp(tester, api);
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('关于与开源'));
+    await tester.ensureVisible(find.text('关于与反馈'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('关于与开源'));
+    await tester.tap(find.text('关于与反馈'));
     await tester.pumpAndSettle();
 
     expect(find.text('Su Downloader 1.6.3'), findsOneWidget);
@@ -22,7 +22,7 @@ void main() {
     expect(find.textContaining('仅用于技术学习与个人合法内容管理'), findsOneWidget);
     expect(find.text('FlClash'), findsOneWidget);
     expect(find.text('查看开源许可证'), findsOneWidget);
-    expect(find.text('下载引擎（yt-dlp）'), findsOneWidget);
+    expect(find.text('下载引擎（yt-dlp）'), findsNothing);
 
     Future<void> tapAction(String label, String method) async {
       api.calls.clear();

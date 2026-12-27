@@ -1,3 +1,4 @@
+import '../media_options.dart';
 import 'appearance_page.dart';
 import '../app_widgets.dart';
 import 'login_page.dart';
@@ -10,8 +11,10 @@ class SettingSpec {
     this.kind, {
     this.choices = const [],
     this.hint = '',
+    this.section,
   });
   final String key, title, kind, hint;
+  final String? section;
   final List<(Object, String)> choices;
 
   bool enabled(Data config) => config.flag(
@@ -31,8 +34,9 @@ class SettingSpec {
 const _sections = {
   '下载': ['下载偏好', '存储与文件', '字幕'],
   '通用': ['外观与交互', '通知与后台'],
-  '网络与账号': ['网络与登录'],
-  '安全与维护': ['隐私与安全', '引擎与高级'],
+  '网络与账号': ['网络代理', '账号与登录'],
+  '数据与维护': ['隐私与备份', '下载引擎'],
+  '关于': ['关于与反馈'],
 };
 
 const settingGroups = <String, List<SettingSpec>>{
@@ -45,7 +49,7 @@ const settingGroups = <String, List<SettingSpec>>{
       choices: [('system', '跟随系统'), ('light', '浅色'), ('dark', '深色')],
     ),
     SettingSpec('themeSeed', '主题颜色', 'color'),
-    SettingSpec('dynamicColor', '使用系统动态取色', 'bool'),
+    SettingSpec('dynamicColor', '跟随系统取色', 'bool'),
     SettingSpec(
       'colorStyle',
       '配色风格',
@@ -63,10 +67,10 @@ const settingGroups = <String, List<SettingSpec>>{
       'choice',
       choices: [('none', '关闭'), ('standard', '标准'), ('ultra', '完整')],
     ),
-    SettingSpec('pureBlack', '纯黑背景', 'bool'),
+    SettingSpec('pureBlack', '纯黑模式', 'bool'),
     SettingSpec(
       'tabAnimation',
-      '页面切换',
+      '页面切换动画',
       'choice',
       choices: [('fade', '淡入淡出'), ('slide', '滑动')],
     ),
@@ -82,12 +86,8 @@ const settingGroups = <String, List<SettingSpec>>{
       'defaultContentType',
       '默认下载内容',
       'choice',
-      choices: [
-        ('VIDEO', '仅视频'),
-        ('VIDEO_SUBS', '视频＋字幕'),
-        ('AUDIO', '仅音频'),
-        ('MP3', 'MP3'),
-      ],
+      section: '默认下载选项',
+      choices: [('VIDEO', '仅视频'), ('VIDEO_SUBS', '视频＋字幕'), ('AUDIO', '仅音频')],
     ),
     SettingSpec(
       'defaultQuality',
@@ -106,13 +106,7 @@ const settingGroups = <String, List<SettingSpec>>{
       'defaultFormat',
       '默认格式',
       'choice',
-      choices: [
-        ('mp4', 'MP4'),
-        ('mkv', 'MKV'),
-        ('webm', 'WEBM'),
-        ('mp3', 'MP3'),
-        ('flac', 'FLAC'),
-      ],
+      choices: [...videoFormats, ...audioFormats],
     ),
     SettingSpec(
       'douyinParseMode',
@@ -120,9 +114,40 @@ const settingGroups = <String, List<SettingSpec>>{
       'choice',
       choices: [('fast', '极速优先（720p）'), ('hd', '高清优先')],
     ),
-    SettingSpec('maxConcurrent', '同时下载数量', 'number', hint: '1–10'),
+    SettingSpec(
+      'maxConcurrent',
+      '同时下载数量',
+      'number',
+      section: '下载任务',
+      hint: '1–10',
+    ),
     SettingSpec('retries', '失败重试次数', 'number', hint: '0–20'),
     SettingSpec('rateLimit', '下载限速', 'input', hint: '留空不限速，例如 2M'),
+    SettingSpec('wifiOnly', '仅 Wi-Fi 下载', 'bool', section: '网络与流量'),
+    SettingSpec(
+      'mobileDataWarnMb',
+      '计费网络大文件提醒',
+      'choice',
+      choices: [
+        (0, '关闭'),
+        (50, '达到 50 MB'),
+        (100, '达到 100 MB'),
+        (200, '达到 200 MB'),
+        (500, '达到 500 MB'),
+      ],
+    ),
+    SettingSpec('autoResumeOnNetwork', '网络恢复后自动继续下载', 'bool'),
+    SettingSpec(
+      'shareMode',
+      '接收分享时的操作',
+      'choice',
+      section: '分享下载',
+      choices: [
+        ('sheet', '快捷确认面板'),
+        ('preview', '自动解析预览'),
+        ('quick', '极速后台直下'),
+      ],
+    ),
   ],
   '存储与文件': [
     SettingSpec(
@@ -145,25 +170,11 @@ const settingGroups = <String, List<SettingSpec>>{
     ),
   ],
   '字幕': [
-    SettingSpec('subtitleDownload', '自动下载字幕', 'bool'),
-    SettingSpec('subtitleEmbed', '字幕嵌入视频', 'bool'),
     SettingSpec('subtitleLanguage', '字幕语言', 'input', hint: 'zh-Hans,en'),
+    SettingSpec('subtitleEmbed', '将字幕嵌入视频', 'bool'),
+    SettingSpec('subtitleDownload', '同时保留独立字幕文件', 'bool'),
   ],
-  '网络与登录': [
-    SettingSpec('wifiOnly', '仅 Wi-Fi 下载', 'bool'),
-    SettingSpec(
-      'mobileDataWarnMb',
-      '移动网络大文件提醒',
-      'choice',
-      choices: [
-        (0, '关闭'),
-        (50, '超过 50 MB'),
-        (100, '超过 100 MB'),
-        (200, '超过 200 MB'),
-        (500, '超过 500 MB'),
-      ],
-    ),
-    SettingSpec('autoResumeOnNetwork', '网络恢复后自动继续下载', 'bool'),
+  '网络代理': [
     SettingSpec('proxyEnabled', '使用代理', 'bool'),
     SettingSpec(
       'proxyType',
@@ -177,34 +188,31 @@ const settingGroups = <String, List<SettingSpec>>{
       ],
     ),
     SettingSpec('proxyUrl', '代理地址', 'input', hint: '127.0.0.1:7890'),
-    SettingSpec('login', '登录账号与 Cookie', 'login'),
-    SettingSpec('clearCookies', '清除已保存的 Cookie', 'action'),
+  ],
+  '账号与登录': [
+    SettingSpec('login', '站点登录与 Cookie', 'login'),
+    SettingSpec('clearCookies', '清除所有登录凭证', 'action'),
   ],
   '通知与后台': [
-    SettingSpec(
-      'shareMode',
-      '系统分享方式',
-      'choice',
-      choices: [
-        ('sheet', '快捷确认面板'),
-        ('preview', '自动解析预览'),
-        ('quick', '极速后台直下'),
-      ],
-    ),
-    SettingSpec('notifyOnComplete', '下载完成通知', 'bool'),
-    SettingSpec('persistentProgress', '常驻进度通知', 'bool'),
-    SettingSpec('romKeepAliveGuide', '后台运行与防杀引导', 'guide'),
+    SettingSpec('notifyOnComplete', '下载结果通知', 'bool', section: '通知'),
+    SettingSpec('persistentProgress', '在通知中显示下载进度', 'bool'),
+    SettingSpec('romKeepAliveGuide', '后台运行设置', 'guide', section: '后台运行'),
   ],
-  '引擎与高级': [
+  '下载引擎': [
+    SettingSpec('engine', 'yt-dlp 版本与更新', 'engine', section: 'yt-dlp'),
     SettingSpec('autoUpdateYtdlp', '启动时自动更新 yt-dlp', 'bool'),
-    SettingSpec('engine', 'yt-dlp 版本与更新', 'engine'),
-    SettingSpec('ytDlpArgs', 'yt-dlp 高级参数', 'multiline'),
+    SettingSpec('ytDlpArgs', 'yt-dlp 高级参数', 'multiline', section: '高级设置'),
   ],
-  '隐私与安全': [
-    SettingSpec('clipboardAutoDetect', '打开新建面板时自动识别剪贴板链接', 'bool'),
+  '隐私与备份': [
+    SettingSpec('clipboardAutoDetect', '自动识别剪贴板链接', 'bool', section: '隐私'),
     SettingSpec('saveHistory', '记录下载历史', 'bool'),
-    SettingSpec('exportBackup', '导出设置与历史备份', 'backup'),
-    SettingSpec('importBackup', '从备份恢复设置与历史', 'backup'),
+    SettingSpec('exportBackup', '导出备份', 'backup', section: '备份与恢复'),
+    SettingSpec('importBackup', '从备份恢复', 'backup'),
+  ],
+  '关于与反馈': [
+    SettingSpec('appUpdate', '应用更新', 'action'),
+    SettingSpec('feedback', '问题反馈', 'action'),
+    SettingSpec('licenses', '开源与声明', 'action'),
     SettingSpec('exportDiagnostics', '复制脱敏诊断信息', 'diagnostics'),
   ],
 };
@@ -219,24 +227,39 @@ const seedColors = [
   0xFFDDB13F,
   0xFF8AA3CC,
 ];
+Object? settingSelection(SettingSpec spec, Data config) => switch (spec.key) {
+  'mobileDataWarnMb' => config.number(spec.key, 100),
+  'defaultContentType' =>
+    config.text(spec.key, 'VIDEO') == 'MP3'
+        ? 'AUDIO'
+        : config.text(spec.key, 'VIDEO'),
+  'defaultFormat' => compatibleFormat(
+    isAudioContent(config.text('defaultContentType')),
+    config.text(spec.key),
+  ),
+  'defaultQuality' => config.text(spec.key, 'best'),
+  _ => config[spec.key],
+};
+
 String settingValue(SettingSpec spec, Data config) {
   if (spec.kind == 'bool') return spec.enabled(config) ? '已开启' : '已关闭';
   final value = spec.key == 'storageMode'
       ? config.text('storageMode', 'public')
       : spec.key == 'appLanguage'
       ? config.text('appLanguage', 'system')
-      : config[spec.key];
+      : settingSelection(spec, config);
   for (final choice in spec.choices) {
     if (choice.$1.toString() == value?.toString()) return choice.$2;
   }
+  if (spec.key == 'mobileDataWarnMb' && value is int) return '$value MB';
   if (spec.kind == 'color') return '自定义与预设颜色';
-  if (spec.kind == 'login') return '管理本机登录凭证';
-  if (spec.kind == 'engine') return '查看版本、检查更新';
-  if (spec.kind == 'action') return '所有站点';
   if (spec.kind == 'backup') {
     return spec.key == 'exportBackup' ? '保存为 JSON 文件' : '更新设置，合并历史并跳过重复记录';
   }
   if (spec.kind == 'diagnostics') return '包含设备型号、版本、可用空间、登录状态数量和近期错误类型';
+  if (spec.key == 'rateLimit' && (value == null || value == '' || value == '0')) {
+    return '不限速';
+  }
   return value?.toString().isNotEmpty == true ? value.toString() : '未设置';
 }
 
@@ -250,113 +273,186 @@ class SettingsPage extends StatefulWidget {
 
 class _SettingsPageState extends State<SettingsPage> {
   String query = '';
+  Widget destination(String group, Data config, [String? focus]) =>
+      switch (group) {
+        '账号与登录' => LoginPickerPage(
+          api: widget.api,
+          focusClear: focus == 'clearCookies',
+        ),
+        '关于与反馈' => AboutPage(
+          api: widget.api,
+          version: config.text('appVersion', '1.6.3'),
+          focusKey: focus,
+        ),
+        _ => SettingsGroupPage(api: widget.api, group: group, focusKey: focus),
+      };
+
+  Widget homeRow(BuildContext context, String group, Data config) =>
+      ListItem.open(
+        minTileHeight: 48,
+        leading: GlyphIcon(switch (group) {
+          '下载偏好' => AppGlyphs.cloudDownload,
+          '存储与文件' => _folder,
+          '字幕' => _captions,
+          '外观与交互' => AppGlyphs.palette,
+          '通知与后台' => _bell,
+          '网络代理' => AppGlyphs.proxies,
+          '账号与登录' => AppGlyphs.account,
+          '隐私与备份' => AppGlyphs.lock,
+          '下载引擎' => AppGlyphs.wrench,
+          _ => AppGlyphs.info,
+        }),
+        title: Text(localizedLabel(context, group)),
+        trailing: group == '关于与反馈'
+            ? Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: 4,
+                children: [
+                  Text(
+                    config.text('appVersion', '1.6.3'),
+                    style: AppTextStyle.footnote
+                        .of(context)
+                        .copyWith(color: context.colorScheme.onSurfaceVariant),
+                  ),
+                  const GlyphIcon(AppGlyphs.chevronForward),
+                ],
+              )
+            : null,
+        widget: destination(group, config),
+      );
+
   @override
   Widget build(BuildContext context) => ValueListenableBuilder<Data>(
     valueListenable: widget.api.settings,
-    builder: (context, config, _) => CommonScaffold(
-      key: widget.scaffoldKey,
-      title: context.tr('设置', 'Settings'),
-      searchInBar: true,
-      searchState: AppBarSearchState(
-        onSearch: (v) => setState(() => query = v),
-      ),
-      body: AppList(
-        key: const PageStorageKey('settings'),
-        children: [
-          if (query.isEmpty)
-            for (final section in _sections.entries)
-              Column(
-                children: [
-                  ListHeader(
-                    title: localizedLabel(context, section.key),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                  ),
-                  generateGroup([
-                    for (final group in section.value)
-                      ListItem.open(
-                        minTileHeight: 48,
-                        leading: GlyphIcon(switch (group) {
-                          '外观与交互' => AppGlyphs.palette,
-                          '网络与登录' => AppGlyphs.wifi,
-                          '引擎与高级' => AppGlyphs.wrench,
-                          _ => AppGlyphs.sliders,
-                        }),
-                        title: Text(localizedLabel(context, group)),
-                        widget: SettingsGroupPage(api: widget.api, group: group),
-                      ),
-                  ]),
-                ],
-              )
-          else
-            generateSection(
-              items: [
-                for (final group in settingGroups.entries)
-                  for (final spec in group.value)
-                    if (matchesSetting(query, group.key, spec.title))
-                      ListItem.open(
-                        title: Text(localizedLabel(context, spec.title)),
-                        subtitle: Text(localizedLabel(context, group.key)),
-                        widget: SettingsGroupPage(
-                          api: widget.api,
-                          group: group.key,
-                          focusKey: spec.key,
-                        ),
-                      ),
-              ],
-            ),
-          if (query.isEmpty)
-            Column(
-              children: [
-                ListHeader(
-                  title: localizedLabel(context, '关于'),
-                  padding: const EdgeInsets.symmetric(horizontal: 16),
-                ),
-                generateGroup([
-                  ListItem.open(
-                    minTileHeight: 48,
-                    leading: const GlyphIcon(AppGlyphs.info),
-                    title: Text(context.tr('关于与开源', 'About & Open Source')),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      spacing: 4,
-                      children: [
-                        Text(
-                          config.text('appVersion', '1.6.3'),
-                          style: AppTextStyle.footnote.of(context).copyWith(
-                            color: context.colorScheme.onSurfaceVariant,
-                          ),
-                        ),
-                        const GlyphIcon(AppGlyphs.chevronForward),
-                      ],
-                    ),
-                    widget: AboutPage(
-                      api: widget.api,
-                      version: config.text('appVersion', '1.6.3'),
-                    ),
-                  ),
-                ]),
-              ],
-            )
-          else
-            generateSection(
-              items: [
+    builder: (context, config, _) {
+      final results = [
+        if (query.isNotEmpty)
+          for (final group in _sections.values.expand((groups) => groups))
+            for (final spec in [
+              ...settingGroups[group]!,
+              ...?_extraSearch[group],
+            ])
+              if (matchesSetting(
+                query,
+                group,
+                spec.title,
+                keywords: _aliases[spec.key],
+              ))
                 ListItem.open(
-                  minTileHeight: 48,
-                  leading: const GlyphIcon(AppGlyphs.info),
-                  title: Text(context.tr('关于与开源', 'About & Open Source')),
-                  trailing: Text(config.text('appVersion', '1.6.3')),
-                  widget: AboutPage(
-                    api: widget.api,
-                    version: config.text('appVersion', '1.6.3'),
-                  ),
+                  title: Text(localizedLabel(context, spec.title)),
+                  subtitle: Text(localizedLabel(context, group)),
+                  widget: destination(group, config, spec.key),
                 ),
-              ],
-            ),
-        ],
-      ),
-    ),
+      ];
+      return CommonScaffold(
+        key: widget.scaffoldKey,
+        title: context.tr('设置', 'Settings'),
+        searchInBar: true,
+        searchState: AppBarSearchState(
+          onSearch: (v) => setState(() => query = v.trim()),
+        ),
+        body: _SettingsList(
+          key: PageStorageKey(query.isEmpty ? 'settings' : 'settings-search'),
+          children: [
+            if (query.isEmpty)
+              for (final section in _sections.entries)
+                Column(
+                  children: [
+                    ListHeader(
+                      title: localizedLabel(context, section.key),
+                      padding: const EdgeInsets.symmetric(horizontal: 16),
+                    ),
+                    generateGroup([
+                      for (final group in section.value)
+                        homeRow(context, group, config),
+                    ]),
+                  ],
+                )
+            else if (results.isNotEmpty)
+              generateSection(items: results)
+            else
+              Center(
+                child: Text(context.tr('没有匹配的设置', 'No matching settings')),
+              ),
+          ],
+        ),
+      );
+    },
   );
 }
+
+const _folder = Glyph([
+  GlyphPolyline([
+    GlyphVertex(3, 5, 1.5),
+    GlyphVertex(10, 5, 1),
+    GlyphVertex(12, 7, 1),
+    GlyphVertex(21, 7, 1.5),
+    GlyphVertex(21, 19, 1.5),
+    GlyphVertex(3, 19, 1.5),
+  ], closed: true),
+  GlyphPolyline([
+    GlyphVertex(3, 10),
+    GlyphVertex(21, 10),
+  ], role: GlyphRole.detail),
+]);
+const _captions = Glyph([
+  GlyphBox(2.5, 5, 21.5, 19, 3),
+  GlyphPolyline([GlyphVertex(6, 12), GlyphVertex(9, 12)]),
+  GlyphPolyline([GlyphVertex(12, 12), GlyphVertex(18, 12)]),
+  GlyphPolyline([GlyphVertex(6, 15), GlyphVertex(13, 15)]),
+  GlyphPolyline([GlyphVertex(16, 15), GlyphVertex(18, 15)]),
+]);
+const _bell = Glyph([
+  GlyphPolyline([GlyphVertex(12, 3), GlyphVertex(12, 4.5)]),
+  GlyphPolyline([
+    GlyphVertex(4, 17, 1),
+    GlyphVertex(6, 14, 1),
+    GlyphVertex(6.5, 4.5, 5.5),
+    GlyphVertex(17.5, 4.5, 5.5),
+    GlyphVertex(18, 14, 1),
+    GlyphVertex(20, 17, 1),
+  ], closed: true),
+  GlyphPolyline([
+    GlyphVertex(10, 20),
+    GlyphVertex(12, 21, 2),
+    GlyphVertex(14, 20),
+  ]),
+]);
+
+const _extraSearch = {
+  '外观与交互': [SettingSpec('resetColors', '恢复默认颜色', 'action')],
+  '存储与文件': [
+    SettingSpec('storageStats', '存储空间', 'action'),
+    SettingSpec('exportPrivateDownloads', '迁移下载文件至公共目录', 'action'),
+    SettingSpec('cleanTempFiles', '清理临时文件与缓存', 'action'),
+  ],
+};
+
+const _aliases = {
+  'wifiOnly': '流量 移动数据 网络限制 无线网络 wlan',
+  'mobileDataWarnMb': '流量 移动数据 移动网络大文件提醒 mobile data',
+  'maxConcurrent': '并发 线程 任务数量 parallel concurrency',
+  'rateLimit': '带宽 bandwidth',
+  'shareMode': '系统分享方式 直下 接收链接 快捷确认 自动解析 share',
+  'romKeepAliveGuide': '防杀 省电 电池 自启动 battery',
+  'persistentProgress': '常驻进度通知 persistent',
+  'notifyOnComplete': '下载完成通知 失败 取消',
+  'subtitleDownload': '自动下载字幕 外挂字幕 sidecar',
+  'defaultFormat': 'mp3 mp4 flac webm mkv',
+  'defaultContentType': '视频 音频 字幕 audio video',
+  'appLanguage': '应用语言',
+  'clearCookies': 'cookie 退出登录 sign out',
+  'exportDiagnostics': '日志 反馈 logs',
+  'appUpdate': '应用版本 更新通道 稳定版 测试版 version channel',
+  'licenses': '许可证 免责声明 致谢 license disclaimer',
+  'feedback': 'github 仓库 issues',
+  'storageMode': '路径 文件夹 相册 目录 folder path',
+  'cleanTempFiles': '释放空间 cache',
+  'exportBackup': '历史 隐私与安全',
+  'importBackup': '历史 数据迁移 migration',
+  'dynamicColor': '使用系统动态取色',
+  'pureBlack': '纯黑背景',
+};
 
 class SettingsGroupPage extends StatefulWidget {
   const SettingsGroupPage({
@@ -376,9 +472,24 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
   final target = GlobalKey();
   late bool advancedExpanded = widget.focusKey == 'ytDlpArgs';
   bool revealed = false;
-  List<Data> loginSites = const [];
   Data? stats;
   Data? sibling;
+  String? engineVersion;
+  bool? batteryUnrestricted;
+
+  Future<void> refreshStatus() async {
+    if (widget.group == '下载引擎') {
+      final version = await perform(context, () => widget.api.call<String>('engineVersion'));
+      if (mounted) setState(() => engineVersion = version);
+    } else if (widget.group == '通知与后台') {
+      final data = await perform(context, () => widget.api.call<Object?>('romKeepAliveGuide'));
+      final unrestricted = dataOf(data)['ignoringBatteryOptimizations'];
+      if (mounted && unrestricted is bool) {
+        setState(() => batteryUnrestricted = unrestricted);
+      }
+    }
+  }
+
   bool working = false;
 
   Future<void> refreshStorage() async {
@@ -394,24 +505,28 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
     if (exportFiles && stats != null && stats!.number('privateCount') == 0) {
       showAppNotice(
         context,
-        context.tr('应用目录中没有需要导出的文件', 'No files in the app folder to export'),
+        context.tr('应用目录中没有需要迁移的文件', 'No files in the app folder to move'),
         glyph: AppGlyphs.info,
       );
       return;
     }
     final accepted = await confirm(
       context,
-      exportFiles ? context.tr('导出旧文件？', 'Export existing files?') : context.tr('清理临时文件与缓存？', 'Clear temporary files and cache?'),
+      exportFiles
+          ? context.tr('迁移下载文件？', 'Move downloads?')
+          : context.tr('清理临时文件与缓存？', 'Clear temporary files and cache?'),
       exportFiles
           ? context.tr(
-            '将应用目录中的媒体移到公共目录。同名文件会自动重命名，导出成功后删除应用内副本。',
-            'Move media from the app folder to public storage. Conflicting names will be renamed automatically. App copies are deleted after successful export.',
-          )
+              '将应用目录中的媒体移到公共目录。同名文件会自动重命名，迁移成功后删除应用内副本。',
+              'Move media from the app folder to public storage. Conflicting names will be renamed automatically. App copies are deleted after a successful move.',
+            )
           : context.tr(
-            '清除缩略图和已移出队列的临时文件。下载中和已暂停的任务会保留。',
-            'Clear thumbnails and temporary files for tasks removed from the queue. Active and paused downloads will be kept.',
-          ),
-      accept: exportFiles ? context.tr('导出', 'Export') : context.tr('清理', 'Clear'),
+              '清除缩略图和已移出队列的临时文件。下载中和已暂停的任务会保留。',
+              'Clear thumbnails and temporary files for tasks removed from the queue. Active and paused downloads will be kept.',
+            ),
+      accept: exportFiles
+          ? context.tr('迁移', 'Move')
+          : context.tr('清理', 'Clear'),
     );
     if (!mounted || !accepted) return;
     setState(() => working = true);
@@ -430,9 +545,9 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
       final message = exportFiles
           ? context.tr(
               '已迁移 ${data.number('count')} 个文件，共 $size'
-              '${retained > 0 ? '，另有 $retained 个副本未能删除' : ''}',
+                  '${retained > 0 ? '，另有 $retained 个副本未能删除' : ''}',
               'Moved ${counted(data.number('count'), 'file')} ($size)'
-              '${retained > 0 ? ' · Could not delete $retained original copies' : ''}',
+                  '${retained > 0 ? ' · Could not delete $retained original copies' : ''}',
             )
           : context.tr('已释放 $size', 'Freed $size');
       if (!exportFiles) widget.api.clearThumbnailCache();
@@ -482,21 +597,22 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
         ),
       ),
       generateSection(
-        title: context.tr('目录与重名', 'Folders & conflicts'),
+        title: context.tr('文件管理', 'File management'),
         items: [
           for (final item in settingGroups['存储与文件']!.skip(1))
-            if (item.key != 'defaultDirectory' || selected == 'private')
+            if (item.key != 'defaultDirectory' ||
+                selected == 'private' ||
+                item.key == widget.focusKey)
               _SettingRow(
                 key: item.key == widget.focusKey ? target : null,
                 api: widget.api,
                 spec: item,
                 config: config,
-                loginWarning: loginWarning,
-                refreshCredentials: refreshCredentials,
               ),
         ],
       ),
       SurfaceCard(
+        key: widget.focusKey == 'storageStats' ? target : null,
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -553,17 +669,20 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
       generateSection(
         items: [
           ListItem(
+            key: widget.focusKey == 'exportPrivateDownloads' ? target : null,
             leading: const GlyphIcon(AppGlyphs.export),
-            title: Text(context.tr(
-              '导出应用目录中的旧文件到公共相册',
-              'Export existing app files to the public gallery',
-            )),
+            title: Text(
+              context.tr('迁移下载文件至公共目录', 'Move downloads to public storage'),
+            ),
             trailing: const GlyphIcon(AppGlyphs.chevronForward),
             onTap: working ? null : () => manageStorage(true),
           ),
           ListItem(
+            key: widget.focusKey == 'cleanTempFiles' ? target : null,
             leading: const GlyphIcon(AppGlyphs.delete),
-            title: Text(context.tr('清理临时文件与缓存', 'Clear temporary files and cache')),
+            title: Text(
+              context.tr('清理临时文件与缓存', 'Clear temporary files and cache'),
+            ),
             trailing: const GlyphIcon(AppGlyphs.chevronForward),
             onTap: working ? null : () => manageStorage(false),
           ),
@@ -575,35 +694,133 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
   @override
   void initState() {
     super.initState();
-    if (widget.group == '网络与登录') refreshCredentials();
+    refreshStatus();
     if (widget.group == '存储与文件') refreshStorage();
-    if (widget.group == '隐私与安全') {
+    if (widget.group == '隐私与备份') {
       inspectSibling(widget.api).then((info) {
         if (mounted && info != null) setState(() => sibling = info);
       });
     }
   }
 
-  Future<void> refreshCredentials() async {
-    final result = await perform(
-      context,
-      () => widget.api.call<Object?>('loginSites'),
-    );
-    if (!mounted) return;
-    setState(() => loginSites = rowsOf(result));
-  }
-
-  String? get loginWarning {
-    int count(String status) =>
-        loginSites.where((row) => row.text('status') == status).length;
-    final warning = [
-      if (count('expired') > 0) context.tr('${count('expired')} 个已过期', '${count('expired')} expired'),
-      if (count('expiring') > 0) context.tr(
-        '${count('expiring')} 个即将到期',
-        '${count('expiring')} expiring soon',
-      ),
-    ].join(' · ');
-    return warning.isEmpty ? null : warning;
+  List<Widget> sections(BuildContext context, Data config) {
+    final groups = <String?, List<Widget>>{};
+    String? heading;
+    for (final spec in settingGroups[widget.group]!) {
+      heading = spec.section ?? heading;
+      final items = groups.putIfAbsent(heading, () => []);
+      if (spec.key == 'importBackup' && sibling != null) continue;
+      if (['proxyUrl', 'proxyType'].contains(spec.key) &&
+          !config.flag('proxyEnabled') &&
+          spec.key != widget.focusKey) {
+        continue;
+      }
+      if (spec.kind == 'engine') {
+        final version = engineVersion;
+        items.add(ListItem(
+          key: widget.focusKey == spec.key ? target : null,
+          title: Text(localizedLabel(context, spec.title)),
+          subtitle: Text(version == null || version == '未知' || version.isEmpty
+              ? localizedLabel(context, '查看版本、检查更新')
+              : context.tr('当前版本 $version', 'Current version $version')),
+          trailing: const GlyphIcon(AppGlyphs.chevronForward),
+          onTap: () async {
+            await checkEngineUpdate(context, widget.api);
+            if (mounted) await refreshStatus();
+          },
+        ));
+        continue;
+      }
+      if (spec.kind == 'guide') {
+        items.add(ListItem.open(
+          key: widget.focusKey == spec.key ? target : null,
+          title: Text(localizedLabel(context, spec.title)),
+          subtitle: Text(switch (batteryUnrestricted) {
+            true => context.tr('已不受电池优化限制', 'Battery optimization is off for this app'),
+            false => context.tr('可能受系统省电限制', 'Battery saver may restrict this app'),
+            null => context.tr('查看电池优化状态和本机后台设置步骤', 'Check battery optimization and background settings for this device'),
+          }),
+          widget: _KeepAlivePage(api: widget.api),
+          onChanged: (_) {
+            if (mounted) refreshStatus();
+          },
+        ));
+        continue;
+      }
+      if (spec.key == 'ytDlpArgs') {
+        items.add(
+          Semantics(
+            expanded: advancedExpanded,
+            child: ListItem(
+              title: Text(context.tr('高级参数', 'Advanced arguments')),
+              trailing: AnimatedRotation(
+                turns: advancedExpanded ? .25 : 0,
+                duration: context.motionDuration(
+                  const Duration(milliseconds: 180),
+                ),
+                child: const GlyphIcon(AppGlyphs.chevronForward),
+              ),
+              onTap: () => setState(() => advancedExpanded = !advancedExpanded),
+            ),
+          ),
+        );
+        if (!advancedExpanded) continue;
+      }
+      items.add(
+        _SettingRow(
+          key: spec.key == widget.focusKey ? target : null,
+          api: widget.api,
+          spec: spec,
+          config: config,
+        ),
+      );
+    }
+    return [
+      for (final group in groups.entries)
+        generateSection(
+          title: group.key == null ? null : localizedLabel(context, group.key!),
+          items: group.value,
+          footer: switch (group.key ?? widget.group) {
+            '默认下载选项' => context.tr(
+              '抖音高清优先最高可达 4K。极速优先通常最高 720p，可在新建任务时单次切换高清解析。图集与实况图不受影响。',
+              'Douyin quality mode supports up to 4K. Fast mode usually tops out at 720p. Retry in HD for individual videos. Galleries and Live Photos are unaffected.',
+            ),
+            '备份与恢复' => backupNoticeFor(context),
+            '隐私' => context.tr(
+              '关闭历史记录仅影响新任务，已有记录与文件会保留。',
+              'Turning history off keeps existing records and files.',
+            ),
+            '网络代理' => context.tr(
+              '国内站点和相关 CDN 按现有规则直连。',
+              'Chinese sites and their CDNs connect directly under the current rules.',
+            ),
+            '字幕' => context.tr(
+              '选择「视频＋字幕」时生效。不嵌入时，字幕将单独保存。',
+              'Applies to Video + subtitles. Without embedding, subtitles are saved separately.',
+            ),
+            _ => null,
+          },
+        ),
+      if (widget.group == '字幕')
+        generateSection(
+          items: [
+            ListItem.open(
+              title: Text(localizedLabel(context, '默认下载内容')),
+              subtitle: Text(
+                localizedLabel(
+                  context,
+                  settingValue(settingGroups['下载偏好']!.first, config),
+                ),
+              ),
+              widget: SettingsGroupPage(
+                api: widget.api,
+                group: '下载偏好',
+                focusKey: 'defaultContentType',
+              ),
+            ),
+          ],
+        ),
+    ];
   }
 
   @override
@@ -629,87 +846,39 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
             }
             return CommonScaffold(
               title: localizedLabel(context, widget.group),
-              body: AppList(
+              body: _SettingsList(
                 children: [
                   if (sibling case final info?)
                     PackageMigrationCard(
                       key: widget.focusKey == 'importBackup' ? target : null,
                       api: widget.api,
                       info: info,
-                      actionLabel: localizedLabel(context, '从备份恢复设置与历史'),
+                      actionLabel: localizedLabel(context, '从备份恢复'),
                     ),
-                  if (widget.group == '存储与文件')
-                    ...storageSections(config)
-                  else
-                    generateSection(
-                      items: [
-                        for (final spec in settingGroups[widget.group]!) ...[
-                          if (spec.key == 'ytDlpArgs')
-                            Semantics(
-                              expanded: advancedExpanded,
-                              child: ListItem(
-                                title: Text(context.tr('高级参数', 'Advanced arguments')),
-                                trailing: AnimatedRotation(
-                                  turns: advancedExpanded ? .25 : 0,
-                                  duration: context.motionDuration(
-                                    const Duration(milliseconds: 180),
-                                  ),
-                                  child: const GlyphIcon(AppGlyphs.chevronForward),
-                                ),
-                                onTap: () => setState(
-                                  () => advancedExpanded = !advancedExpanded,
-                                ),
-                              ),
-                            ),
-                          if ((spec.key != 'importBackup' || sibling == null) &&
-                              (spec.key != 'ytDlpArgs' || advancedExpanded) &&
-                              (spec.key != 'defaultDirectory' ||
-                                  config.text('storageMode') == 'private') &&
-                              (!['proxyUrl', 'proxyType'].contains(spec.key) ||
-                                  config.flag('proxyEnabled') ||
-                                  spec.key == widget.focusKey))
-                            _SettingRow(
-                              key: spec.key == widget.focusKey ? target : null,
-                              api: widget.api,
-                              spec: spec,
-                              config: config,
-                              loginWarning: loginWarning,
-                              refreshCredentials: refreshCredentials,
-                            ),
-                        ],
-                      ],
-                      footer: widget.group == '隐私与安全' ? backupNoticeFor(context) : null,
-                    ),
-                  if (widget.group == '隐私与安全')
-                    SurfaceCard(
-                      child: Text(
-                        context.tr(
-                          '关闭自动识别后仍可手动粘贴。关闭历史记录只影响新记录，已有历史和下载文件会保留。',
-                          'You can still paste links manually when detection is off. Turning off history only affects new entries. Existing history and downloaded files are kept.',
-                        ),
-                      ),
-                    ),
-                  if (widget.group == '网络与登录')
-                    SurfaceCard(
-                      child: Text(context.tr(
-                        '国内站点和相关 CDN 按现有规则直连；Cookie 只保存在本机。',
-                        'Chinese sites and their CDNs use direct connections under the current rules. Cookies stay on this device.',
-                      )),
-                    ),
-                  if (widget.group == '引擎与高级')
-                    SurfaceCard(
-                      child: Text(
-                        context.tr(
-                          '抖音「高清优先」走桌面网页获取最高 4K；「极速优先」约 1 秒出结果但通常最高 720p，解析后可在新建面板单次切换高清重解析。抖音图集与实况图不受影响。',
-                          'For Douyin videos, quality mode uses the desktop site for up to 4K. Fast mode usually takes about a second and is limited to 720p. You can retry in HD for individual links. Galleries and Live Photos are unaffected.',
-                        ),
-                      ),
-                    ),
+                  ...(widget.group == '存储与文件'
+                      ? storageSections(config)
+                      : sections(context, config)),
                 ],
               ),
             );
           },
         );
+}
+
+// Search targets must exist on the first frame, even when below the viewport.
+class _SettingsList extends StatelessWidget {
+  const _SettingsList({super.key, required this.children});
+  final List<Widget> children;
+  @override
+  Widget build(BuildContext context) => AppList(
+    children: [
+      Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 10,
+        children: children,
+      ),
+    ],
+  );
 }
 
 class _SettingRow extends StatelessWidget {
@@ -718,11 +887,7 @@ class _SettingRow extends StatelessWidget {
     required this.api,
     required this.spec,
     required this.config,
-    required this.loginWarning,
-    required this.refreshCredentials,
   });
-  final String? loginWarning;
-  final VoidCallback refreshCredentials;
   final NativeApi api;
   final SettingSpec spec;
   final Data config;
@@ -745,26 +910,12 @@ class _SettingRow extends StatelessWidget {
       if (context.mounted && copied == true) {
         showAppNotice(
           context,
-          context.tr('脱敏诊断信息已复制到剪贴板', 'Redacted diagnostics copied to clipboard'),
+          context.tr(
+            '脱敏诊断信息已复制到剪贴板',
+            'Redacted diagnostics copied to clipboard',
+          ),
         );
       }
-    } else if (spec.kind == 'action') {
-      if (await confirm(
-            context,
-            context.tr('清除 Cookie？', 'Clear cookies?'),
-            context.tr(
-              '将清除所有站点的登录凭证，不影响已下载文件。',
-              'This clears credentials for all sites. Downloaded files are kept.',
-            ),
-            accept: context.tr('清除', 'Clear'),
-            destructive: true,
-          ) &&
-          context.mounted) {
-        await perform(context, () => api.call<Object?>('clearCookies'));
-        if (context.mounted) refreshCredentials();
-      }
-    } else if (spec.kind == 'engine') {
-      await checkEngineUpdate(context, api);
     } else {
       final value = await showFormSheet<String>(
         context: context,
@@ -792,60 +943,100 @@ class _SettingRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final title = Text(localizedLabel(context, spec.title));
+    final audio = isAudioContent(config.text('defaultContentType'));
+    final reason = switch (spec.key) {
+      'mobileDataWarnMb' when config.flag('wifiOnly') => context.tr(
+        '仅 Wi-Fi 下载开启时不提醒',
+        'Disabled while Wi-Fi only is on',
+      ),
+      'defaultQuality' when audio => context.tr(
+        '仅下载视频时生效',
+        'Applies to videos only',
+      ),
+      'defaultDirectory' when config.text('storageMode') != 'private' =>
+        context.tr('请选择应用专属目录后设置', 'Choose App folder to edit this path'),
+      'subtitleDownload' when !config.flag('subtitleEmbed', true) => context.tr(
+        '未嵌入时始终单独保存',
+        'Always saved separately without embedding',
+      ),
+      _ => null,
+    };
+    if (reason != null) {
+      return Semantics(
+        enabled: false,
+        child: Opacity(
+          opacity: .6,
+          child: ListItem(
+            title: title,
+            subtitle: Text(reason),
+            color: context.colorScheme.onSurfaceVariant,
+            trailing: spec.kind == 'choice'
+                ? Text(localizedLabel(context, settingValue(spec, config)))
+                : null,
+          ),
+        ),
+      );
+    }
     if (spec.kind == 'bool') {
+      final hint = switch (spec.key) {
+        'clipboardAutoDetect' => context.tr(
+          '打开新建下载面板时读取剪贴板中的链接',
+          'Read links from the clipboard when opening a new task',
+        ),
+        'persistentProgress' => context.tr(
+          '关闭后仍保留后台下载通知，隐藏文件名、进度和速度',
+          'When off, the background notification omits filenames, progress and speed',
+        ),
+        'notifyOnComplete' => context.tr(
+          '下载完成、失败或取消时通知',
+          'Notify on completion, failure or cancellation',
+        ),
+        'wifiOnly' => context.tr(
+          '断开 Wi-Fi 时暂停下载，计费 Wi-Fi 也可下载',
+          'Pause off Wi-Fi. Metered Wi-Fi is allowed.',
+        ),
+        _ => null,
+      };
       return ListItem.toggle(
-        title: Text(localizedLabel(context, spec.title)),
+        title: title,
+        subtitle: hint == null ? null : Text(hint),
         value: spec.enabled(config),
         onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
       );
     }
     if (spec.kind == 'choice') {
-      final value = spec.key == 'mobileDataWarnMb'
-          ? config.number(spec.key, 100)
-          : config[spec.key];
-      final selected = spec.choices.firstWhere(
+      final value = settingSelection(spec, config);
+      final choices = <(Object, String)>[
+        if (spec.key == 'defaultFormat')
+          ...(audio ? audioFormats : videoFormats)
+        else
+          ...spec.choices,
+        if (spec.key == 'mobileDataWarnMb' &&
+            value is int &&
+            value > 0 &&
+            !spec.choices.any((c) => c.$1 == value))
+          (value, '$value MB'),
+      ];
+      final index = choices.indexWhere(
         (c) => c.$1.toString() == value?.toString(),
-        orElse: () => spec.choices.first,
       );
+      final selected = choices[index < 0 ? 0 : index];
       return ListItem<Object>.options(
-        title: Text(localizedLabel(context, spec.title)),
+        title: title,
         value: selected.$1,
-        options: spec.choices.map((c) => c.$1).toList(),
-        textBuilder: (v) => localizedLabel(
-          context,
-          spec.choices.firstWhere((c) => c.$1 == v).$2,
-        ),
+        options: choices.map((c) => c.$1).toList(),
+        textBuilder: (v) =>
+            localizedLabel(context, choices.firstWhere((c) => c.$1 == v).$2),
         onChanged: (v) => perform(context, () => api.setSetting(spec.key, v)),
-      );
-    }
-    if (spec.kind == 'guide') {
-      return ListItem.open(
-        title: Text(localizedLabel(context, spec.title)),
-        subtitle: Text(context.tr(
-          '查看电池优化状态和本机后台设置步骤',
-          'Check battery optimization and background settings for this device',
-        )),
-        widget: _KeepAlivePage(api: api),
-      );
-    }
-    if (spec.kind == 'login') {
-      return ListItem.open(
-        title: Text(localizedLabel(context, spec.title)),
-        subtitle: Text(
-          loginWarning ?? localizedLabel(context, settingValue(spec, config)),
-          style: loginWarning == null
-              ? null
-              : TextStyle(color: context.colorScheme.error),
-        ),
-        widget: LoginPickerPage(api: api),
-        onChanged: (_) => refreshCredentials(),
       );
     }
     return ListItem(
       title: Text(localizedLabel(context, spec.title)),
       subtitle: Text(
         config.text(spec.key).isNotEmpty &&
-                const ['input', 'multiline', 'number'].contains(spec.kind)
+                const ['input', 'multiline', 'number'].contains(spec.kind) &&
+                spec.key != 'rateLimit'
             ? config.text(spec.key)
             : localizedLabel(context, settingValue(spec, config)),
         maxLines: 1,
@@ -905,7 +1096,7 @@ class _KeepAlivePageState extends State<_KeepAlivePage> with WidgetsBindingObser
     final data = guide;
     final guideText = backgroundGuideFor(context, data ?? const {});
     return CommonScaffold(
-      title: localizedLabel(context, '后台运行与防杀引导'),
+      title: localizedLabel(context, '后台运行设置'),
       body: AppList(
         children: [
           if (data == null)
@@ -1244,7 +1435,7 @@ class _AppUpdateCard extends StatelessWidget {
               ],
               FilledButton(
                 onPressed: busy ? null : check,
-                child: Text(busy ? context.tr('正在检查…', 'Checking…') : context.tr('检查应用更新', 'Check for updates')),
+                child: Text(busy ? context.tr('正在检查…', 'Checking…') : context.tr('检查应用更新', 'Check app updates')),
               ),
             ],
             if (status == 'available' || status == 'ready' || status == 'error') ...[
@@ -1254,7 +1445,7 @@ class _AppUpdateCard extends StatelessWidget {
                 spacing: 8,
                 children: [
                   if (status != 'error')
-                    TextButton(onPressed: check, child: Text(context.tr('检查应用更新', 'Check for updates'))),
+                    TextButton(onPressed: check, child: Text(context.tr('检查应用更新', 'Check app updates'))),
                   _projectLink(
                     context,
                     api,
@@ -1271,51 +1462,91 @@ class _AppUpdateCard extends StatelessWidget {
   );
 }
 
-class AboutPage extends StatelessWidget {
-  const AboutPage({super.key, this.api, this.version = '1.6.3'});
+class AboutPage extends StatefulWidget {
+  const AboutPage({super.key, this.api, this.version = '1.6.3', this.focusKey});
+  final String? focusKey;
   final NativeApi? api;
   final String version;
   @override
+  State<AboutPage> createState() => _AboutPageState();
+}
+
+class _AboutPageState extends State<AboutPage> {
+  final target = GlobalKey();
+  @override
+  void initState() {
+    super.initState();
+    if (widget.focusKey != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final context = target.currentContext;
+        if (context != null) Scrollable.ensureVisible(context, alignment: .2);
+      });
+    }
+  }
+
+  @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: context.tr('关于与开源', 'About & Open Source'),
-    body: AppList(
+    title: localizedLabel(context, '关于与反馈'),
+    body: _SettingsList(
       children: [
-        if (api case final native?) ...[
-          _AppUpdateCard(api: native, version: version),
-          SurfaceCard(
-            onTap: () => checkEngineUpdate(context, native),
-            child: Row(
+        if (widget.api case final native?) ...[
+          _AppUpdateCard(api: native, version: widget.version),
+          ListHeader(title: context.tr('帮助与反馈', 'Help & feedback')),
+          KeyedSubtree(
+            key: widget.focusKey == 'feedback' ? target : null,
+            child: Wrap(
               spacing: 8,
               children: [
-                Expanded(child: Text(context.tr('下载引擎（yt-dlp）', 'Download engine (yt-dlp)'))),
-                Text(
-                  context.tr('检查更新', 'Engine updates'),
-                  style: AppTextStyle.footnote
-                      .of(context)
-                      .copyWith(color: context.colorScheme.onSurfaceVariant),
+                _projectLink(
+                  context,
+                  native,
+                  localizedLabel(context, '问题反馈'),
+                  '$_repository/issues',
                 ),
-                const GlyphIcon(AppGlyphs.chevronForward),
+                _projectLink(
+                  context,
+                  native,
+                  context.tr('GitHub 仓库', 'GitHub repository'),
+                  _repository,
+                ),
               ],
             ),
           ),
+          generateGroup([
+            _SettingRow(
+              key: widget.focusKey == 'exportDiagnostics' ? target : null,
+              api: native,
+              spec: settingGroups['关于与反馈']!.firstWhere(
+                (s) => s.key == 'exportDiagnostics',
+              ),
+              config: native.settings.value,
+            ),
+          ]),
         ] else
-          SurfaceCard(child: Text('Su Downloader $version')),
+          SurfaceCard(child: Text('Su Downloader ${widget.version}')),
+        ListHeader(
+          key: widget.focusKey == 'licenses' ? target : null,
+          title: localizedLabel(context, '开源与声明'),
+        ),
         SurfaceCard(
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Text(context.tr('免责声明', 'Disclaimer'), style: AppTextStyle.headline.of(context)),
+              Text(
+                context.tr('免责声明', 'Disclaimer'),
+                style: AppTextStyle.headline.of(context),
+              ),
               const SizedBox(height: 8),
               SelectableText(
                 context.tr(
                   '1. 本应用为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，与任何第三方平台均无隶属或合作关系。\n'
-                  '2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n'
-                  '3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n'
-                  '4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。',
+                      '2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n'
+                      '3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n'
+                      '4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。',
                   '1. Su Downloader is an open-source tool for managing local media downloads. It is intended for technical learning and lawful personal use. It is independent of third-party platforms.\n'
-                  '2. Only download content you own, have permission to download or are allowed to save by the platform. Do not infringe copyright, bypass DRM or paywalls, or violate platform terms or local laws.\n'
-                  '3. Credentials, cookies and download history are stored only on this device and are never uploaded to a server.\n'
-                  '4. This app is provided as is, without warranty. You are responsible for your use of the app and its consequences.',
+                      '2. Only download content you own, have permission to download or are allowed to save by the platform. Do not infringe copyright, bypass DRM or paywalls, or violate platform terms or local laws.\n'
+                      '3. Credentials, cookies and download history are stored only on this device and are never uploaded to a server.\n'
+                      '4. This app is provided as is, without warranty. You are responsible for your use of the app and its consequences.',
                 ),
               ),
             ],
@@ -1334,10 +1565,12 @@ class AboutPage extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 12),
-              Text(context.tr(
-                '本安卓改版按 GPL-3.0 提供。对应源码与构建脚本：',
-                'This Android adaptation is licensed under GPL-3.0. Source code and build scripts are available at',
-              )),
+              Text(
+                context.tr(
+                  '本安卓改版按 GPL-3.0 提供。对应源码与构建脚本：',
+                  'This Android adaptation is licensed under GPL-3.0. Source code and build scripts are available at',
+                ),
+              ),
               const SelectableText('https://github.com/Su457/Su-Downloader'),
               const SizedBox(height: 10),
               AppActionChip(
@@ -1345,35 +1578,28 @@ class AboutPage extends StatelessWidget {
                 onPressed: () => showLicensePage(
                   context: context,
                   applicationName: 'Su Downloader',
-                  applicationVersion: version,
+                  applicationVersion: widget.version,
                 ),
               ),
               const SizedBox(height: 12),
-              Text(context.tr('开源致谢', 'Open-source credits'), style: AppTextStyle.headline.of(context)),
+              Text(
+                context.tr('开源致谢', 'Open-source credits'),
+                style: AppTextStyle.headline.of(context),
+              ),
               const SizedBox(height: 8),
               Text(
                 context.tr(
                   '下载与封装 · yt-dlp、FFmpeg、youtubedl-android\n'
-                  '媒体处理 · AndroidX Media3、video-to-live-photo\n'
-                  '界面与配色 · FlClash、dynamic_color',
+                      '媒体处理 · AndroidX Media3、video-to-live-photo\n'
+                      '界面与配色 · FlClash、dynamic_color',
                   'Downloads and muxing · yt-dlp, FFmpeg, youtubedl-android\n'
-                  'Media processing · AndroidX Media3, video-to-live-photo\n'
-                  'Interface and colors · FlClash, dynamic_color',
+                      'Media processing · AndroidX Media3, video-to-live-photo\n'
+                      'Interface and colors · FlClash, dynamic_color',
                 ),
               ),
             ],
           ),
         ),
-        if (api case final native?)
-          SurfaceCard(
-            child: Wrap(
-              alignment: WrapAlignment.spaceEvenly,
-              children: [
-                _projectLink(context, native, context.tr('GitHub 仓库', 'GitHub repository'), _repository),
-                _projectLink(context, native, context.tr('问题反馈', 'Report an issue'), '$_repository/issues'),
-              ],
-            ),
-          ),
       ],
     ),
   );

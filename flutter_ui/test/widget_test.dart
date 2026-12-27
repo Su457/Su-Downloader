@@ -221,7 +221,7 @@ void main() {
     await tester.tap(find.text('应用专属目录'));
     await tester.pumpAndSettle();
     expect(api.calls.last.$2, {'key': 'storageMode', 'value': 'private'});
-    expect(find.text('导出应用目录中的旧文件到公共相册'), findsOneWidget);
+    expect(find.text('迁移下载文件至公共目录'), findsOneWidget);
     expect(find.text('清理临时文件与缓存'), findsOneWidget);
     expect(tester.takeException(), isNull);
   });
@@ -242,7 +242,7 @@ void main() {
     });
     expect(api.tasks.value.single.text('taskId'), 'new');
   });
-  testWidgets('settings shows all eight categories and opens short subpage', (
+  testWidgets('settings shows the main destinations and opens preferences', (
     tester,
   ) async {
     await openApp(tester, FakeApi());
@@ -253,10 +253,11 @@ void main() {
       '下载偏好',
       '存储与文件',
       '字幕',
-      '网络与登录',
+      '网络代理',
+      '账号与登录',
       '通知与后台',
-      '引擎与高级',
-      '隐私与安全',
+      '下载引擎',
+      '隐私与备份',
     ]) {
       expect(find.text(group), findsOneWidget);
     }
@@ -564,11 +565,11 @@ void main() {
     await openApp(tester, FakeApi());
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('关于与开源'));
+    await tester.ensureVisible(find.text('关于与反馈'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('关于与开源'));
+    await tester.tap(find.text('关于与反馈'));
     await tester.pumpAndSettle();
-    expect(find.text('关于与开源'), findsWidgets);
+    expect(find.text('关于与反馈'), findsWidgets);
     expect(find.text('免责声明'), findsOneWidget);
     expect(find.textContaining('仅用于技术学习与个人合法内容管理'), findsOneWidget);
     expect(find.text('FlClash'), findsOneWidget);
@@ -614,12 +615,12 @@ void main() {
     expect(posOf('应用专属目录'), ItemPosition.middle);
     expect(posOf('自定义目录'), ItemPosition.end);
 
-    await tester.ensureVisible(find.text('导出应用目录中的旧文件到公共相册'));
+    await tester.ensureVisible(find.text('迁移下载文件至公共目录'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('导出应用目录中的旧文件到公共相册'));
+    await tester.tap(find.text('迁移下载文件至公共目录'));
     await tester.pumpAndSettle();
     expect(api.calls.where((c) => c.$1 == 'exportPrivateDownloads'), isEmpty);
-    expect(find.text('应用目录中没有需要导出的文件'), findsOneWidget);
+    expect(find.text('应用目录中没有需要迁移的文件'), findsOneWidget);
     final snackBar = tester.widget<SnackBar>(find.byType(SnackBar));
     expect(snackBar.behavior, SnackBarBehavior.floating);
   });

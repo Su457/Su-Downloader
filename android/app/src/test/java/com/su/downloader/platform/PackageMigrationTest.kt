@@ -17,7 +17,7 @@ class PackageMigrationTest {
         assertEquals(preview, info.siblingPackage)
         assertEquals("Su Downloader 预览版", info.siblingLabel)
         assertEquals("1.6.3", info.versionName)
-        assertTrue(info.guidance.contains("设置 → 隐私与安全"))
+        assertTrue(info.guidance.contains("设置 → 隐私与备份"))
     }
 
     @Test fun previewDetectsRelease() {

@@ -5,7 +5,12 @@ import 'package:flutter/services.dart';
 import '../app_widgets.dart';
 
 class LoginPickerPage extends StatefulWidget {
-  const LoginPickerPage({super.key, required this.api});
+  const LoginPickerPage({
+    super.key,
+    required this.api,
+    this.focusClear = false,
+  });
+  final bool focusClear;
   final NativeApi api;
   @override
   State<LoginPickerPage> createState() => _LoginPickerPageState();
@@ -15,8 +20,11 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
   List<Data> sites = [];
   bool busy = true;
   final custom = TextEditingController();
+  final scroll = ScrollController();
+  bool revealed = false;
   @override
   void dispose() {
+    scroll.dispose();
     custom.dispose();
     super.dispose();
   }
@@ -38,6 +46,48 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
       if (result != null) sites = rowsOf(result);
       busy = false;
     });
+    if (widget.focusClear && !revealed) {
+      revealed = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && scroll.hasClients) {
+          scroll.jumpTo(scroll.position.maxScrollExtent);
+        }
+      });
+    }
+  }
+
+  Future<void> clearAll() async {
+    if (!await confirm(
+          context,
+          context.tr('清除所有登录凭证？', 'Clear all sign-in credentials?'),
+          context.tr(
+            '将清除所有站点的本机凭证，并尝试退出内置浏览器中的登录。已下载文件会保留。',
+            'Clear all local credentials and try to sign out in the built-in browser. Downloaded files will be kept.',
+          ),
+          accept: context.tr('清除', 'Clear'),
+          destructive: true,
+        ) ||
+        !mounted) {
+      return;
+    }
+    setState(() => busy = true);
+    await perform(context, () => widget.api.call<Object?>('clearCookies'));
+    if (mounted) await load();
+  }
+
+  String? get loginWarning {
+    int count(String status) =>
+        sites.where((row) => row.text('status') == status).length;
+    final messages = [
+      if (count('expired') > 0)
+        context.tr('${count('expired')} 个已过期', '${count('expired')} expired'),
+      if (count('expiring') > 0)
+        context.tr(
+          '${count('expiring')} 个即将到期',
+          '${count('expiring')} expiring soon',
+        ),
+    ];
+    return messages.isEmpty ? null : messages.join(' · ');
   }
 
   Future<void> openSite(Data site) async {
@@ -63,7 +113,9 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
     setState(() => busy = true);
     final complete = await perform(
       context,
-      () => widget.api.call<bool>('clearSiteCookies', {'site': site.text('name')}),
+      () => widget.api.call<bool>('clearSiteCookies', {
+        'site': site.text('name'),
+      }),
     );
     if (!mounted) return;
     if (complete != null) {
@@ -83,7 +135,7 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
 
   @override
   Widget build(BuildContext context) => CommonScaffold(
-    title: context.tr('登录账号', 'Sign in'),
+    title: localizedLabel(context, '账号与登录'),
     iconActions: [
       IconButtonData(
         glyph: AppGlyphs.refresh,
@@ -91,79 +143,125 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
         onPressed: busy ? null : load,
       ),
     ],
-    body: AppList(
-      children: [
-        SurfaceCard(
-          child: Row(
-            spacing: 12,
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: custom,
-                  keyboardType: TextInputType.url,
-                  decoration: InputDecoration(
-                    labelText: context.tr('自定义站点', 'Custom site'),
-                    hintText: 'https://example.com',
+    body: Builder(
+      builder: (context) => SingleChildScrollView(
+        controller: scroll,
+        keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+        padding: EdgeInsets.fromLTRB(
+          16,
+          context.contentTopPadding,
+          16,
+          24 + context.bottomInset,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          spacing: 10,
+          children: [
+            if (loginWarning case final message?)
+              Text(
+                message,
+                style: AppTextStyle.footnote
+                    .of(context)
+                    .copyWith(color: context.colorScheme.error),
+              ),
+            SurfaceCard(
+              child: Row(
+                spacing: 12,
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: custom,
+                      keyboardType: TextInputType.url,
+                      decoration: InputDecoration(
+                        labelText: context.tr('自定义站点', 'Custom site'),
+                        hintText: 'https://example.com',
+                      ),
+                    ),
                   ),
+                  TextButton(
+                    onPressed: busy
+                        ? null
+                        : () {
+                            final raw = custom.text.trim();
+                            final uri = Uri.tryParse(
+                              raw.contains('://') ? raw : 'https://$raw',
+                            );
+                            if (uri == null ||
+                                !['http', 'https'].contains(uri.scheme) ||
+                                uri.host.isEmpty) {
+                              return;
+                            }
+                            openSite({'name': uri.host, 'url': uri.toString()});
+                          },
+                    child: Text(context.tr('打开', 'Open')),
+                  ),
+                ],
+              ),
+            ),
+            Text(
+              context.tr(
+                '点击站点登录或更新凭证。这里只检查本机记录，实际登录状态以站点为准。',
+                'Tap a site to sign in or refresh credentials. This check uses local records. Check the site to confirm your sign-in status.',
+              ),
+              style: AppTextStyle.footnote.of(context),
+            ),
+            if (busy) const AppProgressBar(),
+            if (!busy && sites.isEmpty)
+              TextButton(
+                onPressed: load,
+                child: Text(
+                  context.tr('读取失败，重新检查', 'Could not load sites. Check again.'),
                 ),
               ),
-              TextButton(
-                onPressed: busy
+            for (final site in sites)
+              SurfaceCard(
+                onTap: busy
                     ? null
-                    : () {
-                        final raw = custom.text.trim();
-                        final uri = Uri.tryParse(
-                          raw.contains('://') ? raw : 'https://$raw',
-                        );
-                        if (uri == null ||
-                            !['http', 'https'].contains(uri.scheme) ||
-                            uri.host.isEmpty) {
-                          return;
-                        }
-                        openSite({'name': uri.host, 'url': uri.toString()});
-                      },
-                child: Text(context.tr('打开', 'Open')),
+                    : () => openSite({
+                        ...site,
+                        if (site.flag('custom'))
+                          'url': 'https://${site.text('domain')}/',
+                      }),
+                child: Row(
+                  spacing: 8,
+                  children: [
+                    Expanded(child: _SiteStatus(site: site)),
+                    if (site.text('status') != 'missing')
+                      IconButton(
+                        tooltip: context.tr(
+                          '清除 ${site.text('name')} 的凭证',
+                          'Clear credentials for ${siteLabel(context, site.text('name'))}',
+                        ),
+                        icon: const GlyphIcon(AppGlyphs.delete),
+                        onPressed: busy ? null : () => clearSite(site),
+                      ),
+                    const GlyphIcon(AppGlyphs.chevronForward),
+                  ],
+                ),
               ),
-            ],
-          ),
-        ),
-        Text(
-          context.tr(
-            '点击站点登录或更新凭证。这里只检查本机记录，实际登录状态以站点为准。',
-            'Tap a site to sign in or refresh credentials. This check uses local records. Check the site to confirm your sign-in status.',
-          ),
-          style: AppTextStyle.footnote.of(context),
-        ),
-        if (busy) const AppProgressBar(),
-        if (!busy && sites.isEmpty)
-          TextButton(onPressed: load, child: Text(context.tr('读取失败，重新检查', 'Could not load sites. Check again.'))),
-        for (final site in sites)
-          SurfaceCard(
-            onTap: busy
-                ? null
-                : () => openSite({
-                    ...site,
-                    if (site.flag('custom'))
-                      'url': 'https://${site.text('domain')}/',
-                  }),
-            child: Row(
-              spacing: 8,
-              children: [
-                Expanded(child: _SiteStatus(site: site)),
-                if (site.text('status') != 'missing')
-                  IconButton(
-                    tooltip: context.tr(
-                      '清除 ${site.text('name')} 的凭证',
-                      'Clear credentials for ${siteLabel(context, site.text('name'))}',
-                    ),
-                    icon: const GlyphIcon(AppGlyphs.delete),
-                    onPressed: busy ? null : () => clearSite(site),
+            generateSection(
+              title: context.tr('凭证管理', 'Credentials'),
+              items: [
+                ListItem(
+                  title: Text(
+                    localizedLabel(context, '清除所有登录凭证'),
+                    style: TextStyle(color: context.colorScheme.error),
                   ),
-                const GlyphIcon(AppGlyphs.chevronForward),
+                  leading: GlyphIcon(
+                    AppGlyphs.delete,
+                    color: context.colorScheme.error,
+                  ),
+                  onTap: busy ? null : clearAll,
+                ),
               ],
+              footer: context.tr(
+                '登录凭证仅保存在本机。',
+                'Credentials are stored only on this device.',
+              ),
             ),
-          ),
-      ],
+          ],
+        ),
+      ),
     ),
   );
 }

@@ -172,8 +172,7 @@ class DownloadActions(private val context: Context, private val isShare: Boolean
         val format = when {
             isGif || gifOnly -> "gif"
             isCollection -> "mp4"
-            audio -> requestedFormat.takeIf { it in setOf("mp3", "flac") } ?: "mp3"
-            else -> requestedFormat.takeIf { it in setOf("mp4", "mkv", "webm") } ?: "mp4"
+            else -> AppConfig.resolveFormat(audio, requestedFormat)
         }
         return DownloadTask(
             url = info.webpageUrl,

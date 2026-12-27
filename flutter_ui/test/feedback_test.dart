@@ -383,7 +383,7 @@ void main() {
     await openApp(tester, api);
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('网络与登录'));
+    await tester.tap(find.text('网络代理'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('代理地址'));
     await tester.pumpAndSettle();
@@ -423,9 +423,9 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('设置').last);
     await tester.pumpAndSettle();
-    await tester.ensureVisible(find.text('引擎与高级'));
+    await tester.ensureVisible(find.text('下载引擎'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('引擎与高级').hitTestable().first);
+    await tester.tap(find.text('下载引擎').hitTestable().first);
     await tester.pumpAndSettle();
     expect(find.text('启动时自动更新 yt-dlp'), findsOneWidget);
     expect(tester.takeException(), isNull);

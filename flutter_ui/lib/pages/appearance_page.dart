@@ -343,7 +343,7 @@ class _AppearancePageState extends State<AppearancePage> {
       );
       content.add(
         PreviewChoiceGroup<String>(
-          info: Info(label: localizedLabel(context, '页面切换'), glyph: AppGlyphs.motion),
+          info: Info(label: localizedLabel(context, '页面切换动画'), glyph: AppGlyphs.motion),
           value: config.text('tabAnimation', 'fade'),
           choices: [
             for (final entry in const [('slide', '滑动'), ('fade', '淡入淡出')])
@@ -374,6 +374,8 @@ class _AppearancePageState extends State<AppearancePage> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
+              Text(localizedLabel(context, '文字大小'), style: AppTextStyle.headline.of(context)),
+              const SizedBox(height: 8),
               MediaQuery(
                 data: MediaQuery.of(context)
                     .copyWith(textScaler: TextScaler.linear(scale)),
@@ -420,6 +422,7 @@ class _AppearancePageState extends State<AppearancePage> {
         'themeSeed' || 'dynamicColor' || 'themeColors' => 4,
         'colorStyle' => 6,
         'glassMode' => 8,
+        'resetColors' => 7,
         'tabAnimation' => 9,
         'textScale' => 10,
         _ => null,

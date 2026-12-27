@@ -97,11 +97,9 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
               if (config.text('defaultDirectory').isNotEmpty)
                 'directory': config.text('defaultDirectory'),
             });
-          final audio = ['AUDIO', 'MP3'].contains(batchOptions['contentType']);
-          final formats = audio ? ['mp3', 'flac'] : ['mp4', 'mkv', 'webm'];
-          if (!formats.contains(batchOptions['format'])) {
-            batchOptions['format'] = formats.first;
-          }
+          final audio = isAudioContent(batchOptions.text('contentType'));
+          if (audio) batchOptions['contentType'] = 'AUDIO';
+          batchOptions['format'] = compatibleFormat(audio, batchOptions.text('format'));
         }
         batchUrls = urls;
       });
@@ -404,17 +402,13 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
         }
       }
       if (key == 'contentType') {
-        final audio = value == 'AUDIO';
-        final current = option(
-          'format',
-          widget.api.settings.value.text('defaultFormat', 'mp4'),
+        final audio = isAudioContent(value);
+        final current = option('format', '');
+        final fallback = widget.api.settings.value.text('defaultFormat');
+        final choices = audio ? audioFormats : videoFormats;
+        options['format'] = compatibleFormat(
+          audio, choices.any((v) => v.$1 == current) ? current : fallback,
         );
-        if (audio && !['mp3', 'flac'].contains(current)) {
-          options['format'] = 'mp3';
-        }
-        if (!audio && !['mp4', 'mkv', 'webm'].contains(current)) {
-          options['format'] = 'mp4';
-        }
       }
     });
     return ListItem<String>.options(
@@ -475,20 +469,15 @@ class _NewTaskSheetState extends State<NewTaskSheet> {
           (showGrid
               ? items.any((item) => item.text('kind') == 'video' && selected.contains(item.number('index')))
               : ['ALL', 'MOTION_ONLY'].contains(option('gallerySelection', 'ALL')));
-      final audio = ['AUDIO', 'MP3'].contains(
+      final audio = isAudioContent(
         option('contentType', config.text('defaultContentType', 'VIDEO')),
       );
       final qualityLimit = int.tryParse(option('quality', 'best'));
       final upgrading = duplicate.flag('canUpgradeQuality') &&
           !audio &&
           (qualityLimit == null || qualityLimit > duplicate.number('recordedEdge'));
-      final formatChoices = audio
-          ? const [('mp3', 'MP3'), ('flac', 'FLAC')]
-          : const [('mp4', 'MP4'), ('mkv', 'MKV'), ('webm', 'WEBM')];
-      var format = option('format', config.text('defaultFormat', 'mp4'));
-      if (!formatChoices.any((v) => v.$1 == format)) {
-        format = audio ? 'mp3' : 'mp4';
-      }
+      final formatChoices = audio ? audioFormats : videoFormats;
+      final format = compatibleFormat(audio, option('format', config.text('defaultFormat')));
       final privatePath = option(
         'directory',
         config.text('defaultDirectory', 'Download/Su Downloader'),
@@ -1094,8 +1083,8 @@ class _ParseFailureCardState extends State<_ParseFailureCard> {
                 AppActionChip(
                   glyph: AppGlyphs.wifi,
                   primary: kind == 'proxy',
-                  onPressed: () => settings('网络与登录', 'proxyEnabled'),
-                  label: kind == 'proxy' ? context.tr('检查代理', 'Check proxy') : localizedLabel(context, '网络与登录'),
+                  onPressed: () => settings('网络代理', 'proxyEnabled'),
+                  label: kind == 'proxy' ? context.tr('检查代理', 'Check proxy') : localizedLabel(context, '网络代理'),
                 ),
               if (kind == 'storage' || kind == 'space')
                 AppActionChip(
@@ -1264,43 +1253,41 @@ class _TaskAdvancedState extends State<_TaskAdvanced> {
               ],
             ),
           ),
-        SurfaceCard(
-          child: Column(
-            children: [
-              TextField(
-                controller: languages,
-                decoration: InputDecoration(
-                  labelText: localizedLabel(context, '字幕语言'),
-                  helperText: context.tr('以逗号分隔，例如 zh-Hans,en', 'Separate with commas, e.g. zh-Hans,en'),
-                ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(localizedLabel(context, '自动下载字幕')),
-                trailing: CommonSwitch(
-                  value: widget.options.flag(
-                    'subtitleDownload',
-                    widget.config.flag('subtitleDownload'),
+        if (!isCollection(widget.info) &&
+            widget.info.text('mediaKind') != 'ANIMATED_GIF' &&
+            widget.options.text('contentType', widget.config.text('defaultContentType')) == 'VIDEO_SUBS')
+          SurfaceCard(
+            child: Column(
+              children: [
+                TextField(
+                  controller: languages,
+                  decoration: InputDecoration(
+                    labelText: localizedLabel(context, '字幕语言'),
+                    helperText: context.tr('以逗号分隔，例如 zh-Hans,en', 'Separate with commas, e.g. zh-Hans,en'),
                   ),
-                  onChanged: (v) =>
-                      setState(() => widget.options['subtitleDownload'] = v),
                 ),
-              ),
-              ListTile(
-                contentPadding: EdgeInsets.zero,
-                title: Text(localizedLabel(context, '字幕嵌入视频')),
-                trailing: CommonSwitch(
-                  value: widget.options.flag(
-                    'subtitleEmbed',
-                    widget.config.flag('subtitleEmbed', true),
+                ListTile(
+                  contentPadding: EdgeInsets.zero,
+                  title: Text(localizedLabel(context, '将字幕嵌入视频')),
+                  trailing: CommonSwitch(
+                    value: widget.options.flag('subtitleEmbed', widget.config.flag('subtitleEmbed', true)),
+                    onChanged: (v) => setState(() => widget.options['subtitleEmbed'] = v),
                   ),
-                  onChanged: (v) =>
-                      setState(() => widget.options['subtitleEmbed'] = v),
                 ),
-              ),
-            ],
+                if (widget.options.flag('subtitleEmbed', widget.config.flag('subtitleEmbed', true)))
+                  ListTile(
+                    contentPadding: EdgeInsets.zero,
+                    title: Text(localizedLabel(context, '同时保留独立字幕文件')),
+                    trailing: CommonSwitch(
+                      value: widget.options.flag('subtitleDownload', widget.config.flag('subtitleDownload')),
+                      onChanged: (v) => setState(() => widget.options['subtitleDownload'] = v),
+                    ),
+                  )
+                else
+                  Text(context.tr('字幕将单独保存。', 'Subtitles will be saved separately.')),
+              ],
+            ),
           ),
-        ),
       ],
     ),
   );

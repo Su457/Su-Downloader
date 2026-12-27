@@ -35,7 +35,7 @@ fun detectSiblingEdition(
         isPreviewToRelease = fromPreview,
         guidance = if (fromPreview) {
             "检测到本机已安装预览版（com.su.downloader.preview）。如需迁移配置与历史记录，" +
-                "可先在预览版「设置 → 隐私与安全」导出备份，再在本版一键恢复；公共相册中的已下载文件已互通。"
+                "可先在预览版「设置 → 隐私与备份（旧版为隐私与安全）」导出备份，再在本版一键恢复；公共相册中的已下载文件已互通。"
         } else {
             "检测到本机同时安装了 com.su.downloader。两个版本的配置与历史记录独立存放，" +
                 "可通过「备份与恢复」迁移设置与历史；公共相册中的媒体文件互不影响。"

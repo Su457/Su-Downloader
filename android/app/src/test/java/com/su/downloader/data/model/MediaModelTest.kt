@@ -6,6 +6,14 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaModelTest {
+    @Test
+    fun `formats remain compatible when switching content or restoring legacy preferences`() {
+        assertEquals("mp3", AppConfig.resolveFormat(true, "mkv"))
+        assertEquals("mp4", AppConfig.resolveFormat(false, "flac"))
+        assertEquals("flac", AppConfig.resolveFormat(true, "FLAC"))
+        assertEquals("webm", AppConfig.resolveFormat(false, "webm"))
+    }
+
 
     @Test
     fun `animated gif remains a single yt-dlp media item`() {

@@ -80,7 +80,7 @@ class PackageMigrationCard extends StatelessWidget {
             context.tr(
               info.text('guidance'),
               preview
-                  ? 'Preview is installed. Export a backup from Settings → Privacy & Security in Preview, then restore it here. Both editions can access public gallery files.'
+                  ? 'Preview is installed. Export a backup from Settings → Privacy & Backup (Privacy & Security in older builds) in Preview, then restore it here. Both editions can access public gallery files.'
                   : 'Both editions are installed. Settings and history are separate. Use a backup to transfer them. Public gallery files are unaffected.',
             ),
             style: AppTextStyle.subheadline

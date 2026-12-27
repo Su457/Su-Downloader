@@ -48,7 +48,7 @@ internal fun updateSetting(key: String, value: Any?): (MutablePreferences) -> Un
             }
             "defaultFormat" -> {
                 val selected = requireNotNull(value as? String) { "设置值必须为文本" }
-                require(selected in setOf("mp4","mkv","webm","mp3","flac")) { "无效选项" }
+                require(selected in AppConfig.FORMAT_CHOICES) { "无效选项" }
                 prefs[ConfigStore.Keys.defaultFormat] = selected
             }
             "defaultContentType" -> {

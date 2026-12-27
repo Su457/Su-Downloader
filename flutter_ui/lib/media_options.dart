@@ -1,5 +1,15 @@
 import 'native_api.dart';
 
+const videoFormats = [('mp4', 'MP4'), ('mkv', 'MKV'), ('webm', 'WEBM')];
+const audioFormats = [('mp3', 'MP3'), ('flac', 'FLAC')];
+
+bool isAudioContent(String content) => content == 'AUDIO' || content == 'MP3';
+
+String compatibleFormat(bool audio, String requested) {
+  final choices = audio ? audioFormats : videoFormats;
+  return choices.any((v) => v.$1 == requested) ? requested : choices.first.$1;
+}
+
 bool isCollection(Data info) =>
     [
       'DOUYIN_GALLERY',

@@ -82,7 +82,15 @@ data class AppConfig(
             "best" to "自动最佳", "2160" to "2160p (4K)", "1440" to "1440p (2K)",
             "1080" to "1080p", "720" to "720p", "480" to "480p",
         )
-        val FORMAT_CHOICES = listOf("mp4", "mkv", "webm", "mp3", "flac")
+        private val videoFormats = listOf("mp4", "mkv", "webm")
+        private val audioFormats = listOf("mp3", "flac")
+        val FORMAT_CHOICES = videoFormats + audioFormats
+
+        fun resolveFormat(audio: Boolean, format: String?): String {
+            val formats = if (audio) audioFormats else videoFormats
+            return format?.lowercase()?.takeIf { it in formats } ?: formats.first()
+        }
+
         val CONFLICT_CHOICES = listOf("rename" to "自动重命名", "overwrite" to "覆盖", "skip" to "跳过")
         val PROXY_CHOICES = listOf("http" to "HTTP", "https" to "HTTPS", "socks4" to "SOCKS4", "socks5" to "SOCKS5")
         val THEME_PRESETS = listOf("蓝紫(默认)", "青碧", "翡翠绿", "樱粉", "落日橙", "绯红", "琥珀金", "灰蓝")

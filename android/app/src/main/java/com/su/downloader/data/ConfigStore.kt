@@ -64,6 +64,11 @@ class ConfigStore(private val context: Context) {
     }
 
     val config: Flow<AppConfig> = context.dataStore.data.map { p ->
+        // Legacy MP3 content is an audio task. Resolve mismatched backups without rewriting them.
+        val content = when (val saved = p[Keys.defaultContentType]) {
+            "MP3" -> "AUDIO"
+            else -> saved ?: "VIDEO"
+        }
         AppConfig(
             updateChannel = p[Keys.updateChannel]?.takeIf { it in AppConfig.UPDATE_CHANNELS } ?: "stable",
             onboardingCompleted = AppConfig.resolveOnboardingCompleted(
@@ -73,8 +78,8 @@ class ConfigStore(private val context: Context) {
             storageMode = AppConfig.resolveStorageMode(p[Keys.storageMode], p[Keys.usePublicStorage]),
             customTreeUri = p[Keys.customTreeUri].orEmpty(),
             defaultQuality = p[Keys.defaultQuality] ?: "best",
-            defaultFormat = p[Keys.defaultFormat] ?: "mp4",
-            defaultContentType = p[Keys.defaultContentType] ?: "VIDEO",
+            defaultFormat = AppConfig.resolveFormat(content == "AUDIO", p[Keys.defaultFormat]),
+            defaultContentType = content,
             autoUpdateYtdlp = p[Keys.autoUpdateYtdlp] ?: false,
             maxConcurrent = (p[Keys.maxConcurrent] ?: 2).coerceIn(1, 10),
             retries = (p[Keys.retries] ?: 3).coerceIn(0, 20),

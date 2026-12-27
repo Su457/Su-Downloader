@@ -39,14 +39,14 @@ Future<void> _tap(WidgetTester tester, String title) async {
 }
 
 void main() {
-  testWidgets('five sections keep all eight destinations and About', (tester) async {
+  testWidgets('five sections keep all nine destinations and About', (tester) async {
     await _settings(tester, FakeApi());
-    for (final label in ['下载', '通用', '网络与账号', '安全与维护', '关于']) {
+    for (final label in ['下载', '通用', '网络与账号', '数据与维护', '关于']) {
       expect(find.widgetWithText(ListHeader, label), findsOneWidget);
     }
     for (final title in [
       '下载偏好', '存储与文件', '字幕', '外观与交互', '通知与后台',
-      '网络与登录', '隐私与安全', '引擎与高级', '关于与开源',
+      '网络代理', '账号与登录', '隐私与备份', '下载引擎', '关于与反馈',
     ]) {
       expect(find.text(title), findsOneWidget);
     }
@@ -55,17 +55,17 @@ void main() {
   testWidgets('privacy exports and confirms restore before merging history', (tester) async {
     final api = _BackupApi();
     await _settings(tester, api);
-    await _tap(tester, '隐私与安全');
+    await _tap(tester, '隐私与备份');
     expect(find.text('备份仅包含设置与历史记录，不包含登录 Cookie、代理密码或媒体文件'), findsOneWidget);
-    await _tap(tester, '导出设置与历史备份');
+    await _tap(tester, '导出备份');
     expect(api.calls.where((c) => c.$1 == 'exportBackup'), hasLength(1));
     expect(find.text('已导出设置与 501 条历史记录'), findsOneWidget);
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
-    await _tap(tester, '从备份恢复设置与历史');
+    await _tap(tester, '从备份恢复');
     await _tap(tester, '取消');
     expect(api.calls.where((c) => c.$1 == 'importBackup'), isEmpty);
-    await _tap(tester, '从备份恢复设置与历史');
+    await _tap(tester, '从备份恢复');
     await _tap(tester, '恢复');
     expect(api.calls.where((c) => c.$1 == 'importBackup'), hasLength(1));
     expect(find.text('已恢复 24 项设置，导入 12 条历史，跳过 3 条重复记录'), findsOneWidget);
@@ -73,7 +73,7 @@ void main() {
 
   testWidgets('advanced arguments are initially hidden and toggle independently', (tester) async {
     await _settings(tester, FakeApi());
-    await _tap(tester, '引擎与高级');
+    await _tap(tester, '下载引擎');
     for (final title in ['启动时自动更新 yt-dlp', 'yt-dlp 版本与更新']) {
       expect(find.text(title), findsOneWidget);
     }

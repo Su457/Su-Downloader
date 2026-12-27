@@ -408,7 +408,7 @@ class _TaskCard extends StatelessWidget {
           AppActionChip(
             label: context.tr('检查代理', 'Check proxy'),
             glyph: AppGlyphs.wifi,
-            onPressed: () => settings('网络与登录', 'proxyEnabled'),
+            onPressed: () => settings('网络代理', 'proxyEnabled'),
           ),
         if (['space', 'storage'].contains(kind))
           AppActionChip(

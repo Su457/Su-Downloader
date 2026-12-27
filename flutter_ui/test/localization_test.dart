@@ -84,7 +84,7 @@ void main() {
       'Downloads',
       'General',
       'Network & Account',
-      'Security & Maintenance',
+      'Data & Maintenance',
       'About',
     ]) {
       expect(find.widgetWithText(ListHeader, section), findsOneWidget);
@@ -95,17 +95,18 @@ void main() {
       'Subtitles',
       'Appearance & Interaction',
       'Notifications & Background',
-      'Network & Login',
-      'Privacy & Security',
-      'Engine & Advanced',
+      'Network proxy',
+      'Accounts & Sign-in',
+      'Privacy & Backup',
+      'Download engine',
     ]) {
       expect(find.text(group), findsOneWidget);
     }
-    await tester.ensureVisible(find.text('About & Open Source'));
+    await tester.ensureVisible(find.text('About & Feedback'));
     await tester.pumpAndSettle();
-    await _tap(tester, 'About & Open Source');
+    await _tap(tester, 'About & Feedback');
     expect(find.text('Disclaimer'), findsOneWidget);
-    expect(find.text('Check for updates'), findsOneWidget);
+    expect(find.text('Check app updates'), findsOneWidget);
   });
 
   testWidgets('language picker sends the bridge key and rebuilds in English', (

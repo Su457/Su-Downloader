@@ -4,7 +4,7 @@ import 'package:flutter_ui/pages/package_migration.dart';
 
 import 'widget_test.dart' show FakeApi, openApp;
 
-const _guidance = '请先在预览版「设置 → 隐私与安全」导出备份，再在本版恢复。';
+const _guidance = '请先在预览版「设置 → 隐私与备份」导出备份，再在本版恢复。';
 
 class _MigrationApi extends FakeApi {
   _MigrationApi({required this.installed, required bool onboarding}) {
@@ -49,7 +49,7 @@ Future<void> _tap(WidgetTester tester, String label) async {
 void main() {
   for (final onboarding in [true, false]) {
     final page = onboarding ? 'Onboarding storage' : 'Privacy settings';
-    final action = onboarding ? '从备份恢复' : '从备份恢复设置与历史';
+    const action = '从备份恢复';
 
     Future<void> openPage(WidgetTester tester, _MigrationApi api) async {
       await openApp(tester, api);
@@ -60,7 +60,7 @@ void main() {
       } else {
         await tester.tap(find.text('设置').last);
         await tester.pumpAndSettle();
-        await _tap(tester, '隐私与安全');
+        await _tap(tester, '隐私与备份');
       }
       expect(api.calls.where((c) => c.$1 == 'siblingInstall'), hasLength(1));
     }
