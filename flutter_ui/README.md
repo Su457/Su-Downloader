@@ -36,7 +36,7 @@ On startup or reconnection, Dart subscribes to events and requests a snapshot. I
 
 With the original signing materials available locally, run `.\android\封装.bat` from the repository root. The [packaging script](../android/封装.bat) reads the release version from Gradle output metadata and copies the signed APK to `android/dist/SuDownloader-Flutter-v<versionName>.apk`.
 
-The launcher displays `Su Downloader`. Release retains the Flutter preview ID `com.su.downloader.preview` and signing identity so compatible in-place updates preserve app data. Do not uninstall or clear data before upgrading. The old Compose release used `com.su.downloader` with separate storage. Debug uses `com.su.downloader.debug` and has its own app data.
+The launcher displays `Su Downloader`. Release 2.0.0 uses `com.su.downloader`, the same application ID as Compose 1.6.0. The earlier Flutter preview (`com.su.downloader.preview`) and debug builds (`com.su.downloader.debug`) have separate storage. Keep the preview installed until you have verified the [backup and migration](../docs/decisions/android-flutter-migration.md).
 
 ## Checks
 

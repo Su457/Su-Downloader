@@ -4,14 +4,14 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 
 ## 安装与升级
 
-签名 Release 适用于 Android 7.0（API 24）及以上的 64 位 ARM 设备（`arm64-v8a`）。安装前先确认应用 ID。两种应用可以同时安装，桌面名称都可能显示为 Su Downloader。
+签名 Release 适用于 Android 7.0（API 24）及以上的 64 位 ARM 设备（`arm64-v8a`）。首次安装时选择 2.0.0 的 APK，核对发布页提供的 SHA-256 后再安装。
 
 | 安装包 | 应用 ID | 升级与数据 |
 | --- | --- | --- |
-| 本地 Flutter 签名 Release | `com.su.downloader.preview` | 沿用 Flutter 预览版的应用身份和原签名，支持兼容版本覆盖升级 |
-| [旧 Compose v1.6.0 发布包](https://github.com/Su457/Su-Downloader/releases/tag/v1.6.0) | `com.su.downloader` | 私有目录独立，安装 Flutter 版不会自动迁移旧版配置、历史和任务 |
+| 2.0.0 正式构建 | `com.su.downloader` | 与 Compose 1.6.0 使用相同应用 ID，签名匹配且版本码更高时可覆盖安装 |
+| 早期 Flutter 预览版 | `com.su.downloader.preview` | 与正式版独立，需通过备份迁移设置与历史 |
 
-**保留 Flutter 数据时不要先卸载或清除数据。** 如果系统提示签名或版本冲突，先核对包名、版本和签名。Debug 使用独立的 `com.su.downloader.debug`，可与旧 Compose 版和 Flutter Release 并存。
+升级前请保留原应用及重要文件。出现签名或版本冲突时，先核对应用 ID、签名和版本码，避免卸载或清除数据。Debug 使用独立的 `com.su.downloader.debug`。详见[迁移说明](../docs/decisions/android-flutter-migration.md)。
 
 [应用构建配置](app/build.gradle.kts)和 [Flutter 包配置](../flutter_ui/pubspec.yaml)记录源码版本。以 `2.0.0` / `versionCode 14` 为例，封装成功时会得到 `SuDownloader-Flutter-v2.0.0.apk`。构建配置、实际生成的 APK 和 GitHub 发布资产需分别核实，历史核验见[变更记录](CHANGELOG.md)。
 
@@ -86,7 +86,7 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 
 凭据保存在 `noBackupFilesDir/cookies/cookies.enc`，使用 Android Keystore 管理的 `AES-256-GCM` 密钥静态加密（启动时自动合并迁移旧明文 Cookie 并删除原件），并通过 `backup_rules.xml` 与 `data_extraction_rules.xml` 排除云备份与换机迁移。支持完整属性读取的 WebView 可保留 HttpOnly、Secure、路径和过期时间；解析与下载进程仅使用短期解密的临时快照并在结束时清理。Android 端没有桌面浏览器 Cookie 读取或外部 Cookie 文件导入入口。
 
-登录页显示本机凭证状态和 7 天内到期提示，实际登录状态仍以站点为准。按站点清除会尝试同步清理内置浏览器中的对应数据。“清除所有登录凭证”会清理所有站点的本机加密凭证、快照与 WebView 状态。在“设置 → 隐私与备份”中可按需关闭打开新建面板时的剪贴板链接自动识别、关闭下载历史记录，或通过系统文件选择器**导出/恢复脱敏设置与历史备份**（不含 Cookie、代理密码、设备绑定目录授权与媒体文件，导入时历史按 `task_id` 去重合并）；若本机同时安装了同源旧版或预览版（`com.su.downloader` ↔ `com.su.downloader.preview`），首次使用的下载页与隐私页会展示迁移提示卡片以便通过备份迁移。
+登录页显示本机凭证状态和 7 天内到期提示，实际登录状态仍以站点为准。按站点清除会尝试同步清理内置浏览器中的对应数据。“清除所有登录凭证”会清理所有站点的本机加密凭证、快照与 WebView 状态。在“设置 → 隐私与备份”中可按需关闭打开新建面板时的剪贴板链接自动识别、关闭下载历史记录，或通过系统文件选择器**导出/恢复脱敏设置与历史备份**（不含 Cookie、代理密码、设备绑定目录授权与媒体文件，导入时历史按 `task_id` 去重合并）；若本机同时安装了正式版与预览版（`com.su.downloader` ↔ `com.su.downloader.preview`），首次使用的下载页与隐私页会展示迁移提示卡片以便通过备份迁移。
 
 ### 代理、网络策略、更新和排障
 
@@ -158,5 +158,5 @@ android/
 - [Flutter 界面源码](../flutter_ui/lib/)和[架构说明](../docs/架构说明.md)介绍界面、原生宿主和下载引擎的关系。
 - [第三方许可与对应源码说明](THIRD_PARTY_LICENSES.md)列出 Android 随包依赖、内嵌运行时版本、GPL-3.0-only 对应源码指引与未签名复现构建方法。
 - [变更记录](CHANGELOG.md)、[开发归档](../docs/archive/Android开发记录.md)和[优化记录](../docs/优化记录.md)保留各版本的功能、已验证范围与待复测项目。
-- [迁移决策](../docs/decisions/android-flutter-migration.md)说明保留预览包名的原因，[迁移时间线](../docs/archive/development/android-flutter-migration.md)记录回退基线和设备验证。
+- [迁移决策](../docs/decisions/android-flutter-migration.md)说明正式包名和测试版数据迁移方式，[迁移时间线](../docs/archive/development/android-flutter-migration.md)记录回退基线和设备验证。
 - 旧 Compose 发布说明见 [v1.6.0](../docs/releases/v1.6.0.md) 和 [v1.5.0](../docs/releases/v1.5.0.md)。

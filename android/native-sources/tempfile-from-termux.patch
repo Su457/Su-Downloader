@@ -1,0 +1,7 @@
+--- a/Lib/tempfile.py
++++ b/Lib/tempfile.py
+@@ -172,3 +172,3 @@
+     else:
+-        dirlist.extend([ '/data/data/com.termux/files/usr/tmp' ])
++        dirlist.extend([ '/storage/emulated/0/tmp' ])
+ 

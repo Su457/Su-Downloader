@@ -2,9 +2,9 @@
 
 Android 视频、音频和图集下载管理器。把分享文本发到 Su Downloader，预览画质、勾选图集中的照片，或提取音频。下载完成后，可以在相册、音乐目录或自己选择的文件夹里找到文件。
 
-**Android 7.0+ · ARM64**　[下载安装包](https://github.com/Su457/Su-Downloader/releases) · [使用指南](android/README.md) · [2.0 更新说明](docs/releases/v2.0.0.md) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose)
+**Android 7.0+ · ARM64**　[发布页](https://github.com/Su457/Su-Downloader/releases) · [使用指南](android/README.md) · [2.0 更新说明](docs/releases/v2.0.0.md) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose)
 
-> **版本提示**　目前发布的是 [v1.6.0](docs/releases/v1.6.0.md)（Compose）。下方展示的是开发中的 **2.0.0**（Flutter，版本码 14）。两个版本的包名不同，可以同时安装。
+> **Android 2.0.0** 是首个计划面向公众发布的版本，目前尚未发布。请在发布页选择标有 2.0.0 的 APK。
 
 | 首次使用 | 新建下载 | 历史记录 | 设置 |
 | :---: | :---: | :---: | :---: |
@@ -12,11 +12,11 @@ Android 视频、音频和图集下载管理器。把分享文本发到 Su Downl
 
 截图由应用的 Flutter 界面渲染，使用示例数据。另有[早期开发中的 Windows 客户端](windows/README.md)，可从源码运行。两端独立保存设置、登录凭据、任务和历史。
 
-## Android 安装与升级
+## Android 安装
 
 - **初次使用**　从发布页下载适合设备的 APK，按下方说明核对 SHA-256。安装后从其他应用分享链接，或在下载页粘贴分享文本。
-- **已安装 Flutter 预览版**（`com.su.downloader.preview`）　2.0 沿用预览版包名。用签名相同、版本兼容的 APK 覆盖安装即可保留数据。
-- **已安装 v1.6.0**（`com.su.downloader`）　2.0 会作为另一个应用安装。v1.6.0 没有新版的设置与历史导出功能，请保留旧应用，在新版重新登录和设置保存位置。卸载前先将应用专属目录中的重要文件移至公共目录。
+
+已有测试版的用户可查看[升级与数据迁移](docs/decisions/android-flutter-migration.md)。
 
 ## Android 核心特性
 
@@ -89,7 +89,7 @@ Android 视频、音频和图集下载管理器。把分享文本发到 Su Downl
 .\android\build.bat assembleDebug
 ```
 
-准备好原有签名材料并按 [Android 指南](android/README.md#签名和交付) 配置本地 `android/keystore.properties`（或签名环境变量）后，可运行 `.\android\封装.bat` 生成 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。脚本从实际构建结果读取版本名。Debug 使用独立的 `com.su.downloader.debug`，可与旧 Compose 版和 Flutter Release 并存。
+准备好原有签名材料并按 [Android 指南](android/README.md#签名和交付) 配置本地 `android/keystore.properties`（或签名环境变量）后，可运行 `.\android\封装.bat` 生成 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。脚本从实际构建结果读取版本名。Debug 使用独立的 `com.su.downloader.debug`，可与正式版和早期预览版并存。
 
 ### 从源码运行 Windows 客户端（早期开发）
 

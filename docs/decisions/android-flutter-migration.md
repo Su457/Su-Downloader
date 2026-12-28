@@ -8,11 +8,13 @@ Flutter 接管页面、主题和交互，复用 FlClash 的公共组件。原有
 - 启动时先等待配置和动态取色，超时或失败也会释放首帧。原生窗口读取独立的派生颜色缓存，避免写回用户的主题配置。参见[启动主题验证](../archive/development/android-startup-theme-20261027.md)。
 - Flutter 只引入所需的 [FlClash 公共组件](../../flutter_ui/packages/flclash_ui/UPSTREAM.md)和 [dynamic_color 适配](../../flutter_ui/packages/dynamic_color/UPSTREAM.md)。上游代理客户端业务逻辑不属于本应用。
 
-## 正式版为什么保留预览包名
+## 2.0.0 正式应用 ID 与数据迁移
 
-Flutter 预览版与 Compose 版曾可并存。为保留预览用户的配置、历史和待恢复任务，`1ec8d1d` 移除独立的 preview 构建类型后，签名 Release 继续使用 `com.su.downloader.preview` 和原签名。包名中的后缀不代表仍有独立预览构建。
+2.0.0 正式构建恢复 `com.su.downloader`，沿用原签名，便于后续版本持续升级。历史提交 `1ec8d1d` 曾让 Release 使用 `com.su.downloader.preview`。判断安装方式请以应用 ID 为准，早期同名 2.0.0 测试包也可能使用预览 ID。
 
-旧 Compose 包使用 `com.su.downloader`，拥有独立沙箱。切换到 Flutter 不会自动迁移旧包数据。卸载、清除数据或更换签名都可能破坏原有升级路径。安装步骤见 [Android 指南](../../android/README.md)。
+- **Compose 1.6.0** 使用 `com.su.downloader`，版本码为 9。升级到签名一致的 2.0.0（版本码 14）时不要先卸载。旧版缺少新版备份入口，建议先完成队列任务并另存重要媒体。升级后核对设置、历史及保存目录。历史数据库从 v1 升至 v2，避免直接降级。
+- **Flutter 预览版** 使用 `com.su.downloader.preview`，能与正式版并存。请手动安装正式版，应用内更新会拦截不同包名。先在支持备份的预览版中导出设置与历史，再到正式版「设置 → 隐私与备份」恢复。导入会覆盖对应设置并合并历史。凭据、目录授权、媒体及未完成任务需另行处理。核对无误前保留预览版。
+- **Debug** 继续使用 `com.su.downloader.debug`，数据独立。详见 [Android 指南](../../android/README.md)。
 
 ## 历史证据
 

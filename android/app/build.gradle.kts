@@ -28,8 +28,6 @@ android {
             ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
         }
         release {
-            // Keep the installed Flutter app's identity and its private data across updates.
-            applicationIdSuffix = ".preview"
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

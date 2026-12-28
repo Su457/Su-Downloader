@@ -12,6 +12,8 @@ Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/L
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp/tree/2025.11.12) | 2025.11.12 | [Unlicense](https://github.com/yt-dlp/yt-dlp#licensing)（项目主体） | 解析与下载。来自 `library/res/raw/ytdlp` 内的 `yt_dlp/version.py`。引擎可单独更新，内含第三方模块保留各自许可。 |
 | [FFmpeg / FFprobe](https://ffmpeg.org/) | 7.1.1 | [GPL-3.0-or-later](https://ffmpeg.org/doxygen/trunk/md_LICENSE.html) | 探测、合并与转码。`ffmpeg` AAR 的 ARM64 构建启用 `--enable-gpl --enable-version3`，`libavcodec` 标明 GPL v3 或更高版本。外部编解码库需分别保留许可。 |
 | [CPython](https://github.com/python/cpython/tree/v3.12.11) | 3.12.11 | [PSF-2.0](https://docs.python.org/3.12/license.html) | 运行 yt-dlp。补丁版本取自 `libpython.zip.so` 内 `usr/lib/libpython3.12.so.1.0` 的版本字符串。 |
+| [Mutagen](https://pypi.org/project/mutagen/1.47.0/) | 1.47.0 | GPL-2.0-or-later | Python 运行包中的音频元数据处理库，许可证见源码包的 `COPYING`。 |
+| [PyCryptodomex](https://pypi.org/project/pycryptodomex/3.23.0/) | 3.23.0 | 公有领域及 BSD 许可，详见源码包的 `LICENSE.rst` | Python 运行包中的 `Cryptodome` 模块，包含原生扩展。 |
 | [QuickJS](https://bellard.org/quickjs/) | 2025-04-26 | MIT | JavaScript 运行时。版本取自 `library` 中 `libqjs.so` 的版本字符串。 |
 | [AndroidX](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt) | `core-ktx` 1.17.0、`datastore-preferences` 1.1.7、[Media3](https://github.com/androidx/media) `media3-muxer` 1.9.3、`webkit` 1.17.0 | Apache-2.0 | 系统兼容、设置持久化、媒体封装和 WebView 集成。 |
 | [Coil](https://github.com/coil-kt/coil/blob/2.7.0/LICENSE.txt) | 2.7.0 | Apache-2.0 | 图片与封面加载，含 `coil-base`。 |
@@ -24,7 +26,7 @@ Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/L
 
 ### 2.0.0 原生组件来源
 
-以 `978c87d` 构建的 ARM64 安装包为核对样本。Gradle 坐标中的 `io.github.junkfood02.youtubedl-android` 是[发布组名](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/buildSrc/src/main/kotlin/Publishing.kt)。APK 中以下文件的内容与本地 AAR 及上游 `0.18.1` 标签逐项一致。
+以 `0e923d3e197843a88393f645b3df1def9e96b81e` 构建的 ARM64 安装包为核对样本。Gradle 坐标中的 `io.github.junkfood02.youtubedl-android` 是[发布组名](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/buildSrc/src/main/kotlin/Publishing.kt)。APK 中以下文件的内容与本地 AAR 及上游 `0.18.1` 标签逐项一致。
 
 | AAR | 已核对的上游文件 |
 | --- | --- |
@@ -32,6 +34,18 @@ Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/L
 | `ffmpeg` | [ARM64 目录](https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760/ffmpeg/src/main/jniLibs/arm64-v8a) 中的 `libffmpeg.so`、`libffprobe.so` 和 `libffmpeg.zip.so`。 |
 
 上游提供 [FFmpeg 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_FFMPEG.md)和 [Python 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_PYTHON.md)，示例使用 Termux。可核对 [FFmpeg 7.1.1 源包](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz)及 [Termux 7.1.1-6 构建脚本和补丁](https://github.com/termux/termux-packages/tree/de5f604e60ba4a9d0d989c8d56e0c307fe6e3a0c/packages/ffmpeg)。此配方为候选版本。发布前仍需确认上游实际使用的 Termux 提交、补丁和随包外部库的对应源码与许可。
+
+#### 2.0.0 构建核对记录
+
+[原生源码核对指南](native-sources/README.md)列出[源包下载地址及 SHA-256](native-sources/archives.tsv)、[FFmpeg 实际编译参数](native-sources/ffmpeg-configure.txt)、Python 补丁和离线验证方法。上游构建示例使用 32 位 ARM 和旧版 Python，不能直接复现本版。原生库的完整构建过程仍待确认。
+
+以下结果仅适用于提交 `0e923d3` 的 arm64-v8a APK（SHA-256 为 `efa0a39700365f9d8fbc5390a99292c65c03f6a040599d5c99057646b816e26e`）。重新打包或更换依赖后需要复核。
+
+正式包名 `com.su.downloader` 的 2.0.0 本地候选包（SHA-256 为 `86605e97d5056d9353942000b587a3b3d04607f04cc6b5ce9f92eaae95a147f2`）已单独复核，7 个内嵌资源均与上述预览包一致。两份 APK 使用不同应用 ID，安装与迁移方式见 Android 指南。
+
+- 解开 `lib/arm64-v8a/libpython.zip.so` 后，逐文件比对 `usr/lib/python3.12/site-packages/` 与上表所列 PyPI 源码包。Mutagen 的 57 个和 Cryptodome 的 109 个随包 `.py` 文件均与源码一致。Cryptodome 的 40 个 `.so` 文件仍需核对编译参数及补丁。
+- 随包 Python 标准库中有 27 个文件与 CPython 3.12.11 原版不同，已提供[标准库差异补丁](native-sources/cpython-stdlib.patch)。其中 `Lib/tempfile.py` 第 173 行将临时目录候选列表改为 `['/storage/emulated/0/tmp']`。包内的 `tempfile.py.orig` 已使用 Termux 路径，复现时应根据起始版本选择补丁。
+- [社区候选清单](https://github.com/jstetgse/Media-Downloader-Android/blob/android-v1.0.1/third-party/termux-candidates.tsv)中的源码摘要可在 [Termux 配方快照](https://github.com/termux/termux-packages/tree/8ddd9a7fc8e06330545487d81bb7591cb40f1aa6/packages)中核对。摘要匹配只能验证配方引用的源码，无法确认上游实际采用的构建环境和打包步骤。相关讨论见 [上游 #358](https://github.com/yausername/youtubedl-android/issues/358) 和 [#363](https://github.com/yausername/youtubedl-android/issues/363)。
 
 ## Flutter 界面与随仓库维护的组件
 

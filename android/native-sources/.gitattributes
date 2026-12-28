@@ -1,0 +1,5 @@
+# Unified diff context lines may contain a single space, including at EOF.
+*.patch text eol=lf whitespace=-blank-at-eol,-blank-at-eof
+*.tsv text eol=lf
+*.sha256 text eol=lf
+*.txt text eol=lf
