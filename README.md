@@ -11,7 +11,7 @@ Su Downloader 目前主要开发 **Android 版**，支持下载视频、音频�
 | [Android 版](android/README.md) | Android 7.0（API 24）及以上的 ARM64 手机。Kotlin 宿主内置 yt-dlp 与 FFmpeg，提供后台下载、内置登录和媒体处理 |
 | [Flutter 界面](flutter_ui/README.md) | Android 客户端的界面模块，使用 FlClash 公共组件，通过平台通道访问 Kotlin 引擎 |
 
-**首次安装**时，请先查看 [GitHub Releases](https://github.com/Su457/Su-Downloader/releases) 的版本说明和 APK 附件。最近发布的是旧 Compose 版 [v1.6.0](docs/releases/v1.6.0.md)。当前 [Android 构建配置](android/app/build.gradle.kts) 与 [Flutter 包配置](flutter_ui/pubspec.yaml) 为 **1.7.0（版本码 13，尚未发布）**。下文介绍当前源码的功能，版本差异见 [Android 变更记录](android/CHANGELOG.md)。
+**首次安装**时，请先查看 [GitHub Releases](https://github.com/Su457/Su-Downloader/releases) 的版本说明和 APK 附件。最近发布的是旧 Compose 版 [v1.6.0](docs/releases/v1.6.0.md)。当前 [Android 构建配置](android/app/build.gradle.kts) 与 [Flutter 包配置](flutter_ui/pubspec.yaml) 为 **2.0.0（版本码 14，尚未发布）**。下文介绍当前源码的功能，版本差异见 [Android 变更记录](android/CHANGELOG.md)。
 
 **已有安装时，先核对包名。**
 

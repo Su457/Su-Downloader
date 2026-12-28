@@ -286,7 +286,7 @@ class _SettingsPageState extends State<SettingsPage> {
         '使用帮助' => HelpPage(api: widget.api),
         '关于与反馈' => AboutPage(
           api: widget.api,
-          version: config.text('appVersion', '1.7.0'),
+          version: config.text('appVersion', '2.0.0'),
           focusKey: focus,
         ),
         _ => SettingsGroupPage(api: widget.api, group: group, focusKey: focus),
@@ -315,7 +315,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 spacing: 4,
                 children: [
                   Text(
-                    config.text('appVersion', '1.7.0'),
+                    config.text('appVersion', '2.0.0'),
                     style: AppTextStyle.footnote
                         .of(context)
                         .copyWith(color: context.colorScheme.onSurfaceVariant),
@@ -1480,7 +1480,7 @@ class _AppUpdateCard extends StatelessWidget {
 }
 
 class AboutPage extends StatefulWidget {
-  const AboutPage({super.key, this.api, this.version = '1.7.0', this.focusKey});
+  const AboutPage({super.key, this.api, this.version = '2.0.0', this.focusKey});
   final String? focusKey;
   final NativeApi? api;
   final String version;

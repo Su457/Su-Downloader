@@ -104,7 +104,7 @@ covers, move actions into a top-right `⋮` menu shared with long press, and sho
 inline error + `重试`/`删除` chips only on failed entries; `ScrollingSegments`
 clips horizontal filter bars to a full pill with dynamic 20px edge scroll fades.
 Completed and failed download cards expose direct media/share/recovery controls.
-The current Flutter/Android version configuration is `1.7.0+13` (with
+The current Flutter/Android version configuration is `2.0.0+14` (with
 `appVersion` read dynamically from native `BuildConfig.VERSION_NAME`).
 
 For the implementation timeline, legacy Compose removal, rollback packages and
@@ -112,7 +112,7 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [October feedback fixes](../docs/archive/development/android-flutter-feedback-20261026.md),
 [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md)
 and [Douyin watermark fallback fix](../docs/archive/development/android-douyin-watermark-fallback-20261225.md).
-[Android CHANGELOG](../android/CHANGELOG.md) includes the unreleased 1.7.0 changes.
+[Android CHANGELOG](../android/CHANGELOG.md) includes the unreleased 2.0.0 changes.
 At `67a3e2a`, 111 Flutter tests and 242 Android unit tests passed. Flutter
 analysis reported no issues and the Debug APK built successfully. See the
 [Android development log](../docs/archive/Android开发记录.md#android-170-本地验证)

@@ -13,7 +13,7 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 
 **保留 Flutter 数据时不要先卸载或清除数据。** 如果系统提示签名或版本冲突，先核对包名、版本和签名。Debug 使用独立的 `com.su.downloader.debug`，可与旧 Compose 版和 Flutter Release 并存。
 
-[应用构建配置](app/build.gradle.kts)和 [Flutter 包配置](../flutter_ui/pubspec.yaml)记录源码版本。以 `1.7.0` / `versionCode 13` 为例，封装成功时会得到 `SuDownloader-Flutter-v1.7.0.apk`。构建配置、实际生成的 APK 和 GitHub 发布资产需分别核实，历史核验见[变更记录](CHANGELOG.md)。
+[应用构建配置](app/build.gradle.kts)和 [Flutter 包配置](../flutter_ui/pubspec.yaml)记录源码版本。以 `2.0.0` / `versionCode 14` 为例，封装成功时会得到 `SuDownloader-Flutter-v2.0.0.apk`。构建配置、实际生成的 APK 和 GitHub 发布资产需分别核实，历史核验见[变更记录](CHANGELOG.md)。
 
 ## 新建下载
 
