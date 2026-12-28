@@ -1,6 +1,6 @@
 # Su Downloader Android 第三方许可与对应源码
 
-Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/LICENSE) 按 **GPL-3.0** 提供。可从 [GitHub 源码仓库](https://github.com/Su457/Su-Downloader) 获取源文件、构建脚本、本地组件和适配记录。各第三方组件保留原作者的版权、许可和适用的 NOTICE。
+Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/LICENSE) 中的自有代码与文档按 **GPL-3.0-only** 提供。可从 [GitHub 源码仓库](https://github.com/Su457/Su-Downloader) 获取源文件、构建脚本、本地组件和适配记录。各第三方组件保留原作者的版权、许可和适用的 NOTICE。
 
 ## Android 宿主与下载引擎
 
@@ -8,10 +8,10 @@ Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/L
 
 | 组件与上游 | 版本 | 许可 | 用途与分发说明 |
 | --- | --- | --- | --- |
-| [youtubedl-android](https://github.com/JunkFood02/youtubedl-android) | `library`、`ffmpeg`、传递模块 `common` 均为 0.18.1 | [GPL-3.0](https://github.com/JunkFood02/youtubedl-android/blob/master/LICENSE) | Android 调用接口、进程管理及下列运行时的 AAR 容器。 |
+| [youtubedl-android](https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760) | `library`、`ffmpeg`、传递模块 `common` 均为 0.18.1 | [GPL-3.0](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/LICENSE) | Android 调用接口、进程管理及下列运行时的 AAR 容器。 |
 | [yt-dlp](https://github.com/yt-dlp/yt-dlp/tree/2025.11.12) | 2025.11.12 | [Unlicense](https://github.com/yt-dlp/yt-dlp#licensing)（项目主体） | 解析与下载。来自 `library/res/raw/ytdlp` 内的 `yt_dlp/version.py`。引擎可单独更新，内含第三方模块保留各自许可。 |
 | [FFmpeg / FFprobe](https://ffmpeg.org/) | 7.1.1 | [GPL-3.0-or-later](https://ffmpeg.org/doxygen/trunk/md_LICENSE.html) | 探测、合并与转码。`ffmpeg` AAR 的 ARM64 构建启用 `--enable-gpl --enable-version3`，`libavcodec` 标明 GPL v3 或更高版本。外部编解码库需分别保留许可。 |
-| [CPython](https://github.com/python/cpython/tree/3.12) | 3.12 系列 | [PSF-2.0](https://docs.python.org/3.12/license.html) | 运行 yt-dlp。`libpython.zip.so` 含 `usr/lib/libpython3.12.so`，未据此推定补丁版本。 |
+| [CPython](https://github.com/python/cpython/tree/v3.12.11) | 3.12.11 | [PSF-2.0](https://docs.python.org/3.12/license.html) | 运行 yt-dlp。补丁版本取自 `libpython.zip.so` 内 `usr/lib/libpython3.12.so.1.0` 的版本字符串。 |
 | [QuickJS](https://bellard.org/quickjs/) | 2025-04-26 | MIT | JavaScript 运行时。版本取自 `library` 中 `libqjs.so` 的版本字符串。 |
 | [AndroidX](https://github.com/androidx/androidx/blob/androidx-main/LICENSE.txt) | `core-ktx` 1.17.0、`datastore-preferences` 1.1.7、[Media3](https://github.com/androidx/media) `media3-muxer` 1.9.3、`webkit` 1.17.0 | Apache-2.0 | 系统兼容、设置持久化、媒体封装和 WebView 集成。 |
 | [Coil](https://github.com/coil-kt/coil/blob/2.7.0/LICENSE.txt) | 2.7.0 | Apache-2.0 | 图片与封面加载，含 `coil-base`。 |
@@ -21,6 +21,17 @@ Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/L
 | [Material Components](https://github.com/material-components/material-components-android)、[Guava](https://github.com/google/guava)、[ReLinker](https://github.com/KeepSafe/ReLinker) | 1.7.0、33.3.1-android、1.4.5 | Apache-2.0 | 界面支持、通用工具和原生库加载，传递依赖。 |
 
 运行时版本取自本地缓存的 0.18.1 AAR，原生文件按 Release 的 `arm64-v8a` 核对。更换 AAR、ABI 或引擎后应重新核对。依赖报告包含构建输入，最终 APK 还会经过资源和代码压缩。
+
+### 2.0.0 原生组件来源
+
+以 `978c87d` 构建的 ARM64 安装包为核对样本。Gradle 坐标中的 `io.github.junkfood02.youtubedl-android` 是[发布组名](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/buildSrc/src/main/kotlin/Publishing.kt)。APK 中以下文件的内容与本地 AAR 及上游 `0.18.1` 标签逐项一致。
+
+| AAR | 已核对的上游文件 |
+| --- | --- |
+| `library` | [ARM64 目录](https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760/library/src/main/jniLibs/arm64-v8a) 中的 `libpython.so`、`libpython.zip.so`、`libqjs.so`，以及 [yt-dlp 资源](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/library/src/main/res/raw/ytdlp)。该资源也与 [yt-dlp 2025.11.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2025.11.12) 的同名程序逐字节匹配。 |
+| `ffmpeg` | [ARM64 目录](https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760/ffmpeg/src/main/jniLibs/arm64-v8a) 中的 `libffmpeg.so`、`libffprobe.so` 和 `libffmpeg.zip.so`。 |
+
+上游提供 [FFmpeg 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_FFMPEG.md)和 [Python 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_PYTHON.md)，示例使用 Termux。可核对 [FFmpeg 7.1.1 源包](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz)及 [Termux 7.1.1-6 构建脚本和补丁](https://github.com/termux/termux-packages/tree/de5f604e60ba4a9d0d989c8d56e0c307fe6e3a0c/packages/ffmpeg)。此配方为候选版本。发布前仍需确认上游实际使用的 Termux 提交、补丁和随包外部库的对应源码与许可。
 
 ## Flutter 界面与随仓库维护的组件
 

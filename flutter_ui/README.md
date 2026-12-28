@@ -60,7 +60,7 @@ The script expects a local HTTP server serving a short `sample.mp4` at a URL rea
 
 ## Vendored components
 
-Keep attribution, licenses and local changes with each package.
+Su Downloader’s own Flutter code and documentation are licensed under [GPL-3.0-only](LICENSE). Keep upstream attribution, licenses and local changes with each third-party package.
 
 - [FlClash v0.9.2](packages/flclash_ui/UPSTREAM.md) (GPL-3.0) supplies the common widgets, helpers and shader. The local adaptations cover asset paths, menu placement and the history selection indicator. The full upstream client and its development rules are outside this module.
 - [dynamic_color 2.1.0](packages/dynamic_color/UPSTREAM.md) (Apache-2.0) keeps the original Dart and Android sources. Its Android Gradle adapter uses the host's compile SDK and Kotlin plugin setup.

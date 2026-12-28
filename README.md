@@ -138,6 +138,8 @@ Su Downloader/
 
 ## 开源许可
 
-[Android 端](android/LICENSE) 与 [Flutter 界面](flutter_ui/LICENSE) 现按 **GPL-3.0** 协议提供（包含来自 [FlClash](flutter_ui/packages/flclash_ui/UPSTREAM.md) 的 GPL-3.0 公共界面组件与 [dynamic_color](flutter_ui/packages/dynamic_color/UPSTREAM.md) 的 Apache-2.0 组件）。仓库根目录与 Windows 端独立许可文件待发布前统一确认。
+本仓库中由 Su Downloader 项目自行编写的代码和文档统一采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`），包括 [Android 宿主](android/LICENSE)、[Flutter 界面](flutter_ui/LICENSE)、[Windows 客户端](windows/LICENSE)、实验代码和项目文档。上文的使用提示不对该许可证授予的权利附加限制。
 
-[Android 第三方许可、对应源码与未签名构建说明](android/THIRD_PARTY_LICENSES.md)
+第三方代码、工具和资源保留各自的版权声明与许可。随仓库维护的 [FlClash 公共组件](flutter_ui/packages/flclash_ui/UPSTREAM.md) 和 [dynamic_color](flutter_ui/packages/dynamic_color/UPSTREAM.md) 分别附有上游许可及修改记录。
+
+[Android 第三方许可与对应源码](android/THIRD_PARTY_LICENSES.md) · [Windows 第三方依赖](windows/README.md#许可与第三方依赖)

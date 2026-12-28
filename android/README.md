@@ -156,7 +156,7 @@ android/
 ```
 
 - [Flutter 界面源码](../flutter_ui/lib/)和[架构说明](../docs/架构说明.md)介绍界面、原生宿主和下载引擎的关系。
-- [第三方许可与对应源码说明](THIRD_PARTY_LICENSES.md)列出 Android 随包依赖、内嵌运行时版本、GPL-3.0 对应源码指引与未签名复现构建方法。
+- [第三方许可与对应源码说明](THIRD_PARTY_LICENSES.md)列出 Android 随包依赖、内嵌运行时版本、GPL-3.0-only 对应源码指引与未签名复现构建方法。
 - [变更记录](CHANGELOG.md)、[开发归档](../docs/archive/Android开发记录.md)和[优化记录](../docs/优化记录.md)保留各版本的功能、已验证范围与待复测项目。
 - [迁移决策](../docs/decisions/android-flutter-migration.md)说明保留预览包名的原因，[迁移时间线](../docs/archive/development/android-flutter-migration.md)记录回退基线和设备验证。
 - 旧 Compose 发布说明见 [v1.6.0](../docs/releases/v1.6.0.md) 和 [v1.5.0](../docs/releases/v1.5.0.md)。

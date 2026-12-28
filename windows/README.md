@@ -128,6 +128,17 @@ windows/
 
 线程、恢复与认证流程见[架构说明](../docs/架构说明.md)。历史设计与验证见 [Windows 开发归档](../docs/archive/Windows开发记录.md)。网页高清解析的独立复现方法和接入边界见[抖音实验说明](../experiments/douyin-hd-test/README.md)。
 
+## 许可与第三方依赖
+
+本项目自行编写的 Windows 代码与文档按 [GPL-3.0-only](LICENSE) 提供。当前从源码运行时，Python 环境按 [requirements.txt](requirements.txt) 安装依赖，FFmpeg、FFprobe 和浏览器由用户另行准备。
+
+| 组件 | 许可与来源 |
+| --- | --- |
+| PySide6 / Qt | [Qt for Python](https://doc.qt.io/qtforpython-6/licenses.html) 提供 LGPLv3、GPLv2、GPLv3 和商业许可选项。具体模块及随附第三方库的条款见安装包中的许可文件。 |
+| yt-dlp | [项目主体采用 Unlicense](https://github.com/yt-dlp/yt-dlp#licensing)，所选附加依赖和发行包内的第三方组件各有许可。 |
+| Playwright | [Python 客户端采用 Apache-2.0](https://github.com/microsoft/playwright-python/blob/main/LICENSE)。浏览器发行包适用各自的条款。 |
+| FFmpeg / FFprobe | [许可取决于构建配置和外部库](https://ffmpeg.org/legal.html)。可用 `ffmpeg -L` 和 `ffmpeg -buildconf` 查看本机版本的许可与构建参数。 |
+
 ## 开发记录
 
 2026-12-21 核对：Windows 在 `dfb8475` 和 `97f2c3e` 中独立完善主题玻璃下拉/步进控件、DWM 边框适配、匿名优先解析、应用图标加载和滚轮防误改交互。Android 后续的 Flutter 界面、WebView 抖音解析、GIF 目标体积压缩等能力由 Android 自身实现；两端的队列、历史和用户数据保持独立。
