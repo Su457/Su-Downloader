@@ -12,7 +12,10 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.PREFER_SETTINGS)
     repositories {
-        maven("https://storage.flutter-io.cn/download.flutter.io")
+        val flutterHost = System.getenv("FLUTTER_STORAGE_BASE_URL") ?: "https://storage.googleapis.com"
+        maven("${flutterHost.trimEnd('/')}/download.flutter.io") {
+            content { includeGroup("io.flutter") }
+        }
         google()
         mavenCentral()
         maven("https://maven.aliyun.com/repository/google")
