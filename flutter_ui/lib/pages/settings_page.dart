@@ -1558,11 +1558,11 @@ class _AboutPageState extends State<AboutPage> {
                 context.tr(
                   '1. 本应用为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，与任何第三方平台均无隶属或合作关系。\n'
                       '2. 请仅下载您拥有版权、获得合法授权或平台允许保存的内容，切勿用于侵权、绕过 DRM/付费限制或违反平台条款与当地法律的用途。\n'
-                      '3. 登录凭据、Cookie 与下载记录仅保存在本机，不上传至任何服务器。\n'
+                      '3. 凭据与下载记录保存在本机。解析和下载时，可能向目标站点发送该站点的 Cookie，并访问第三方服务。\n'
                       '4. 本应用按“现状”提供，不附带任何担保；使用本应用产生的后果与责任由使用者自行承担。',
                   '1. Su Downloader is an open-source tool for managing local media downloads. It is intended for technical learning and lawful personal use. It is independent of third-party platforms.\n'
                       '2. Only download content you own, have permission to download or are allowed to save by the platform. Do not infringe copyright, bypass DRM or paywalls, or violate platform terms or local laws.\n'
-                      '3. Credentials, cookies and download history are stored only on this device and are never uploaded to a server.\n'
+                      '3. Credentials and history are stored locally. Requests may send site cookies to the relevant site and contact third-party services.\n'
                       '4. This app is provided as is, without warranty. You are responsible for your use of the app and its consequences.',
                 ),
               ),

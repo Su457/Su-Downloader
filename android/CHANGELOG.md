@@ -20,9 +20,9 @@
 
 ## 1.6.3（2026-12-21 至 2026-12-25，本地 Flutter 正式构建配置）
 
-既有汇总基线为 `d070623`（`844e481` 文档同步）之后至 `0a4247a`（含同期 `f2bf96d`）的已提交变化；后续修复按各条目注明的日期补充。
+既有汇总基线为 `4d0aec1`（`3af97c6` 文档同步）之后至 `1c3131c`（含同期 `2ef5b3f`）的已提交变化；后续修复按各条目注明的日期补充。
 
-### 界面视觉交互统一、历史卡片重构与文件名 UTF-8 截断加固（`0a4247a`）
+### 界面视觉交互统一、历史卡片重构与文件名 UTF-8 截断加固（`1c3131c`）
 
 - **历史卡片重构与筛选条圆角收边**：
   - 移除 `_HistoryCard` 单独开启的 `glass: true`，与下载页统一为平滑实底 `SurfaceCard`，消除下载与历史两个相邻页面切换时的视觉割裂。
@@ -35,7 +35,7 @@
 - **设置页分组与存储维护体验**：
   - 设置首页「关于与开源」补齐图标、次要色版本号与右箭头；外观页语言选择器改为 `generateGroup`。
   - 「存储与文件」拆分为独立分组卡片，保证保存位置三个选项正确占据卡片首/中/尾位置（`ItemPosition.start`/`middle`/`end`）；应用专属目录文件数为 0 时点击导出改为悬浮轻提示，不再误弹空确认框。
-  - 同步更新 `backup_and_settings_test.dart`，与 `f2bf96d` 将「抖音视频解析」迁至「下载偏好」保持一致。
+  - 同步更新 `backup_and_settings_test.dart`，与 `2ef5b3f` 将「抖音视频解析」迁至「下载偏好」保持一致。
 - **文件名 UTF-8 字节安全截断加固**：
   - `Formatter.safeFilename` 改按 UTF-8 字节上限（默认 180 字节）逐 Unicode 码点安全截断并执行 `trim().trimEnd('.')`，防止超长中文标题触发 Android/Linux 255 字节文件名上限或切断 Emoji 代理对；`QueueManager` 启动任务前对超过 180 UTF-8 字节的持久化旧文件名兜底净化。
 
@@ -46,21 +46,21 @@
 - 新增桌面及移动回退地址回归，并更新设置入口测试。45 项 Kotlin 解析测试、23 项 Flutter 界面测试、28 项网页提取测试、定向静态检查和 Debug 构建通过；覆盖更新当前模拟器并成功启动。修复后实站点视频下载由用户自行测试，既有文件需要重新解析下载。
 - 详见[完整排查与验证记录](../docs/archive/development/android-douyin-watermark-fallback-20261225.md)，包含登录后路径变化、本机模拟器崩溃与硬件渲染处理、验证边界和后续自测范围。
 
-### 自适应与单色图标、同源包迁移指引、中英双语与开源基建（`b332a09`、`4b83b9b`）
+### 自适应与单色图标、同源包迁移指引、中英双语与开源基建（`2172f0e`、`9147b38`）
 
 - **自适应与 Android 13+ 单色图标**：新增严格收敛于 66×66 安全区的矢量背景、前景与单色前景资源及 `mipmap-anydpi-v26` 自适应图标（保留 `mipmap-anydpi` 与 `drawable` 的 API 24–25 兜底），`AndroidManifest` 接入 `icon`/`roundIcon`。
 - **同源旧包/预览包迁移指引**：`AndroidManifest` 新增 `com.su.downloader` 与 `com.su.downloader.preview` 包可见性 `<queries>`；新增 `PackageMigration` 与 `PackageMigrationCard`，检测到同源包共存时在首次引导与「隐私与安全」展示非阻断迁移卡并直连 SAF 脱敏备份恢复（`com.su.downloader.debug` 不打扰）。
 - **中英文双语切换**：新增 `appLanguage`（`system` 跟随系统 / `zh` 简体中文 / `en` English）配置持久化、校验与备份支持；新增 `l10n.dart` 并升级 `SuUiLocalizations`，支持系统语言实时切换并在「外观与交互」提供语言选择（支持中英文搜索），覆盖主导航、任务、历史、新建、分享、首次引导、设置、关于页及免责声明。
-- **开源 CI、第三方许可清单与社区模板（`4b83b9b`）**：新增 `.github/workflows/android-ci.yml`（覆盖 JS 单测、锁定版本 Flutter 分析与测试、Android 单测、`:app:lintDebug` 与 Debug 构建）、脱敏 Issue/PR 模板、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)（逐项核对运行库与 GPL-3.0 对应源码指引）及根 README 开源展示。
+- **开源 CI、第三方许可清单与社区模板（`9147b38`）**：新增 `.github/workflows/android-ci.yml`（覆盖 JS 单测、锁定版本 Flutter 分析与测试、Android 单测、`:app:lintDebug` 与 Debug 构建）、脱敏 Issue/PR 模板、[THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)（逐项核对运行库与 GPL-3.0 对应源码指引）及根 README 开源展示。
 
-### 首次启动引导、应用自更新、脱敏备份恢复与网络策略自恢复（`2409889`）
+### 首次启动引导、应用自更新、脱敏备份恢复与网络策略自恢复（`da5ce08`）
 
 - **首次启动三步引导与按需通知授权**：新增可随时跳过的 `OnboardingPage`（欢迎与分享/粘贴介绍 → 默认保存位置及卸载影响说明 → 按需开启通知）与 `notificationStatus` / `requestNotifications` / `openNotificationSettings` 桥接命令；`AppConfig.resolveOnboardingCompleted` 自动为已有配置的旧版升级用户跳过引导，`/share` 系统分享入口不受阻断。
 - **GitHub Releases 应用自更新与双重安全校验**：新增 `AppUpdater` 将应用更新与 yt-dlp 引擎更新分离，支持稳定版/测试版通道、ETag 缓存与 `ProxyPolicy` 代理分流；APK 下载逐跳校验可信 GitHub 域名，下载后及安装前双阶段复核 SHA-256、包名与当前应用签名证书一致性后安全交接系统安装器；关于页拆分展示应用更新、引擎版本与完整开源组件致谢，并保留免责声明与 FlClash 许可原文。
 - **脱敏备份恢复与设置页分组重构**：新增 `BackupManager` 与 `HistoryDb` 全量导出/事务去重合并接口，支持通过系统 SAF 导出与导入 JSON 备份（20 MB 上限、白名单字段过滤、剥离 Cookie/代理凭据/高危参数与设备绑定 SAF URI，历史记录按 `task_id` 非破坏性合并）；设置首页归类为「下载 / 通用 / 网络与账号 / 安全与维护 / 关于」五个视觉分区（保留全部既有子页标题与深链接），`yt-dlp 高级参数` 默认折叠、搜索直达自动展开。
 - **网络策略自恢复与厂商保活引导**：新增 `NetworkMonitor` 与 `NetworkPolicy`，支持「仅 Wi-Fi 下载」「移动网络大文件提醒（0/50/100/200/500 MB）」「网络恢复后自动继续下载」；等待 Wi-Fi 时不占用 `dataSync` 前台服务时长，Android 12+ 后台限制无法拉起前台服务时改发单条点击继续通知并在回前台后自动恢复调度；新增 `RomKeepAlive` 针对 vivo/iQOO、小米、OPPO/一加、华为/荣耀、三星与通用 Android 提供电池优化状态检测、分厂商保活步骤与系统设置直达。
 
-### 系统分享三模式、重复检测、图集逐项选择与批量下载（`235dafe`）
+### 系统分享三模式、重复检测、图集逐项选择与批量下载（`735bcef`）
 
 - **系统分享三模式与引擎复用**：设置页「通知与后台」新增 `shareMode`（`sheet` 快捷确认面板 [默认] / `preview` 自动解析预览 / `quick` 极速后台直下）；极速模式处理单链接时直接后台入队并跳过 Flutter 引擎创建；`MainActivity` 与 `ShareActivity` 共用 `SuApp.flutterEngineGroup`（按需挂载透明 `FlutterFragment`）降低冷启动耗时与内存；多链接分享上限提升至 20 条，支持一键全部按默认设置串行解析入队。
 - **重复下载检测与画质升级提示**：新增 `WorkIdentity` 与 `DuplicateChecker`，解析完成后按规范平台作品 ID 与链接同时检索历史库（兼容旧记录）和活动队列，校验本地文件是否存在并识别低清升高清场景（如 720p 极速 → 1080p/4K 高清）；新建面板与分享预览均展示非阻断重复提示卡片（支持打开已有文件、仍然下载或升级画质下载），并在持久化选项中补全清晰度信息。
@@ -68,7 +68,7 @@
 - **多链接批量串行解析**：新增 `BatchParseCoordinator`，新建下载面板支持一次粘贴多条分享文本（最多 20 条去重）、逐条移除与共享下载选项，以有界串行方式依次解析并入队（单条失败隔离）；下载页实时展示批次进度、失败明细、停止（不影响已入队任务）与关闭操作。
 - **关于页完善**：关于页补充开源免责声明卡片。
 
-### 系统分享、公共存储与安全体验（`37f4a0a`）
+### 系统分享、公共存储与安全体验（`2b8a501`）
 
 - **系统分享直接下载**：新增透明 `ShareActivity`（`ACTION_SEND` `text/plain`）、`ShareLinks`、`ShareSession` 与独立 Flutter `/share` 路由（`SharePage`），净化外部 Intent 防止注入引擎/路由参数，提取最多 16 条公开 HTTP(S) 链接；单链接支持一键「下载并返回」（后台解析入队并通过通知反馈进度）或「先预览，选择下载内容」，多链接支持选择目标预览下载。
 - **零权限 `MediaStore` 公共存储与实况保护**：移除 `MANAGE_EXTERNAL_STORAGE` 全文件访问权限（Android 7～9 仅在公共模式下按需申请 `WRITE_EXTERNAL_STORAGE` 并触发 `MediaScannerConnection`）；新增 `StoragePolicy`、`StoragePublisher` 与 `StorageMaintenance`，所有任务先在应用私有 `.staging/<taskId>` 完成下载与后处理再原子发布。公共媒体模式默认按类型分流：实况照片与混排集合写入 `DCIM/Su Downloader`（对 vivo/iQOO `JPG + MP4` 双文件预留同一可用基础文件名并校验提交后名称，防止单侧重命名破坏配对；保留 Motion Photo `_MP` 后缀），纯视频写入 `Movies/Su Downloader`，纯图片与 GIF 写入 `Pictures/Su Downloader`，纯音频写入 `Music/Su Downloader`，独立外挂字幕写入 `Download/Su Downloader`。支持切换应用专属目录、SAF 自定义目录（`ACTION_OPEN_DOCUMENT_TREE` 持久化授权），并提供空间占用统计、保护活动/暂停任务的临时文件清理及一键导出旧私有目录文件至公共媒体库（同步迁移历史记录路径）。
@@ -78,43 +78,43 @@
 
 ### 解析与网络
 
-- **X 图片与图文解析修复及单视频/GIF 直出（`f36a657`、`d658fe1`）**：将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并在 401/403/429 时自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404；随后扩展单视频与单 GIF 识别（`animated_gif`、`hasPlayableUrl`、`maxBitrate`），有可用播放地址时直接返回元数据并估算体积，免去解析阶段额外启动 `yt-dlp`（下载仍交由 `YTDLP`，无可用地址或纯文本推文继续回退）。
-- **X 多 GIF 与混排下载（`67740b4`）**：修复多 GIF 被归为多视频、图片与 GIF 混排时漏项的问题。混合内容可选“仅图片”“仅 GIF”或“仅视频”。动图逐个转成 GIF，可按单个文件设置压缩目标；筛选后仍按推文原顺序编号。
-- **X 集合 MP4 直链下载、GIF 路径兜底与引用推文回退（`5a08fe1`）**：集合中的 MP4 视频与 GIF 源流优先按直链原样下载，仅 HLS（`.m3u8`）回退 `yt-dlp`，免去每项启动 Python 子进程并支持取消断连与截断重试；GraphQL 与 FxTwitter 补齐 `/tweet_video/`、`/tweet_video_thumb/` 路径 GIF 兜底及外层无媒体时的引用推文回退；统一 `moveFile` 安全覆盖/拷贝回退并补齐图片下载失败时的 `.part` 清理。
-- **TLS 瞬断重试与摘要日志（`f36a657`）**：`YdlEngine` 补齐 TLS 意外 EOF（`unexpected_eof_while_reading`、`eof occurred in violation of protocol`、`unexpected eof`）及握手超时瞬断重试，并将解析失败摘要提升至警告日志。
-- **抖音极速优先（720p）解析模式与短链预检复用（`aa1671f`、`c390c73`）**：在设置页「引擎与高级」分组新增 `douyinParseMode`（`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）及说明文案；极速模式直取移动分享页 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView），并与高清缓存双向隔离（`ParseCacheKey` 纳入 `douyinParseMode`）；`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接复用以消除重复分享页请求；下载阶段支持复用已缓存的移动回退结果避免重开 WebView；新建下载面板点击「用高清重解析」（`forceDouyinHd`）时优先复用已解析的规范链接跳过二次短链跳转。
-- **代理隔离、冷启动 WebView 污染修复与抖音静默验证空壳提前重载（`6634ca4`）**：将 `WebViewProxyPolicy` 改为按需租约制（仅外网登录页启用 WebView 代理，国内解析与登录等待直连就绪）；`ProxyPolicy` 补齐国内字节系/抖音 CDN 与 SDK 直连后缀（不影响海外与 TikTok），并将 `withUpdateProxy` 改为作用域 `ProxySelector` 以根治启动时 `yt-dlp` 更新写入全局代理属性污染 Chromium WebView 的问题；`DouyinWebResolver` 新增静默验证空壳双采样检测与满 5s 提前重载（`silentVerifyShell`，保留 12s `noFinish` 兜底与防误杀），补充跳偏页 `off-target` 即时识别与重载重置 `pollCount`；`DouyinTiming` 与 `WebViewWarmUp` 完成日志提升为 `Log.i`。
+- **X 图片与图文解析修复及单视频/GIF 直出（`4be3650`、`53d4ed2`）**：将 `TwitterMedia` 从已返回 HTTP 403 的 Syndication 接口切换为 X 官方 GraphQL（`TweetResultByRestId`）优先 + `api.fxtwitter.com` 兜底；解析阶段透传 X 登录态 Cookie（`auth_token`/`ct0`），匿名模式缓存 `guest_token` 并在 401/403/429 时自动刷新；去重 `pbs.twimg.com` 原图 URL 中的 `name=orig` 参数避免重复参数导致 404；随后扩展单视频与单 GIF 识别（`animated_gif`、`hasPlayableUrl`、`maxBitrate`），有可用播放地址时直接返回元数据并估算体积，免去解析阶段额外启动 `yt-dlp`（下载仍交由 `YTDLP`，无可用地址或纯文本推文继续回退）。
+- **X 多 GIF 与混排下载（`6a1231c`）**：修复多 GIF 被归为多视频、图片与 GIF 混排时漏项的问题。混合内容可选“仅图片”“仅 GIF”或“仅视频”。动图逐个转成 GIF，可按单个文件设置压缩目标；筛选后仍按推文原顺序编号。
+- **X 集合 MP4 直链下载、GIF 路径兜底与引用推文回退（`165fd6f`）**：集合中的 MP4 视频与 GIF 源流优先按直链原样下载，仅 HLS（`.m3u8`）回退 `yt-dlp`，免去每项启动 Python 子进程并支持取消断连与截断重试；GraphQL 与 FxTwitter 补齐 `/tweet_video/`、`/tweet_video_thumb/` 路径 GIF 兜底及外层无媒体时的引用推文回退；统一 `moveFile` 安全覆盖/拷贝回退并补齐图片下载失败时的 `.part` 清理。
+- **TLS 瞬断重试与摘要日志（`4be3650`）**：`YdlEngine` 补齐 TLS 意外 EOF（`unexpected_eof_while_reading`、`eof occurred in violation of protocol`、`unexpected eof`）及握手超时瞬断重试，并将解析失败摘要提升至警告日志。
+- **抖音极速优先（720p）解析模式与短链预检复用（`d34b59e`、`e615fa6`）**：在设置页「引擎与高级」分组新增 `douyinParseMode`（`hd` 高清优先 / `fast` 极速优先 720p，默认 `hd`）及说明文案；极速模式直取移动分享页 `window._ROUTER_DATA`（`/playwm/` 去水印、按 `ratio=` 缩放标称分辨率，图集仍走原分流，失败回退 WebView），并与高清缓存双向隔离（`ParseCacheKey` 纳入 `douyinParseMode`）；`DouyinGallery.resolveShortLink()` 改为手动逐跳跟踪重定向（最多 8 跳、4s/6s 超时，兼容 `m.douyin.com`），高清与图集拿到作品 ID 即停跳，极速模式顺带读取有界 HTML（上限 2 MiB）经 `PreflightSharePage` 直接复用以消除重复分享页请求；下载阶段支持复用已缓存的移动回退结果避免重开 WebView；新建下载面板点击「用高清重解析」（`forceDouyinHd`）时优先复用已解析的规范链接跳过二次短链跳转。
+- **代理隔离、冷启动 WebView 污染修复与抖音静默验证空壳提前重载（`ee86937`）**：将 `WebViewProxyPolicy` 改为按需租约制（仅外网登录页启用 WebView 代理，国内解析与登录等待直连就绪）；`ProxyPolicy` 补齐国内字节系/抖音 CDN 与 SDK 直连后缀（不影响海外与 TikTok），并将 `withUpdateProxy` 改为作用域 `ProxySelector` 以根治启动时 `yt-dlp` 更新写入全局代理属性污染 Chromium WebView 的问题；`DouyinWebResolver` 新增静默验证空壳双采样检测与满 5s 提前重载（`silentVerifyShell`，保留 12s `noFinish` 兜底与防误杀），补充跳偏页 `off-target` 即时识别与重载重置 `pollCount`；`DouyinTiming` 与 `WebViewWarmUp` 完成日志提升为 `Log.i`。
 
 ### 登录凭证与交互
 
-- **凭证状态诊断与按站点精准清理（`5b3ecb5`）**：在 `CookieStore` 补齐抖音（`sessionid`/`sessionid_ss`）与小红书（`web_session`）必要认证规则，统一登录轮询与本地检查；区分 `valid`、`expiring`（7 天内到期）、`expired`、`incomplete`、`unverified`、`missing` 状态；过期条目仅保留用于本地诊断，`createYtdlpSnapshot()` 自动过滤过期与损坏条目；新增 `SiteCookieCleaner` 并以 `webViewLock` 序列化清理与导出，支持通过 `clearSiteCookies` 精准清除单个站点的本机与 WebView 数据而不波及兄弟站点。
-- **内置登录页交互与旧开关清理（`5b3ecb5`、`a6ecc9d`）**：移除旧的抖音自动跳转创作服务平台逻辑及 `autoAcquireDouyinCookie` 配置项；抖音与小红书均改用动态对齐本机 WebView Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`，开启混合内容兼容并放开 viewport 双指缩放；抖音登录页注入 1280px 桌面视口脚本并附带 `Accept-Language`，避免手机窄屏折叠扫码登录区；Flutter 登录页通过 `EagerGestureRecognizer` 让拖动与双指缩放优先交给 WebView（避免误触发右滑返回），展示各站点状态、到期时间、刷新与单站清除入口；设置页增加凭证过期/即将到期预警与 `yt-dlp` 更新结果提示。
-- **解析失败分类诊断与快捷引导卡片（`5fc7b96`）**：新增 `ParseDiagnosis` 将常见解析错误归类为认证、过期、访问限制、网络、代理、限流、作品已下架、存储权限、空间不足、链接不支持、引擎异常等类型，仅信任内置站点与合法 `http`/`https` 链接；`FlutterBridge` 新增受控 `openOriginal` 接口；新建下载面板将错误区升级为 `_ParseFailureCard`，按类型提供重新登录对应站点、检查代理、存储设置、检查引擎更新、打开原链接等快捷入口与可展开原始技术详情，底部主按钮出错时切换为「重试解析」。
+- **凭证状态诊断与按站点精准清理（`5fdf40f`）**：在 `CookieStore` 补齐抖音（`sessionid`/`sessionid_ss`）与小红书（`web_session`）必要认证规则，统一登录轮询与本地检查；区分 `valid`、`expiring`（7 天内到期）、`expired`、`incomplete`、`unverified`、`missing` 状态；过期条目仅保留用于本地诊断，`createYtdlpSnapshot()` 自动过滤过期与损坏条目；新增 `SiteCookieCleaner` 并以 `webViewLock` 序列化清理与导出，支持通过 `clearSiteCookies` 精准清除单个站点的本机与 WebView 数据而不波及兄弟站点。
+- **内置登录页交互与旧开关清理（`5fdf40f`、`6b3a978`）**：移除旧的抖音自动跳转创作服务平台逻辑及 `autoAcquireDouyinCookie` 配置项；抖音与小红书均改用动态对齐本机 WebView Chrome 主版本号的桌面 UA 与 `UserAgentMetadata`，开启混合内容兼容并放开 viewport 双指缩放；抖音登录页注入 1280px 桌面视口脚本并附带 `Accept-Language`，避免手机窄屏折叠扫码登录区；Flutter 登录页通过 `EagerGestureRecognizer` 让拖动与双指缩放优先交给 WebView（避免误触发右滑返回），展示各站点状态、到期时间、刷新与单站清除入口；设置页增加凭证过期/即将到期预警与 `yt-dlp` 更新结果提示。
+- **解析失败分类诊断与快捷引导卡片（`45f538c`）**：新增 `ParseDiagnosis` 将常见解析错误归类为认证、过期、访问限制、网络、代理、限流、作品已下架、存储权限、空间不足、链接不支持、引擎异常等类型，仅信任内置站点与合法 `http`/`https` 链接；`FlutterBridge` 新增受控 `openOriginal` 接口；新建下载面板将错误区升级为 `_ParseFailureCard`，按类型提供重新登录对应站点、检查代理、存储设置、检查引擎更新、打开原链接等快捷入口与可展开原始技术详情，底部主按钮出错时切换为「重试解析」。
 
 ### 版本与验证记录
 
 - Android（`build.gradle.kts`）与 Flutter（`pubspec.yaml`、`pubspec.lock`、关于页）版本更新为 `1.6.3` / `versionCode = 12`，其中 `pubspec.lock` 同步更新 `cupertino_ui`（`1.1.4` → `1.1.8`）与 `vector_math`（`2.4.3` → `2.4.4`）。
-- 2026-12-22 在 `c390c73` 上执行完整离线验证：Android `testDebugUnitTest` **140 项通过**（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **44 项通过**；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 **0 问题**（仅第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 **28 项通过**。
-- 分批验证：`5b3ecb5`、`5fc7b96` 与 `aa1671f` 均已通过各自阶段的 Android 与 Flutter 离线测试。
-- 2026-12-22 在 `6634ca4` 上执行离线验证与真机抖音实测：Android `testDebugUnitTest` **153 项通过**（0 失败）、`lintDebug` **0 错误 0 警告**、Douyin JS 单测 **28 项通过**；签名 Release APK 覆盖安装至测试机（`com.su.downloader.preview`，保留用户数据，`base.apk` SHA-256 `ad2ae2f5...`），在应用内代理持续开启下抖音冷/热高清解析均通过（`ready:loading, render:0` 与 `yt-dlp` 更新报错归零）。
-- `67740b4` 的离线验证：Android `testDebugUnitTest` **158 项通过**，Flutter `flutter test --no-pub` **46 项通过**，`dart analyze lib test` 未发现问题。本地无声 MP4 样例验证了两项动图转 GIF、普通视频保留 MP4。
-- `5a08fe1` 的离线验证：Android `testDebugUnitTest` **162 项通过**（0 失败、0 错误、0 跳过，15 个测试套，`TwitterMediaTest` 19 项通过），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 自 `67740b4` 起未变动。
-- 2026-12-25 在 `37f4a0a` 上执行全量离线验证：Android `testDebugUnitTest` **189 项通过**（0 失败、0 错误、0 跳过，21 个测试套，新增 `ShareLinksTest`、`StoragePolicyTest`、`HistoryDbMigrationTest`、`HistoryFilePlanTest`、`EncryptedCookieStoreTest`、`DiagnosticReportTest` 并扩展 `UiBridgeContractTest` 与 `DownloadServiceTest`）；Flutter `flutter test --no-pub` **54 项通过**（新增 `share_page_test.dart` 及快捷操作、失败自愈、存储模式与剪贴板隐私开关用例）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 与 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 v2 签名校验）均通过。
-- 2026-12-25 在 `235dafe` 上执行全量离线验证：Android `testDebugUnitTest` **209 项通过**（0 失败、0 错误、0 跳过，26 个测试套，新增 `PendingTasksTest`、`GallerySelectionTest`、`BatchParseCoordinatorTest`、`DuplicateCheckerTest`、`ShareModeTest` 并扩展 `TwitterMediaTest`、`ShareLinksTest` 与 `UiBridgeContractTest`）；Flutter `flutter test --no-pub` **65 项通过**（新增 `batch_download_test.dart`、`duplicate_banner_test.dart` 并扩展 `share_page_test.dart` 与 `widget_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 通过。
-- 2026-12-25 在 `2409889` 上执行全量离线验证（未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（0 失败、0 错误、0 跳过，30 个测试套，新增 `OnboardingConfigTest`、`AppUpdaterTest`、`BackupManagerTest`、`NetworkPolicyTest`）；Flutter `flutter test --no-pub` **77 项通过**（新增 `onboarding_test.dart`、`app_update_test.dart`、`backup_and_settings_test.dart`、`network_and_rom_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**。
-- 2026-12-25 在 `b332a09` / `4b83b9b` 上执行全量离线验证：Android `testDebugUnitTest` **234 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `PackageMigrationTest` 并扩展 `OnboardingConfigTest`、`BackupManagerTest`）；Flutter `flutter test --no-pub` **88 项通过**（新增 `package_migration_test.dart` 与 `localization_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**（0 图标/Manifest/Query 警告）；4 份 `.github` YAML 语法校验通过。
-- 2026-12-25 在 `0a4247a`（含 `f2bf96d`）上执行全量离线验证：Android `testDebugUnitTest` **237 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `DouyinWebResolverTest` 2 项回归与 `StoragePolicyTest.safeFilenameBoundsMultibyteUtf8WithoutSplittingEmoji` 1 项回归）；Flutter `flutter test --no-pub` **91 项通过**（新增历史卡片、存储卡片位置/悬浮提示、失败集合同行重试 3 项用例，并更新 `widget_test.dart` 历史菜单断言、`login_and_parse_test.dart` 与 `backup_and_settings_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**（112.7ms）；`:app:lintDebug` **0 错误**（50 条非阻断警告）。注：本轮提交说明曾提及 `f2bf96d` 范围的抖音去水印与解析偏好迁移，该部分实际已独立落库于前一提交 `f2bf96d`。
+- 2026-12-22 在 `e615fa6` 上执行完整离线验证：Android `testDebugUnitTest` **140 项通过**（0 失败、0 错误、0 跳过）；Flutter `flutter test --no-pub` **44 项通过**；`flutter analyze --no-pub` 在 `lib/` 与 `test/` 下 **0 问题**（仅第三方 `packages/dynamic_color/` 存在 12 条既有 `deprecated_member_use` 提示）；Douyin JS 单测 **28 项通过**。
+- 分批验证：`5fdf40f`、`45f538c` 与 `d34b59e` 均已通过各自阶段的 Android 与 Flutter 离线测试。
+- 2026-12-22 在 `ee86937` 上执行离线验证与真机抖音实测：Android `testDebugUnitTest` **153 项通过**（0 失败）、`lintDebug` **0 错误 0 警告**、Douyin JS 单测 **28 项通过**；签名 Release APK 覆盖安装至测试机（`com.su.downloader.preview`，保留用户数据，`base.apk` SHA-256 `ad2ae2f5...`），在应用内代理持续开启下抖音冷/热高清解析均通过（`ready:loading, render:0` 与 `yt-dlp` 更新报错归零）。
+- `6a1231c` 的离线验证：Android `testDebugUnitTest` **158 项通过**，Flutter `flutter test --no-pub` **46 项通过**，`dart analyze lib test` 未发现问题。本地无声 MP4 样例验证了两项动图转 GIF、普通视频保留 MP4。
+- `165fd6f` 的离线验证：Android `testDebugUnitTest` **162 项通过**（0 失败、0 错误、0 跳过，15 个测试套，`TwitterMediaTest` 19 项通过），`:app:lintDebug` 通过（0 错误、0 警告，改动文件 0 问题）。`flutter_ui/` 自 `6a1231c` 起未变动。
+- 2026-12-25 在 `2b8a501` 上执行全量离线验证：Android `testDebugUnitTest` **189 项通过**（0 失败、0 错误、0 跳过，21 个测试套，新增 `ShareLinksTest`、`StoragePolicyTest`、`HistoryDbMigrationTest`、`HistoryFilePlanTest`、`EncryptedCookieStoreTest`、`DiagnosticReportTest` 并扩展 `UiBridgeContractTest` 与 `DownloadServiceTest`）；Flutter `flutter test --no-pub` **54 项通过**（新增 `share_page_test.dart` 及快捷操作、失败自愈、存储模式与剪贴板隐私开关用例）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 与 `:app:assembleRelease`（含 R8、资源收缩、`:app:lintVitalRelease` 与 v2 签名校验）均通过。
+- 2026-12-25 在 `735bcef` 上执行全量离线验证：Android `testDebugUnitTest` **209 项通过**（0 失败、0 错误、0 跳过，26 个测试套，新增 `PendingTasksTest`、`GallerySelectionTest`、`BatchParseCoordinatorTest`、`DuplicateCheckerTest`、`ShareModeTest` 并扩展 `TwitterMediaTest`、`ShareLinksTest` 与 `UiBridgeContractTest`）；Flutter `flutter test --no-pub` **65 项通过**（新增 `batch_download_test.dart`、`duplicate_banner_test.dart` 并扩展 `share_page_test.dart` 与 `widget_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` 通过。
+- 2026-12-25 在 `da5ce08` 上执行全量离线验证（未执行 APK 打包）：Android `testDebugUnitTest` **227 项通过**（0 失败、0 错误、0 跳过，30 个测试套，新增 `OnboardingConfigTest`、`AppUpdaterTest`、`BackupManagerTest`、`NetworkPolicyTest`）；Flutter `flutter test --no-pub` **77 项通过**（新增 `onboarding_test.dart`、`app_update_test.dart`、`backup_and_settings_test.dart`、`network_and_rom_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**。
+- 2026-12-25 在 `2172f0e` / `9147b38` 上执行全量离线验证：Android `testDebugUnitTest` **234 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `PackageMigrationTest` 并扩展 `OnboardingConfigTest`、`BackupManagerTest`）；Flutter `flutter test --no-pub` **88 项通过**（新增 `package_migration_test.dart` 与 `localization_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**；`:app:lintDebug` **0 错误**（0 图标/Manifest/Query 警告）；4 份 `.github` YAML 语法校验通过。
+- 2026-12-25 在 `1c3131c`（含 `2ef5b3f`）上执行全量离线验证：Android `testDebugUnitTest` **237 项通过**（0 失败、0 错误、0 跳过，31 个测试套，新增 `DouyinWebResolverTest` 2 项回归与 `StoragePolicyTest.safeFilenameBoundsMultibyteUtf8WithoutSplittingEmoji` 1 项回归）；Flutter `flutter test --no-pub` **91 项通过**（新增历史卡片、存储卡片位置/悬浮提示、失败集合同行重试 3 项用例，并更新 `widget_test.dart` 历史菜单断言、`login_and_parse_test.dart` 与 `backup_and_settings_test.dart`）；`flutter analyze --no-pub lib test` **0 问题**；Douyin JS 单测 **28 项通过**（112.7ms）；`:app:lintDebug` **0 错误**（50 条非阻断警告）。注：本轮提交说明曾提及 `2ef5b3f` 范围的抖音去水印与解析偏好迁移，该部分实际已独立落库于前一提交 `2ef5b3f`。
 - 待补充：vivo/iQOO 真机 `DCIM/Su Downloader` 实况相册识别、系统分享三模式与多链接跨应用交互、批量串行解析与图集逐项重试、切网/飞行模式自动恢复、厂商保活跳转、SAF 备份导出导入、应用自更新拉起系统安装器、自适应/单色图标启动器展示、同源包共存迁移卡片、英文界面布局巡检、历史卡片与筛选条渐隐深浅色真机目视验收、旧版覆盖升级迁移及线上 X / YouTube / TikTok 样本回归与 GitHub Release 资产（发布 GPL-3.0 正式包前同步核齐第三方原生库对应源码归档）。
 
-追溯：`f36a657`、`5b3ecb5`、`5fc7b96`、`aa1671f`、`a6ecc9d`、`d658fe1`、`c390c73`、`6634ca4`、`67740b4`、`5a08fe1`、`37f4a0a`、`235dafe`、`2409889`、`b332a09`、`4b83b9b`、`f2bf96d`、`0a4247a`。
+追溯：`4be3650`、`5fdf40f`、`45f538c`、`d34b59e`、`6b3a978`、`53d4ed2`、`e615fa6`、`ee86937`、`6a1231c`、`165fd6f`、`2b8a501`、`735bcef`、`da5ce08`、`2172f0e`、`9147b38`、`2ef5b3f`、`1c3131c`。
 
 ## Flutter 改版、正式打包与抖音解析演进（2026-10-25 至 2026-12-21）
 
-本节汇总旧 Compose `v1.6.0` 发布之后至 `844e481` 的已提交变化，Flutter 本地正式包仍使用 `1.6.0` / `9`。
+本节汇总旧 Compose `v1.6.0` 发布之后至 `3af97c6` 的已提交变化，Flutter 本地正式包仍使用 `1.6.0` / `9`。
 
 ### 界面与交互
 
-- 迁移至 Flutter 界面，采用固定上游基线的 FlClash `v0.9.2` 公共组件与液态玻璃着色器；`ce74bdc` 正式移除旧 Jetpack Compose 界面源码并将 `MainActivity` 切换为 `FlutterActivity`，下载引擎、队列、历史、配置与认证仍完全由 Kotlin 原生层托管。
+- 迁移至 Flutter 界面，采用固定上游基线的 FlClash `v0.9.2` 公共组件与液态玻璃着色器；`7c83afe` 正式移除旧 Jetpack Compose 界面源码并将 `MainActivity` 切换为 `FlutterActivity`，下载引擎、队列、历史、配置与认证仍完全由 Kotlin 原生层托管。
 - 外观与主题系统大幅扩展：支持跟随系统/浅色/深色与纯黑（AMOLED）模式、预设与自定义主题色板（最多保存 32 个颜色）、4 种色彩风格（`vivid`/`tinted`/`soft`/`monochrome`）、Material You 动态取色（Android 12+）、3 档玻璃材质（无/标准/极效）、导航切换动画（淡入/滑动）、`0.85`–`1.4` 连续字号缩放以及外观页迷你预览。
 - 下载、历史和设置三个主页面保持常驻，通过底部 `NavigationDock` 切换；设置改用分组列表与浮动单选菜单，文本/数字输入采用按内容收缩的编辑面板并统一键盘避让。
 - 下载与历史卡片统一复用长按菜单（空间允许时优先在卡片下方展开）；历史封面点击播放/打开媒体、正文点击查看历史详情（链接、路径、时间、大小、状态、错误及画质/格式），删除明确区分“仅删除记录”和“删除记录与文件”。
@@ -129,13 +129,13 @@
 - 强化作品目标校验与缓存约束：严格校验目标作品 ID 与规范链接，禁止缓存首页/推荐页或错配作品的资源，防止下载到非目标视频。
 - 解决抖音解析期间后台发声问题：支持静音能力的隐藏 WebView 先开启静音再允许自动播放，旧版 WebView 继续要求播放手势。
 - 修复桌面解析超时、加载失败或持续验证后未切换备用线路的问题：复用短链跳转结果并校验作品 ID，桌面尝试上限 45 秒，失败后对已识别视频尝试移动分享页（上限 8 秒），最终进入 yt-dlp 回退时至少预留 15 秒；用户取消立即中止后续线路，图集保持专用分流。
-- 2026-12-21（`844e481`）进一步优化桌面网页解析稳定性并补充失败现场诊断：明确的视频链接跳过无签名前置 `detail` 接口请求以减少 HTTP 403 与桌面页降级风险；离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口，桌面 UA 与 `UserAgentMetadata` 动态对齐真实 WebView Chrome 主版本号并保持动态桌面 UA 高清缓存优先级；补充验证路由识别、偏离目标或卡在未完成状态时的受控单次自动重载与重载后早退逻辑，忽略 `stopLoading` 触发的旧页面 `onPageFinished`；在 `DouyinTiming` 汇总中记录脱敏诊断与重载/早退统计。
+- 2026-12-21（`3af97c6`）进一步优化桌面网页解析稳定性并补充失败现场诊断：明确的视频链接跳过无签名前置 `detail` 接口请求以减少 HTTP 403 与桌面页降级风险；离屏 WebView 配置桌面（`1280×720`）/移动（`390×844`）视口，桌面 UA 与 `UserAgentMetadata` 动态对齐真实 WebView Chrome 主版本号并保持动态桌面 UA 高清缓存优先级；补充验证路由识别、偏离目标或卡在未完成状态时的受控单次自动重载与重载后早退逻辑，忽略 `stopLoading` 触发的旧页面 `onPageFinished`；在 `DouyinTiming` 汇总中记录脱敏诊断与重载/早退统计。
 - Flutter 首帧显示后，在前台主线程空闲时通过 `WebViewWarmUp` 异步预热 WebView 内核（每进程仅尝试一次，切后台时取消待执行预热，不提前打开抖音网页），并由 `DouyinParseTiming` 记录全流程各阶段耗时、预热状态与前台会话连续性（不含 URL、作品 ID 或页面文本）。
-- 升级内置 WebView 登录与 Cookie 导出：Flutter `LoginPage` 嵌入原生 `LoginPlatformView`；支持 `GET_COOKIE_INFO` 的设备通过 `CookieManagerCompat.getCookieInfo()` 导出含 `HttpOnly`（`#HttpOnly_`）、`Secure`、路径与真实过期时间的 Netscape `cookies.txt`（旧设备兼容回退）；设置页当时新增“抖音自动获取 Cookie”开关（已于 2026-12-21 `5b3ecb5` 移除并改为统一的登录凭证诊断与按站点管理）。
+- 升级内置 WebView 登录与 Cookie 导出：Flutter `LoginPage` 嵌入原生 `LoginPlatformView`；支持 `GET_COOKIE_INFO` 的设备通过 `CookieManagerCompat.getCookieInfo()` 导出含 `HttpOnly`（`#HttpOnly_`）、`Secure`、路径与真实过期时间的 Netscape `cookies.txt`（旧设备兼容回退）；设置页当时新增“抖音自动获取 Cookie”开关（已于 2026-12-21 `5fdf40f` 移除并改为统一的登录凭证诊断与按站点管理）。
 
 ### 本地正式包与数据
 
-- 2026-12-20（`8442813`）移除独立 `preview` 构建类型，将 Flutter 正式构建统一为签名 Release：桌面名称显示 `Su Downloader`，沿用 `com.su.downloader.preview` 包名与原预览签名，直接覆盖安装即可保留原 Flutter 预览版数据。
+- 2026-12-20（`1ec8d1d`）移除独立 `preview` 构建类型，将 Flutter 正式构建统一为签名 Release：桌面名称显示 `Su Downloader`，沿用 `com.su.downloader.preview` 包名与原预览签名，直接覆盖安装即可保留原 Flutter 预览版数据。
 - `android/封装.bat` 从构建元数据读取版本号，输出 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。
 - 原 GitHub `v1.6.0` Compose 安装包使用 `com.su.downloader`，可与 Flutter 版共存，应用数据相互独立。
 
@@ -146,7 +146,7 @@
 - 2026-12-21 现存四组 Kotlin 单元测试报告共 68 项（`DouyinGalleryTest` 7、`DouyinParseTimingTest` 6、`DouyinWebResolverTest` 33、`YdlEngineRequestTest` 22），0 失败、0 错误、0 跳过。同日只读核验两份本地 Flutter 签名 APK（12 月 20 日 `dist/` 产物与 12 月 21 日 Gradle Release 输出），v2 签名和包信息均通过；文件、哈希、报告统计及源码绑定限制见 [Android 开发记录](../docs/archive/Android开发记录.md)。
 - 12 月完整 Flutter/Kotlin/JS/Lint 全量组合、真机覆盖升级/实站点回归及新的 GitHub Release 资产仍待补充记录。
 
-追溯：`97f2c3e`、`257ee57`、`822cf46`、`ce74bdc`、`d97c250`、`e92cde3`、`8ab625b`、`48d5e93`、`7f0c309`、`8522afd`、`627e337`、`17b3439`、`17276b4`、`8442813`、`c6f574f`、`052a970`、`82956a9`、`844e481`。完整开发记录与本地核验见 [Android 开发记录](../docs/archive/Android开发记录.md)。
+追溯：`99fbe8c`、`0510122`、`b3bab27`、`7c83afe`、`bcdfb01`、`08df97d`、`b6eefdc`、`d3584b8`、`5c163d9`、`3c09271`、`dd75a69`、`ea8f033`、`c4ab8fa`、`1ec8d1d`、`f99f6f7`、`be5c57c`、`ef67b5f`、`3af97c6`。完整开发记录与本地核验见 [Android 开发记录](../docs/archive/Android开发记录.md)。
 
 ## 1.6.0（2026-08-30）
 
@@ -203,7 +203,7 @@
 - GitHub Release：已发布 `SuDownloader-v1.6.0.apk`；远端资产状态为 `uploaded`，大小 55,760,414 字节，远端 digest 与本地 SHA-256 一致。
 - 待真机回归：Pager 页面手势及状态保留、历史页下拉搜索和互斥左滑、不同长度 GIF 的压缩效果、多组实况合成阶段进度。
 
-追溯：发布提交 `c2e7cab2bad049cfc823459ed2954ca028036df0`；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
+追溯：发布提交 `64850e63ceb68486e6388383850d13ab2ae791ba`；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
 
 ## 1.5.0（2026-08-27）
 
@@ -276,7 +276,7 @@
 - 真机下载目录已确认普通图集、多图图集及多组实况图片/视频可以写入公共 `Download/Su Downloader/小红书` 目录。
 - 待继续验证：任务卡无水印封面、带 EXIF 旋转的实况动态方向、小红书电脑端 WebView 登录与 Cookie 保存、静态/动态内容单独选择、国内直连、海外代理、在线封面及 yt-dlp 在线更新。
 
-追溯：发布提交 `915e8ffb1a2d81a7db591174938d9b4c99af6c26`；标签 `v1.5.0`。
+追溯：发布提交 `6a79411eab793fe8f51dd1d1ae9ca25aacddb09b`；标签 `v1.5.0`。
 
 ## 1.4.0（2026-08-26）
 
@@ -299,7 +299,7 @@
 - 签名 Release 构建、R8、资源优化和 Release Lint 已通过。
 - 已验证发布 APK 仅包含 `arm64-v8a`，APK Signature Scheme v2 校验通过。
 
-追溯：功能提交 `6f623ce6b5999588384b84b491cf5feaccc3f7c3`；发布提交及标签 `e81f51e4bffe846bb9769cc5cd0d064883a9f39d`（`v1.4.0`）。
+追溯：功能提交 `14fc8c845182a44145181158daff2cc8d19fb273`；发布提交及标签 `968b5c06617a00cc97e488af78752b1b7fc1b5bd`（`v1.4.0`）。
 
 ## 1.3.0（2026-08-25）
 
@@ -315,7 +315,7 @@
 - 同一功能提交同步增强了 Windows 抖音图集/视频分流和网页高清解析的取消能力；两个平台仍保持独立实现。
 - 发布版本更新为 `versionName = 1.3.0`、`versionCode = 6`。
 
-追溯：功能提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19`；发布提交及标签 `d38d4e569629489c014444baeb80c421ace4e39d`（`v1.3.0`）。
+追溯：功能提交 `b2bd7f1117068e762e3eaf58fd9b373a3b98bee2`；发布提交及标签 `669de05ab5d33879936ac163acdc55f9b0befde0`（`v1.3.0`）。
 
 ## 1.2.1（2026-08-25）
 
@@ -326,7 +326,7 @@
 - 将“解析”和“解析并自动下载”意图固化到单次解析 Attempt，旧解析被替换时同步失效，降低自动下载状态串扰。
 - 增加小红书目录映射、链接提取和 yt-dlp 请求相关测试。
 
-追溯：发布提交 `00b966e4e3d36de708c21cd776ebc25ccd364064`。Git 中没有可确认的 `v1.2.1` 标签。
+追溯：发布提交 `e81b07f6b6af113c1c5669f5826debec5a62c7eb`。Git 中没有可确认的 `v1.2.1` 标签。
 
 ## 1.2.0（2026-08-24）
 
@@ -342,7 +342,7 @@
 - 前台服务增加解析活动处理，使解析与下载期间的后台生命周期更稳定。
 - 发布版本更新为 `versionName = 1.2.0`、`versionCode = 4`。
 
-追溯：发布提交及标签 `3bab2b0d5254f7e4df9589414114de93c6384331`（`v1.2.0`）。
+追溯：发布提交及标签 `a9114def0ab3f1526ed7912570e454e2d54b32e5`（`v1.2.0`）。
 
 ## 1.1.1（2026-08-24）
 
@@ -350,7 +350,7 @@
 - 调整历史记录、设置页面和相关 Compose 界面。
 - 发布版本更新为 `versionName = 1.1.1`、`versionCode = 3`。
 
-追溯：发布提交及标签 `833200ecdc8b5c6dddf91ce49b8142534901f0af`（`v1.1.1`）。
+追溯：发布提交及标签 `0f06a32e78827d127921f4f97f4c3edf9efaf3ca`（`v1.1.1`）。
 
 ## 1.1.0（2026-08-23）
 
@@ -364,7 +364,7 @@
 - 调整新建任务、下载队列和设置页面的交互及展示。
 - 发布版本更新为 `versionName = 1.1.0`、`versionCode = 2`。
 
-追溯：稳定性提交 `5366b9c1cf956f266d56ea50d59ce6c1ff4fb1d1`；发布提交及标签 `1c494f9d384a8c7fef3133165cfc7a612b32e54a`（`v1.1.0`）。
+追溯：稳定性提交 `497f8344855c4589caf2a0c748217b4fa29fe82a`；发布提交及标签 `32c9c36d8e76fa1c6f3f27858d4d4155deee8475`（`v1.1.0`）。
 
 ## 1.0（2026-08-23）
 
@@ -372,7 +372,7 @@
 - 完善 yt-dlp 请求构建、新建任务解析流程及错误反馈。
 - 增加 CookieStore 和 YdlEngine 请求相关测试。
 
-追溯：提交及标签 `c40493762479db8f872f930ffd49e97e71c274c6`（`v1.0`）。
+追溯：提交及标签 `45123fd1977413a96311bfb67398b246d6594098`（`v1.0`）。
 
 ## 历史边界
 

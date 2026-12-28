@@ -1,6 +1,6 @@
 # Android 抖音回退水印修复、解析偏好迁移与模拟器排障记录
 
-记录日期：2026-12-25（Asia/Shanghai）。本轮针对 Android Studio 调试版 `com.su.downloader.debug`，不涉及 Windows 客户端。源码修改前的提交基线为 `d38683e`；工作区另有其他未提交改动，本次仅提交下文列出的相关补丁。
+记录日期：2026-12-25（Asia/Shanghai）。本轮针对 Android Studio 调试版 `com.su.downloader.debug`，不涉及 Windows 客户端。源码修改前的提交基线为 `cc5858f`；工作区另有其他未提交改动，本次仅提交下文列出的相关补丁。
 
 ## 反馈与调查范围
 

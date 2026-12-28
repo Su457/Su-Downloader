@@ -4,10 +4,10 @@
 
 ## 记录基线
 
-- 2026-12-22 更新。以当前源码和提交历史至 `6634ca4` 为依据；Windows 最新代码提交为 2026-10-25 的 `97f2c3e`，此后提交集中于 Android/Flutter。
+- 2026-12-22 更新。以当前源码和提交历史至 `ee86937` 为依据；Windows 最新代码提交为 2026-10-25 的 `99fbe8c`，此后提交集中于 Android/Flutter。
 - 结论来自 Git 历史、Windows 源码、`requirements.txt`、README 和默认配置定义。
 - 用户本地的 `config/config.json`、`database/history.db`、Cookie、下载文件与日志均被 Git 忽略；本文只记录其机制和路径，不读取或记录用户数据。
-- 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交为 `712c1f7520e4abedda20e645298ba030c01d4087`。
+- 2026-08-30 同次仓库更新新增 Windows 跟随系统/深色/浅色主题、全局主题令牌和 Windows 11 DWM 背景；该改动与 Android `v1.6.0` 独立，不改变 Windows 下载核心、队列或历史数据格式。提交为 `9c634b15429719256504a0607cdc59dc40ccd8fe`。
 
 ## Python 环境与依赖
 
@@ -68,7 +68,7 @@ windows/
 
 - `VideoParser.parse()` 对抖音视频优先调用 `DouyinResolver`，从桌面网页播放器取得分离的视频/音频候选；解析失败时回退到原有 yt-dlp 流程。其他媒体仍使用 `yt_dlp.YoutubeDL(options).extract_info(url, download=False)`。
 - `DouyinResolver` 使用 Playwright 读取播放器数据，按目标分辨率和同分辨率最高帧率选择候选，并通过 FFprobe 探测可用的 CDN 地址；结果被转换为 yt-dlp 可消费的透明信息字典。
-- 提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 补充了播放器音频字段兼容：除 `playAddr` 外，也识别音频条目的 `urlList`、`playApi`，并兼容 `size` 文件大小字段。
+- 提交 `b2bd7f1117068e762e3eaf58fd9b373a3b98bee2` 补充了播放器音频字段兼容：除 `playAddr` 外，也识别音频条目的 `urlList`、`playApi`，并兼容 `size` 文件大小字段。
 - `VideoParser`、`DouyinResolver` 与 FFprobe 探测共享取消事件；取消时停止等待网页播放器数据，终止正在运行的 FFprobe 子进程，并以专用取消状态返回 UI，而不是显示为普通解析失败。
 - `DownloadWorker.run()` 对网页高清解析结果调用 `YoutubeDL.process_ie_result(..., download=True)`，复用原有 yt-dlp 下载、进度回调和 FFmpeg 合并能力；普通任务继续使用 `extract_info(url, download=True)`。
 - 从 `pending_tasks.json` 恢复的抖音高清任务不持久化完整媒体地址，下载时会重新解析；重新解析失败则回退 yt-dlp。
@@ -92,7 +92,7 @@ windows/
 - 任意合法 HTTP(S) URL 都可继续交给 yt-dlp；能否解析和下载取决于当前安装的 yt-dlp 提取器、站点状态、Cookie 和网络环境。
 - 抖音图集不依赖 yt-dlp，使用 `gallery.py` 的专用解析器；抖音视频由 `douyin_resolver.py` 优先解析网页高清流，再交给 yt-dlp 下载和 FFmpeg 合并，失败时使用原 yt-dlp 提取路径。
 - 抖音视频画质选项包含 4K、2K、1080p、720p、540p；实际可用画质和帧率取决于网页播放器返回的候选。
-- 提交 `8ed9ebd9105af848323ecd740270cc0627798947` 已确认增强实况图“原图 + 动态 MP4”和 GIF/动图保存逻辑。
+- 提交 `79a6ca341d652f06851783a597f3392dee75f07d` 已确认增强实况图“原图 + 动态 MP4”和 GIF/动图保存逻辑。
 
 ## 下载队列与流程
 
@@ -165,15 +165,15 @@ SettingsPage
   → 普通 yt-dlp 按站点认证设置处理
 ```
 
-自 `dfb8475` 起抖音网页播放器先使用匿名浏览器上下文；失败后才按需读取已配置的 Cookie，如果有可用 Cookie，则以独立上下文重试（Cookie 尝试最长 30 秒）。匿名成功时无需读取 Cookie。普通 yt-dlp 遇到特定 Cookie 会话错误时，`VideoParser` 会移除 Cookie 后匿名重试，并在结果中写入 `cookie_fallback`；后续下载沿用匿名回退。
+自 `a1b7bcb` 起抖音网页播放器先使用匿名浏览器上下文；失败后才按需读取已配置的 Cookie，如果有可用 Cookie，则以独立上下文重试（Cookie 尝试最长 30 秒）。匿名成功时无需读取 Cookie。普通 yt-dlp 遇到特定 Cookie 会话错误时，`VideoParser` 会移除 Cookie 后匿名重试，并在结果中写入 `cookie_fallback`；后续下载沿用匿名回退。
 
 ## 从独立实验到 Windows 接入
 
-提交 `7eca8e999191fef0345412908bf8b5c784309601` 先在 `experiments/douyin-hd-test/` 建立 Python Demo，验证 Playwright 读取抖音网页播放器高清候选、FFprobe 探测和 FFmpeg 无损合并流程。
+提交 `ea46b1cb485d562f42a3453c2208060d6b4d0df8` 先在 `experiments/douyin-hd-test/` 建立 Python Demo，验证 Playwright 读取抖音网页播放器高清候选、FFprobe 探测和 FFmpeg 无损合并流程。
 
-提交 `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` 随后在 `windows/core/douyin_resolver.py` 落地生产实现，并接入 `VideoParser`、`DownloadWorker`、画质选择、依赖和测试。Windows 生产代码不导入实验包；实验目录继续作为隔离的验证样例保留。
+提交 `050773fa8c65090558e4a6bf3ee7b5847a110620` 随后在 `windows/core/douyin_resolver.py` 落地生产实现，并接入 `VideoParser`、`DownloadWorker`、画质选择、依赖和测试。Windows 生产代码不导入实验包；实验目录继续作为隔离的验证样例保留。
 
-提交 `22168df7cf07e712e9fcad079a9ae69e7b763d19` 在该生产实现上继续增加可取消解析、FFprobe 子进程终止、音频 URL/大小字段兼容和 UI 旧结果防回填，并增加预取消、解析线程取消和清空输入行为测试。该提交标题以 Android 抖音图集为主，但 Windows 文件改动可以由 Git 明确确认，因此单独记入本文件。
+提交 `b2bd7f1117068e762e3eaf58fd9b373a3b98bee2` 在该生产实现上继续增加可取消解析、FFprobe 子进程终止、音频 URL/大小字段兼容和 UI 旧结果防回填，并增加预取消、解析线程取消和清空输入行为测试。该提交标题以 Android 抖音图集为主，但 Windows 文件改动可以由 Git 明确确认，因此单独记入本文件。
 
 ## Windows 主题系统更新（2026-08-30）
 
@@ -190,15 +190,15 @@ SettingsPage
 
 边界：尚未记录 Windows 10/11 真机下系统主题实时切换、Acrylic、高对比度和不同 DPI 的人工视觉验收；不将离线测试扩写为这些界面效果已全部验证。
 
-追溯：`712c1f7520e4abedda20e645298ba030c01d4087`。
+追溯：`9c634b15429719256504a0607cdc59dc40ccd8fe`。
 
 ## Windows 玻璃界面与抖音回退完善（2026-08-30 至 2026-10-25）
 
 状态：实现已提交，并增加回归测试代码。
 
-- `dfb8475`（2026-08-30）将抖音网页高清解析调整为匿名优先，匿名失败后才读取 Cookie（重试最长 30 秒），成功时不加载 Cookie；失败时仍可回退通用 yt-dlp。
-- `dfb8475` 同时新增自定义玻璃下拉列表（`GlassComboBox` / `GlassComboPopupView`）与步进框（`GlassSpinBox`），实现悬停/选择状态、透明圆角、阴影边距清理以及主窗口、对话框与弹层的 DWM 边框适配（`apply_windows_dialog_frame`、`suppress_windows_popup_frame`），并更新下载、历史、设置界面。
-- `97f2c3e`（2026-10-25）在 `main.py` 中尝试为 `QApplication` 加载 `assets/su_downloader_icon.ico`（图标文件当前未纳入仓库）；`GlassComboBox` 与 `GlassSpinBox` 忽略滚轮事件，页面滚动时不会误改下拉选项或数值。
+- `a1b7bcb`（2026-08-30）将抖音网页高清解析调整为匿名优先，匿名失败后才读取 Cookie（重试最长 30 秒），成功时不加载 Cookie；失败时仍可回退通用 yt-dlp。
+- `a1b7bcb` 同时新增自定义玻璃下拉列表（`GlassComboBox` / `GlassComboPopupView`）与步进框（`GlassSpinBox`），实现悬停/选择状态、透明圆角、阴影边距清理以及主窗口、对话框与弹层的 DWM 边框适配（`apply_windows_dialog_frame`、`suppress_windows_popup_frame`），并更新下载、历史、设置界面。
+- `99fbe8c`（2026-10-25）在 `main.py` 中尝试为 `QApplication` 加载 `assets/su_downloader_icon.ico`（图标文件当前未纳入仓库）；`GlassComboBox` 与 `GlassSpinBox` 忽略滚轮事件，页面滚动时不会误改下拉选项或数值。
 - `test_douyin_resolver.py` 增加匿名超时后 Cookie 重试、匿名成功不加载 Cookie 的测试；`test_combo_box.py` 覆盖弹层标志、键盘回车和 Esc、悬停及点击外部关闭、滚轮不改值；`test_theme.py` 覆盖主窗口、对话框与弹层的原生边框设置。历史记录未提供这两个后续提交的完整测试运行总数与人工视觉验收。
 - 队列、历史、恢复与配置机制仍由 Windows 独立实现。后续 Android Flutter 迁移及 WebView 解析不依赖本端的 Playwright 实现。
 
@@ -206,16 +206,16 @@ SettingsPage
 
 | 时间（Asia/Shanghai） | Commit | 已确认内容 |
 | --- | --- | --- |
-| 2026-08-22 15:25 | `8709aa8431bc544066cb7c5b1041ead0c5bbc98d` | Windows 初版：PySide6 GUI、yt-dlp 解析/下载、格式化、抖音图集、并发队列、SQLite 历史、配置、日志与测试。 |
-| 2026-08-22 21:39 | `1bb7ee0d82b951fc4e3bfdfe25a561c885c7ad29` | 主要为 Android 初版；同时修改了当时仓库根目录的 `ui/main_window.py` 两行。提交标题未说明该 Windows 改动的具体目的。 |
-| 2026-08-23 18:03 | `8ed9ebd9105af848323ecd740270cc0627798947` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
-| 2026-08-25 06:57 | `6cf78f208e8c1afbbd2b1c04917428b5a06f3a55` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
-| 2026-08-25 08:22 | `22168df7cf07e712e9fcad079a9ae69e7b763d19` | 增强 Windows 抖音解析：增加解析取消、FFprobe 子进程终止、音频 URL/大小字段兼容、清空输入和退出时取消，并补充相关测试。 |
-| 2026-08-30 00:22 | `712c1f7520e4abedda20e645298ba030c01d4087` | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
-| 2026-08-30 16:14 | `dfb8475` | Windows 玻璃下拉/步进控件、DWM 边框适配、抖音网页匿名优先解析及对应回归测试。 |
-| 2026-10-25 12:55 | `97f2c3e` | 尝试加载 Windows 应用图标；下拉框和数值步进框忽略滚轮防误改。 |
+| 2026-08-22 15:25 | `b9af5f113f8b65f9571ec84e69962d4d3575207f` | Windows 初版：PySide6 GUI、yt-dlp 解析/下载、格式化、抖音图集、并发队列、SQLite 历史、配置、日志与测试。 |
+| 2026-08-22 21:39 | `70ef217f97cba9902b3bf9bec82b8f51ccd12294` | 主要为 Android 初版；同时修改了当时仓库根目录的 `ui/main_window.py` 两行。提交标题未说明该 Windows 改动的具体目的。 |
+| 2026-08-23 18:03 | `79a6ca341d652f06851783a597f3392dee75f07d` | 优化 Windows 实况图“原图 + 动态 MP4”、GIF/动图保存逻辑与提示，并新增图集测试。 |
+| 2026-08-25 06:57 | `050773fa8c65090558e4a6bf3ee7b5847a110620` | 接入抖音网页高清解析：Playwright 获取候选，FFprobe 探测，yt-dlp 下载与 FFmpeg 合并；新增 540p、失败回退和集成测试。 |
+| 2026-08-25 08:22 | `b2bd7f1117068e762e3eaf58fd9b373a3b98bee2` | 增强 Windows 抖音解析：增加解析取消、FFprobe 子进程终止、音频 URL/大小字段兼容、清空输入和退出时取消，并补充相关测试。 |
+| 2026-08-30 00:22 | `9c634b15429719256504a0607cdc59dc40ccd8fe` | 新增 Windows 跟随系统/深色/浅色主题、全局主题令牌、设置即时应用、DWM Acrylic/圆角回退及主题测试。 |
+| 2026-08-30 16:14 | `a1b7bcb` | Windows 玻璃下拉/步进控件、DWM 边框适配、抖音网页匿名优先解析及对应回归测试。 |
+| 2026-10-25 12:55 | `99fbe8c` | 尝试加载 Windows 应用图标；下拉框和数值步进框忽略滚轮防误改。 |
 
-多平台目录重构提交 `720159efe1c3cbfbcff0aabe42ee25c81a66361f` 统一记录在《优化记录》和《架构说明》中。
+多平台目录重构提交 `716c6af94c1ff8ca31cc883eb6a771eb4d5cc64d` 统一记录在《优化记录》和《架构说明》中。
 
 ## 无法确认的历史信息
 
@@ -223,7 +223,7 @@ SettingsPage
 - `.venv/`、`config/config.json`、`database/history.db`、`pending_tasks.json`、Cookie、日志和下载目录均不在 Git 中，无法从提交历史还原其创建与变更时间。
 - 当前仓库没有可确认的 Windows 打包提交，因此无法记录 EXE/安装器的既往构建操作。
 - 抖音网页高清能力依赖抖音网页结构、本机 Chrome/Edge、Cookie、网络、地区和站点风控，无法仅凭离线测试保证任意链接始终提供指定分辨率或帧率。
-- `22168df7cf07e712e9fcad079a9ae69e7b763d19` 可以确认增加了测试代码，但现有 Git 记录没有保存该提交当时完整测试命令和运行输出，因此本文不把“新增测试”扩写成未经证实的完整测试通过记录。
+- `b2bd7f1117068e762e3eaf58fd9b373a3b98bee2` 可以确认增加了测试代码，但现有 Git 记录没有保存该提交当时完整测试命令和运行输出，因此本文不把“新增测试”扩写成未经证实的完整测试通过记录。
 - Android `v1.6.0` 的 GIF 目标体积、Compose Pager 和实况合成进度不能记录为 Windows 已支持功能；两端仍是独立实现。
 - Windows 主题已通过离线逻辑测试和 Python 编译检查，但系统主题事件、DWM Acrylic、标题栏、圆角、高对比度和不同 DPI 的真实显示效果尚无可确认的人工验收记录。
 - 2026-08-30 后新增的玻璃控件、DWM 边框与匿名优先解析有提交及测试代码；未找到当时的完整测试输出，不能沿用旧 76 项测试结果作为新版本验证结论。

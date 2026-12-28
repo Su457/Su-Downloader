@@ -24,7 +24,7 @@
 
 ## Git 与安装包
 
-- 本次修改前，原有抖音解析改动单独保存为 `7f0c309`。
+- 本次修改前，原有抖音解析改动单独保存为 `5c163d9`。
 - 修复前标签：`backup/android-pre-startup-theme-20261027`。
 - 修复预览标签：`preview/android-flutter-startup-theme-20261027`。
 - APK：`android/dist/SuDownloader-Flutter-Preview-1.6.0-20261027-startup-theme.apk`，63,577,454 字节，ARM64。

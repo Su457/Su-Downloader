@@ -4,11 +4,11 @@
 
 ## 回退与交付
 
-- 修复前预览版：`ce74bdc`，标签 `backup/android-flutter-preview-20261026`。
-- 下载面板与媒体选项：`d97c250`。
-- 分组设置、主题与输入布局：`e92cde3`。
-- 历史详情、共享长按菜单及交互回归：`8ab625b`。
-- 原生旧版：`97f2c3e`，原有备份标签和签名 APK 继续保留。
+- 修复前预览版：`7c83afe`，标签 `backup/android-flutter-preview-20261026`。
+- 下载面板与媒体选项：`bcdfb01`。
+- 分组设置、主题与输入布局：`08df97d`。
+- 历史详情、共享长按菜单及交互回归：`b6eefdc`。
+- 原生旧版：`99fbe8c`，原有备份标签和签名 APK 继续保留。
 - 候选包：`android/dist/SuDownloader-Flutter-Preview-1.6.0-20261026-fix1.apk`。
 - 应用标识 `com.su.downloader.preview`，名称“Su Downloader 预览版”，版本 1.6.0 / 9，ARM64。可与旧版共存，覆盖更新上一份预览版。
 - APK SHA-256：`d6aa409a216adfb8c568d65d894ed03db4f415c3751e6aeaf11f6aafeb11a492`。

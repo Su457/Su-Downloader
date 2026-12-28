@@ -1,8 +1,8 @@
 # Android Flutter UI migration
 
-Baseline: `97f2c3e` / `backup/android-pre-flutter-20261025-97f2c3e`.
+Baseline: `99fbe8c` / `backup/android-pre-flutter-20261025-99fbe8c`.
 
-Rollback APK: `android/dist/SuDownloader-pre-flutter-97f2c3e.apk` (ignored build artifact).
+Rollback APK: `android/dist/SuDownloader-pre-flutter-99fbe8c.apk` (ignored build artifact).
 SHA-256: `e21ab327f5d1676d7925b9edd62502d000e47744bd570f29ab0a83402061fb8f`.
 
 At the October 25 baseline, the Gradle test/release build succeeded using existing incremental outputs. The user had already installed and tested the preceding version. No Android device was connected at that time.
@@ -11,32 +11,32 @@ UI reference: FlClash v0.9.2, commit `7fd417fb9a9a277c6a9339a8ac87f907df7c25f7`.
 
 ## Implementation and delivery timeline
 
-Updated 2026-12-25 against the committed code at `37f4a0a`.
+Updated 2026-12-25 against the committed code at `2b8a501`.
 
 | Date | Commit | Implementation |
 | --- | --- | --- |
-| 2026-10-26 | `822cf46` | Added Flutter module, FlClash `v0.9.2` UI components (GPL-3.0), local `dynamic_color` `2.1.0` AGP adapter, Android platform bridge, native login view, and preview activity. |
-| 2026-10-26 | `ce74bdc` | Removed all legacy Jetpack Compose UI sources/tests under `android/.../ui/`, switched `MainActivity` to `FlutterActivity`, added `flclash_theme` palettes/previews, `appearance_page.dart`, custom saved theme colors, continuous text scaling (`0.85`–`1.4`), and `tool/android_bridge_smoke.py`; preserved the independently installable preview baseline. |
-| 2026-10-26 | `d97c250`, `e92cde3`, `8ab625b` | Fixed download options and link state, grouped settings and theme, history details, shared long-press menus, and interaction regressions. |
-| 2026-10-26 | `48d5e93` | Recorded twelve feedback items and verification scope. |
-| 2026-10-27 | `7f0c309`, `8522afd` | Hardened Douyin target-work ID validation, cache aliases and canonical URLs (`7f0c309`); fixed the initial Flutter frame and native launch-window theme continuity (`8522afd`). |
-| 2026-12-17 | `627e337` | Restored the single-line link field, paste action and optional clipboard link suggestion. |
-| 2026-12-17 to 19 | `17b3439`, `17276b4` | Muted the hidden parsing WebView where supported; desktop HTML parsing falls back to the mobile share page (8s) and yt-dlp (15s reserve) when necessary. |
-| 2026-12-20 | `8442813` | Removed the separate `preview` build type, converted the existing Flutter preview identity (`com.su.downloader.preview`) into the signed Release, and unified the resolver path. |
-| 2026-12-20 | `c6f574f` | History category swiping, linked scrolling segmented control with stretchy indicator, and resilient per-category state. |
-| 2026-12-20 | `052a970`, `82956a9` | Foreground idle WebView warm-up after the first displayed Flutter frame and local parsing-stage timing. |
-| 2026-12-21 | `844e481` | Desktop Douyin web parsing stability (skipping unsigned preflight `detail` API requests for explicit videos, desktop `1280×720` / mobile `390×844` viewports and dynamic Chrome major-version UA/`UserAgentMetadata`, verify-route detection, single controlled reload and early-fail, ignoring stale `onPageFinished`) plus sanitized diagnostics and reload stats. |
-| 2026-12-21 | `f36a657` | Switched `TwitterMedia` to X official GraphQL (`TweetResultByRestId`) with `api.fxtwitter.com` fallback, forwarded X cookies, cached/refreshed guest tokens, deduplicated `name=orig` parameters, and added TLS EOF/handshake timeout retries in `YdlEngine`. |
-| 2026-12-21 | `5b3ecb5` | Added Douyin/Xiaohongshu auth rules and per-site credential status/expiry warnings, `SiteCookieCleaner` scoped clearing, desktop UA for Douyin/Xiaohongshu, WebView pinch-zoom and `EagerGestureRecognizer` handling; removed `autoAcquireDouyinCookie` and added engine update feedback. |
-| 2026-12-21 | `5fc7b96` | Added `ParseDiagnosis`, controlled `openOriginal` bridge command, and `_ParseFailureCard` with contextual quick actions and expandable details in the new-task sheet. |
-| 2026-12-22 | `aa1671f` | Added Douyin `douyinParseMode` (`hd`/`fast` 720p) with fast mobile-share HTTP resolution, isolated cache keys, one-shot `forceDouyinHd` re-parse, and bumped Android/Flutter version to `1.6.3` / `12` (`pubspec.lock` synced). |
-| 2026-12-22 | `a6ecc9d` | Aligned Douyin/Xiaohongshu login WebView desktop UA and `UserAgentMetadata` with local WebView Chrome major version, enabled mixed content compatibility, and injected a 1280px desktop viewport for Douyin QR login. |
-| 2026-12-22 | `d658fe1` | Extended `TwitterMedia` GraphQL/`fxtwitter` parsing to return direct metadata for single videos and single GIFs (still downloaded via `YTDLP`), avoiding an extra `yt-dlp` parse process. |
-| 2026-12-22 | `c390c73` | Switched Douyin short-link resolution to manual hop-by-hop preflight (early stop for HD/gallery, bounded HTML capture and reuse for fast mode with 4s/6s timeouts), reused cached mobile fallback during download resolve, and passed canonical URLs on one-shot HD re-parse. |
-| 2026-12-22 | `6634ca4` | Converted `WebViewProxyPolicy` to a lease-based controller (enabling WebView proxy only for overseas login), added domestic ByteDance CDN/SDK bypass suffixes and switched `ProxyPolicy.withUpdateProxy` to a scoped `ProxySelector` to eliminate cold-start Chromium proxy poisoning, added double-sampled early reload (`silentVerifyShell`) for Douyin desktop silent-verify shells, and upgraded `DouyinTiming`/`WebViewWarmUp` logs to `Log.i`. |
-| 2026-12-23 | `67740b4` | Separated GIF and video counts in X collections. The new-task sheet supports `GIF_ONLY` and per-file compression. Kotlin matches selected items by media identity and preserves their original numbering across retries. |
-| 2026-12-23 | `5a08fe1` | Switched X collection MP4 video and GIF sources to direct HTTP streaming (falling back to `yt-dlp` only for `.m3u8`), added `/tweet_video/` GIF fallback, quoted-tweet media fallback, shared `moveFile` atomic save and `.part` cleanup. |
-| 2026-12-25 | `37f4a0a` | Added transparent system-share `ShareActivity` (`/share`), zero-all-files-permission stage-then-publish `MediaStore`/SAF storage (`DCIM` vivo `JPG+MP4` shared-stem reservation, space stats, temp cleanup, legacy private export), `HistoryDb` v2 manifest-based safe file deletion & tightened `FileProvider`, `noBackup` AES-256-GCM encrypted `CookieStore` with backup/transfer exclusion rules and privacy toggles/sanitized diagnostics, completed-card quick media/share actions, failed-card diagnosis recovery (`reparse`), Android 15+ `DownloadService.onTimeout` protection, externalized `keystore.properties` signing, and isolated `com.su.downloader.debug`. |
+| 2026-10-26 | `b3bab27` | Added Flutter module, FlClash `v0.9.2` UI components (GPL-3.0), local `dynamic_color` `2.1.0` AGP adapter, Android platform bridge, native login view, and preview activity. |
+| 2026-10-26 | `7c83afe` | Removed all legacy Jetpack Compose UI sources/tests under `android/.../ui/`, switched `MainActivity` to `FlutterActivity`, added `flclash_theme` palettes/previews, `appearance_page.dart`, custom saved theme colors, continuous text scaling (`0.85`–`1.4`), and `tool/android_bridge_smoke.py`; preserved the independently installable preview baseline. |
+| 2026-10-26 | `bcdfb01`, `08df97d`, `b6eefdc` | Fixed download options and link state, grouped settings and theme, history details, shared long-press menus, and interaction regressions. |
+| 2026-10-26 | `d3584b8` | Recorded twelve feedback items and verification scope. |
+| 2026-10-27 | `5c163d9`, `3c09271` | Hardened Douyin target-work ID validation, cache aliases and canonical URLs (`5c163d9`); fixed the initial Flutter frame and native launch-window theme continuity (`3c09271`). |
+| 2026-12-17 | `dd75a69` | Restored the single-line link field, paste action and optional clipboard link suggestion. |
+| 2026-12-17 to 19 | `ea8f033`, `c4ab8fa` | Muted the hidden parsing WebView where supported; desktop HTML parsing falls back to the mobile share page (8s) and yt-dlp (15s reserve) when necessary. |
+| 2026-12-20 | `1ec8d1d` | Removed the separate `preview` build type, converted the existing Flutter preview identity (`com.su.downloader.preview`) into the signed Release, and unified the resolver path. |
+| 2026-12-20 | `f99f6f7` | History category swiping, linked scrolling segmented control with stretchy indicator, and resilient per-category state. |
+| 2026-12-20 | `be5c57c`, `ef67b5f` | Foreground idle WebView warm-up after the first displayed Flutter frame and local parsing-stage timing. |
+| 2026-12-21 | `3af97c6` | Desktop Douyin web parsing stability (skipping unsigned preflight `detail` API requests for explicit videos, desktop `1280×720` / mobile `390×844` viewports and dynamic Chrome major-version UA/`UserAgentMetadata`, verify-route detection, single controlled reload and early-fail, ignoring stale `onPageFinished`) plus sanitized diagnostics and reload stats. |
+| 2026-12-21 | `4be3650` | Switched `TwitterMedia` to X official GraphQL (`TweetResultByRestId`) with `api.fxtwitter.com` fallback, forwarded X cookies, cached/refreshed guest tokens, deduplicated `name=orig` parameters, and added TLS EOF/handshake timeout retries in `YdlEngine`. |
+| 2026-12-21 | `5fdf40f` | Added Douyin/Xiaohongshu auth rules and per-site credential status/expiry warnings, `SiteCookieCleaner` scoped clearing, desktop UA for Douyin/Xiaohongshu, WebView pinch-zoom and `EagerGestureRecognizer` handling; removed `autoAcquireDouyinCookie` and added engine update feedback. |
+| 2026-12-21 | `45f538c` | Added `ParseDiagnosis`, controlled `openOriginal` bridge command, and `_ParseFailureCard` with contextual quick actions and expandable details in the new-task sheet. |
+| 2026-12-22 | `d34b59e` | Added Douyin `douyinParseMode` (`hd`/`fast` 720p) with fast mobile-share HTTP resolution, isolated cache keys, one-shot `forceDouyinHd` re-parse, and bumped Android/Flutter version to `1.6.3` / `12` (`pubspec.lock` synced). |
+| 2026-12-22 | `6b3a978` | Aligned Douyin/Xiaohongshu login WebView desktop UA and `UserAgentMetadata` with local WebView Chrome major version, enabled mixed content compatibility, and injected a 1280px desktop viewport for Douyin QR login. |
+| 2026-12-22 | `53d4ed2` | Extended `TwitterMedia` GraphQL/`fxtwitter` parsing to return direct metadata for single videos and single GIFs (still downloaded via `YTDLP`), avoiding an extra `yt-dlp` parse process. |
+| 2026-12-22 | `e615fa6` | Switched Douyin short-link resolution to manual hop-by-hop preflight (early stop for HD/gallery, bounded HTML capture and reuse for fast mode with 4s/6s timeouts), reused cached mobile fallback during download resolve, and passed canonical URLs on one-shot HD re-parse. |
+| 2026-12-22 | `ee86937` | Converted `WebViewProxyPolicy` to a lease-based controller (enabling WebView proxy only for overseas login), added domestic ByteDance CDN/SDK bypass suffixes and switched `ProxyPolicy.withUpdateProxy` to a scoped `ProxySelector` to eliminate cold-start Chromium proxy poisoning, added double-sampled early reload (`silentVerifyShell`) for Douyin desktop silent-verify shells, and upgraded `DouyinTiming`/`WebViewWarmUp` logs to `Log.i`. |
+| 2026-12-23 | `6a1231c` | Separated GIF and video counts in X collections. The new-task sheet supports `GIF_ONLY` and per-file compression. Kotlin matches selected items by media identity and preserves their original numbering across retries. |
+| 2026-12-23 | `165fd6f` | Switched X collection MP4 video and GIF sources to direct HTTP streaming (falling back to `yt-dlp` only for `.m3u8`), added `/tweet_video/` GIF fallback, quoted-tweet media fallback, shared `moveFile` atomic save and `.part` cleanup. |
+| 2026-12-25 | `2b8a501` | Added transparent system-share `ShareActivity` (`/share`), zero-all-files-permission stage-then-publish `MediaStore`/SAF storage (`DCIM` vivo `JPG+MP4` shared-stem reservation, space stats, temp cleanup, legacy private export), `HistoryDb` v2 manifest-based safe file deletion & tightened `FileProvider`, `noBackup` AES-256-GCM encrypted `CookieStore` with backup/transfer exclusion rules and privacy toggles/sanitized diagnostics, completed-card quick media/share actions, failed-card diagnosis recovery (`reparse`), Android 15+ `DownloadService.onTimeout` protection, externalized `keystore.properties` signing, and isolated `com.su.downloader.debug`. |
 
 ## Current integration
 
@@ -60,7 +60,7 @@ record](../Android开发记录.md), and the [Flutter README](../../../flutter_ui
 
 ## Build and upgrade
 
-From `8442813`, `android/封装.bat` invokes the signed Android Release build,
+From `1ec8d1d`, `android/封装.bat` invokes the signed Android Release build,
 reads its output metadata and writes `android/dist/SuDownloader-Flutter-v<version>.apk`.
 The current version configuration is `1.6.3` / `12` (signing credentials read
 from ignored local `android/keystore.properties` or `SU_KEYSTORE_*` environment
@@ -93,12 +93,12 @@ reports refer to the build variants available at those commits.
   artifact and the December 21 Gradle release output) were statically verified
   for package identity, version, ABI and v2 signing. The recorded hashes,
   sizes and report details are in the [Android development record](../Android开发记录.md).
-- At `c390c73` (2026-12-22), the full offline suite passed: 140 Android Kotlin
+- At `e615fa6` (2026-12-22), the full offline suite passed: 140 Android Kotlin
   unit tests (`0` failures, `0` errors, `0` skipped), 44 Flutter tests,
   `flutter analyze --no-pub` with zero issues under `lib/` and `test/` (12
   pre-existing `deprecated_member_use` infos remain inside vendored
   `packages/dynamic_color/`), and 28 Douyin JS unit tests.
-- At `6634ca4` (2026-12-22), Android offline verification passed with 153 Kotlin
+- At `ee86937` (2026-12-22), Android offline verification passed with 153 Kotlin
   unit tests (`0` failures), `lintDebug` with zero errors/warnings, and 28 Douyin
   JS unit tests. A local `1.6.3` signed Release APK (`com.su.downloader.preview`,
   `base.apk` SHA-256 `ad2ae2f5...`) was installed in place on a test device while
@@ -106,17 +106,17 @@ reports refer to the build variants available at those commits.
   enabled. Overseas real-site regression (X, YouTube, TikTok) and GitHub Release
   assets remain open; GitHub v1.6.0 continues to document the historic Compose
   release.
-- For `67740b4` (2026-12-23), 158 Android unit tests and 46 Flutter tests passed.
+- For `6a1231c` (2026-12-23), 158 Android unit tests and 46 Flutter tests passed.
   The Flutter widget test confirms that selecting GIFs hides video quality and
   sends `GIF_ONLY` to the host. `dart analyze lib test` reported no issues.
   Local yt-dlp and FFmpeg checks used synthetic input, not a live X tweet.
-- For `5a08fe1` (2026-12-23), 162 Android unit tests passed (`0` failures,
+- For `165fd6f` (2026-12-23), 162 Android unit tests passed (`0` failures,
   `0` errors, `0` skipped; `TwitterMediaTest` 19 tests including loopback
   `ServerSocket` HTTP checks for direct MP4, HTTP 403, invalid payloads,
   truncated stream retry cleanup, photo overwrite and `moveFile`) and
   `:app:lintDebug` passed with zero errors/warnings and zero findings in the
-  modified files. `flutter_ui/` is unchanged since `67740b4`.
-- For `37f4a0a` (2026-12-25), 189 Android unit tests (`0` failures, `0` errors,
+  modified files. `flutter_ui/` is unchanged since `6a1231c`.
+- For `2b8a501` (2026-12-25), 189 Android unit tests (`0` failures, `0` errors,
   `0` skipped across 21 suites), 54 Flutter widget/unit tests, 28 Douyin JS
   tests, `flutter analyze --no-pub lib test` (0 issues), `:app:lintDebug`, and
   signed `:app:assembleRelease` (R8, resource shrinking, `:app:lintVitalRelease`,

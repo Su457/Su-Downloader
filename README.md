@@ -1,24 +1,22 @@
 # Su Downloader
 
-Su Downloader 目前主要开发 **Android 版**，支持下载视频、音频和图集。粘贴链接或从其他应用分享文本，选择画质、格式和保存位置，即可加入后台下载队列。
+Android 视频、音频和图集下载管理器。把分享文本发到 Su Downloader，预览画质、勾选图集中的照片，或提取音频。下载完成后，可以在相册、音乐目录或自己选择的文件夹里找到文件。
 
-[Windows 桌面版](windows/README.md) 处于早期开发阶段，可从源码运行。两端独立保存设置、登录凭据、任务和历史记录，功能与更新进度各有差异。
+**Android 7.0+ · ARM64**　[下载安装包](https://github.com/Su457/Su-Downloader/releases) · [使用指南](android/README.md) · [2.0 更新说明](docs/releases/v2.0.0.md) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose)
 
-## Android 下载与升级
+> **版本提示**　目前发布的是 [v1.6.0](docs/releases/v1.6.0.md)（Compose）。下方展示的是开发中的 **2.0.0**（Flutter，版本码 14）。两个版本的包名不同，可以同时安装。
 
-| 入口 | 运行环境与用途 |
-| --- | --- |
-| [Android 版](android/README.md) | Android 7.0（API 24）及以上的 ARM64 手机。Kotlin 宿主内置 yt-dlp 与 FFmpeg，提供后台下载、内置登录和媒体处理 |
-| [Flutter 界面](flutter_ui/README.md) | Android 客户端的界面模块，使用 FlClash 公共组件，通过平台通道访问 Kotlin 引擎 |
+| 首次使用 | 新建下载 | 历史记录 | 设置 |
+| :---: | :---: | :---: | :---: |
+| ![浅色模式下的下载页](docs/screenshots/download.png) | ![粘贴分享文本并选择解析方式](docs/screenshots/new-task.png) | ![深色模式下按媒体类型查看历史](docs/screenshots/history.png) | ![搜索设置及管理下载偏好](docs/screenshots/settings.png) |
 
-**首次安装**时，请先查看 [GitHub Releases](https://github.com/Su457/Su-Downloader/releases) 的版本说明和 APK 附件。最近发布的是旧 Compose 版 [v1.6.0](docs/releases/v1.6.0.md)。当前 [Android 构建配置](android/app/build.gradle.kts) 与 [Flutter 包配置](flutter_ui/pubspec.yaml) 为 **2.0.0（版本码 14，尚未发布）**。下文介绍当前源码的功能，版本差异见 [Android 变更记录](android/CHANGELOG.md)。
+截图由应用的 Flutter 界面渲染，使用示例数据。另有[早期开发中的 Windows 客户端](windows/README.md)，可从源码运行。两端独立保存设置、登录凭据、任务和历史。
 
-**已有安装时，先核对包名。**
+## Android 安装与升级
 
-- **Flutter 预览版**（`com.su.downloader.preview`）沿用原包名。请用签名相同、版本兼容的 Flutter 安装包覆盖安装，保留原应用和数据。
-- **旧 Compose 版**（`com.su.downloader`）可与 Flutter 版同时安装。若原应用支持导出备份，可在原应用导出设置和历史，再到 Flutter 版「设置 → 隐私与备份」恢复。请在新版重新登录、重新添加未完成的任务。备份不包含媒体文件。卸载前请先移出应用专属目录里的重要文件。
-
-更多安装与迁移说明见 [Android 指南](android/README.md)。旧版资料另见 [v1.5.0 发布说明](docs/releases/v1.5.0.md)。
+- **初次使用**　从发布页下载适合设备的 APK，按下方说明核对 SHA-256。安装后从其他应用分享链接，或在下载页粘贴分享文本。
+- **已安装 Flutter 预览版**（`com.su.downloader.preview`）　2.0 沿用预览版包名。用签名相同、版本兼容的 APK 覆盖安装即可保留数据。
+- **已安装 v1.6.0**（`com.su.downloader`）　2.0 会作为另一个应用安装。v1.6.0 没有新版的设置与历史导出功能，请保留旧应用，在新版重新登录和设置保存位置。卸载前先将应用专属目录中的重要文件移至公共目录。
 
 ## Android 核心特性
 
@@ -69,7 +67,7 @@ Su Downloader 目前主要开发 **Android 版**，支持下载视频、音频�
 
 **锁屏后下载中断怎么办？** 打开「设置 → 通知与后台 → 后台运行设置」，按厂商提示检查后台运行、电池优化和通知权限。系统仍可能限制前台服务时长，收到恢复通知后可点按继续。
 
-**为什么有两个同名应用，如何迁移？** `com.su.downloader.preview` 与旧版 `com.su.downloader` 可共存。若来源版本支持备份，在「设置 → 隐私与备份（旧版为隐私与安全）」导出设置与历史，再在目标版本从备份恢复。历史按任务 ID 合并。请另行保留媒体、重新登录和授权自选目录。确认迁移完成前请保留原应用及数据。
+**其他版本如何迁移？** 若来源版本支持备份，可先导出设置与历史，再在目标版本的「设置 → 隐私与备份」恢复。导入会覆盖对应设置并合并历史。登录凭据、媒体文件和未完成任务需要另行处理。
 
 **设置了代理，为什么部分站点仍直连？如何反馈？** 命中直连规则的哔哩哔哩、抖音、小红书等站点和 CDN 默认直连，其他请求按代理配置分流。反馈时请用「设置 → 关于与反馈 → 复制脱敏诊断信息」，检查后再粘贴。请勿公开 Cookie、令牌、代理凭据、私人链接或备份文件。备份仍可能包含历史标题和本机路径。
 
@@ -106,6 +104,8 @@ FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本�
 
 ## 仓库结构与资料
 
+[参与开发](CONTRIBUTING.md) · [版本索引](CHANGELOG.md) · [安全反馈](SECURITY.md) · [Flutter 界面](flutter_ui/README.md)
+
 ```text
 Su Downloader/
 ├── android/       Kotlin 宿主、平台桥接、引擎、后台服务与测试
@@ -124,7 +124,7 @@ Su Downloader/
 
 1. **工具定位**：本项目（Su Downloader）为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，不托管、不分发任何第三方媒体资源，与任何内容平台均无隶属或合作关系。
 2. **合法使用**：请仅使用本软件下载您本人拥有版权、已获得合法授权或平台明确允许保存的内容。严禁将本软件用于侵犯他人知识产权、绕过数字版权管理（DRM）或付费限制，以及任何违反内容平台服务条款或当地法律法规的用途。
-3. **隐私与本地运行**：本软件在用户本地设备运行，账号凭据、Cookie 与下载记录均保存在本机，不会收集或上传至任何服务器；请妥善保管您的登录信息。
+3. **隐私与本地运行**　设置、凭据和历史保存在设备上。解析和下载会访问目标站点，登录后可能携带该站点的 Cookie。部分请求使用第三方服务。详见[隐私说明](PRIVACY.md)。
 4. **责任限制**：本软件按“现状（AS IS）”提供，不附带任何明示或暗示的担保。因使用或滥用本软件所产生的一切后果及法律责任，均由使用者自行承担，开发者不承担任何直接或间接责任。
 5. **侵权反馈**：如您认为本项目的相关代码或文档涉及您的合法权益，请通过 GitHub Issues 联系开发者，我们将在核实后及时处理。
 
@@ -132,7 +132,7 @@ Su Downloader/
 >
 > 1. **Purpose**: Su Downloader is an open-source local media download manager intended solely for technical learning and personal, lawful media management. It does not host or distribute any third-party media and is not affiliated with or endorsed by any content platform.
 > 2. **Lawful Use**: Only download content for which you own the copyright, hold explicit authorization, or are permitted by the platform to save. Do not use this software to infringe intellectual property rights, circumvent DRM or paywalls, or violate any platform's Terms of Service or applicable laws.
-> 3. **Privacy & Local Execution**: This software runs locally on the user's device. Credentials, cookies, and download history remain local and are not collected or uploaded by this project.
+> 3. **Privacy** Settings, credentials and history are stored locally. Requests to media sites may include their cookies. Some features contact third-party services. See the [privacy notice](PRIVACY.md).
 > 4. **No Warranty & Liability**: This software is provided "AS IS", without warranty of any kind, express or implied. Users bear sole responsibility for all consequences and legal liabilities arising from their use or misuse of this software.
 > 5. **Rights Holders**: If you believe any code or documentation in this repository affects your legal rights, please open a GitHub Issue or contact the maintainer for prompt review.
 

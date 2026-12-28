@@ -67,7 +67,7 @@ Su Downloader’s own Flutter code and documentation are licensed under [GPL-3.0
 
 ## UI and development history
 
-> Android and Flutter implementation through `67a3e2a` (2026-12-27).
+> Android and Flutter implementation through `c714ba0` (2026-12-27).
 
 The three destinations (downloads, history, settings) stay mounted under
 `NavigationDock` with configurable fade/slide transition animations, while
@@ -113,11 +113,11 @@ verified checks, see [Flutter migration](../docs/archive/development/android-flu
 [startup theme fix](../docs/archive/development/android-startup-theme-20261027.md)
 and [Douyin watermark fallback fix](../docs/archive/development/android-douyin-watermark-fallback-20261225.md).
 [Android CHANGELOG](../android/CHANGELOG.md) includes the unreleased 2.0.0 changes.
-At `67a3e2a`, 111 Flutter tests and 242 Android unit tests passed. Flutter
+At `c714ba0`, 111 Flutter tests and 242 Android unit tests passed. Flutter
 analysis reported no issues and the Debug APK built successfully. See the
 [Android development log](../docs/archive/Android开发记录.md#android-170-本地验证)
 for the scope of those checks.
 
-At `0a4247a` (2026-12-25), 237 Android unit tests (31 suites), 91 Flutter
+At `1c3131c` (2026-12-25), 237 Android unit tests (31 suites), 91 Flutter
 tests, 28 Douyin JS tests, `flutter analyze --no-pub lib test` (0 issues) and
 `:app:lintDebug` (0 errors, 50 non-blocking warnings) passed.
