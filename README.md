@@ -4,7 +4,7 @@ Android 视频、音频和图集下载管理器。把分享文本发到 Su Downl
 
 **Android 7.0+ · ARM64**　[发布页](https://github.com/Su457/Su-Downloader/releases) · [使用指南](android/README.md) · [2.0 更新说明](docs/releases/v2.0.0.md) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose)
 
-> **Android 2.0.0** 是首个计划面向公众发布的版本，目前尚未发布。请在发布页选择标有 2.0.0 的 APK。
+> **Android 2.0.0**　[下载正式版 APK](https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SuDownloader-v2.0.0.apk) · [SHA-256 校验文件](https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SHA256SUMS.txt) · [发布说明](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)
 
 | 首次使用 | 新建下载 | 历史记录 | 设置 |
 | :---: | :---: | :---: | :---: |

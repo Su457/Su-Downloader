@@ -1,8 +1,8 @@
 # Su Downloader Android 变更记录
 
-本文件记录 Android 客户端的用户可见变化。2.0.0（版本码 14）是首个计划面向公众发布的版本，正式应用 ID 为 `com.su.downloader`。
+本文件记录 Android 客户端的用户可见变化。2.0.0（版本码 14）是首个面向公众发布的版本，正式应用 ID 为 `com.su.downloader`。
 
-## 2.0.0（未发布）
+## [2.0.0](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)（2026-12-29）
 
 从上一个发布版本 1.6.0 到 2.0.0，Android 客户端改用 Flutter 界面和 Kotlin 下载引擎，修复了抖音解析超时、X 混排媒体漏下载和图集删除范围过大的问题，新增系统分享、批量下载、公共媒体库保存和加密凭据存储。下方各次本地构建记录列出了详细变化。
 
