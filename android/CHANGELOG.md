@@ -150,6 +150,8 @@
 
 ## 1.6.0（2026-08-30）
 
+以下 1.x 记录保留当时的构建与验证结果。旧版发布页和 APK 已撤下，可通过 [Git 标签](https://github.com/Su457/Su-Downloader/tags)查阅对应源码，安装请前往[最新正式版](https://github.com/Su457/Su-Downloader/releases/latest)。
+
 ### 新增
 
 - 下载、历史和设置三页改用 Jetpack Compose `HorizontalPager`；手势滑页和底部导航使用同一 Pager 状态，选中项始终同步。
@@ -200,7 +202,7 @@
 - 包信息：`com.su.downloader`，`versionCode = 9`，`versionName = 1.6.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
 - 签名：APK Signature Scheme v2 校验通过，签名者 1 个；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`832524FF96E80234ABACB17ADB7E8A31CC6A3952D2AC222AC0EDC25CFDEC4473`。
-- GitHub Release：已发布 `SuDownloader-v1.6.0.apk`；远端资产状态为 `uploaded`，大小 55,760,414 字节，远端 digest 与本地 SHA-256 一致。
+- 发布时核验了 `SuDownloader-v1.6.0.apk`，远端大小为 55,760,414 字节，摘要与本地 SHA-256 一致。
 - 待真机回归：Pager 页面手势及状态保留、历史页下拉搜索和互斥左滑、不同长度 GIF 的压缩效果、多组实况合成阶段进度。
 
 追溯：发布提交 `64850e63ceb68486e6388383850d13ab2ae791ba`；标签 `v1.6.0`。完整说明见 `docs/releases/v1.6.0.md`。
@@ -270,7 +272,7 @@
 - 包信息：`com.su.downloader`，`versionCode = 8`，`versionName = 1.5.0`，`minSdk = 24`，`targetSdk = 36`，仅包含 `arm64-v8a`。
 - 签名：APK Signature Scheme v2 校验通过，签名者数量为 1；证书 SHA-256 为 `6A413C7603A00999CCF059D0CCB2DE0A910D12AAF0A5B5EBE44CB67C0AFE22A5`。
 - APK SHA-256：`FDF1E0440CEF26C9C2D8CD36D711C02FD5AC5750202AD0BBE2DA3E7823EE2976`。
-- GitHub Release：已发布 `SuDownloader-v1.5.0.apk` 资产；远端大小与 SHA-256 均和本地签名交付物一致。
+- 发布时核验了 `SuDownloader-v1.5.0.apk`，远端大小与 SHA-256 均和本地签名交付物一致。
 - 已在 vivo V2408A 真机定位实况仅保存 MP4 的原因：`notes_uhdr` 与 `note_pre_post_uhdr` 原图命名空间被丢失；补全后的原图 CDN 地址已验证返回 `HTTP 200 image/jpeg`。
 - 用户已确认修复后小红书实况下载测试成功，静态图与动态视频能够正常取得，不再只留下 `_live.mp4`。
 - 真机下载目录已确认普通图集、多图图集及多组实况图片/视频可以写入公共 `Download/Su Downloader/小红书` 目录。
