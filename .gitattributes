@@ -1,0 +1,3 @@
+# Third-party Flutter packages (vendored upstream source)
+flutter_ui/packages/flclash_ui/** linguist-vendored
+flutter_ui/packages/dynamic_color/** linguist-vendored
