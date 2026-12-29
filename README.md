@@ -8,7 +8,7 @@
 </p>
 
 <p align="center">
-  <strong><a href="https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SuDownloader-v2.0.0.apk">下载 Android 2.0.0 APK</a></strong> · <a href="#首次安装下载演示">19 秒演示</a> · <a href="android/README.md#第一次下载">图文教程</a><br>
+  <strong><a href="https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SuDownloader-v2.0.0.apk">下载 Android 2.0.0 APK</a></strong> · <a href="#界面与下载演示">19 秒演示</a> · <a href="android/README.md#第一次下载">图文教程</a><br>
   <sub>Android 7.0+ · ARM64 · 约 61 MiB · <a href="https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SHA256SUMS.txt">校验文件</a> · <a href="docs/releases/v2.0.0.md">更新说明</a></sub>
 </p>
 
@@ -20,28 +20,34 @@
   <a href="#30-秒快速上手">快速上手</a> · <a href="#android-核心特性">核心特性</a> · <a href="#android-权限与隐私说明">权限说明</a> · <a href="#常见问题faq">常见问题</a> · <a href="https://github.com/Su457/Su-Downloader/issues/new/choose">反馈</a>
 </p>
 
-## 首次安装下载演示
+## 界面与下载演示
 
-<p align="center">
-  <a href="docs/screenshots/first-download.gif"><picture>
-    <source media="(max-width: 767px) and (prefers-reduced-motion: reduce)" width="213" srcset="docs/screenshots/preview.png">
-    <source media="(prefers-reduced-motion: reduce)" width="185" srcset="docs/screenshots/preview.png">
-    <source media="(max-width: 767px)" width="198" srcset="docs/screenshots/first-download.gif">
-    <img src="docs/screenshots/first-download.gif" width="172" alt="播放首次下载演示，从粘贴链接到选择 1080p 和打开文件">
-  </picture></a>
-  &nbsp;
-  <a href="docs/screenshots/live.png"><picture>
-    <source media="(max-width: 767px)" width="213" srcset="docs/screenshots/live.png">
-    <img src="docs/screenshots/live.png" width="185" alt="小红书实况图集，勾选两张实况照片，取消中间的静态图片">
-  </picture></a>
-  &nbsp;
-  <a href="docs/screenshots/gif.png"><picture>
-    <source media="(max-width: 767px)" width="213" srcset="docs/screenshots/gif.png">
-    <img src="docs/screenshots/gif.png" width="185" alt="X 混排帖子，使用仅 GIF 筛选出两张动图">
-  </picture></a>
-</p>
+<div align="center">
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/first-download.gif"><picture><source media="(prefers-reduced-motion: reduce)" width="185" srcset="docs/screenshots/preview.png"><img src="docs/screenshots/first-download.gif" width="172" alt="播放首次下载演示，从粘贴链接到选择 1080p 和打开文件"></picture></a></td>
+    <td align="center"><img src="docs/screenshots/live.png" width="185" alt="小红书实况图集，勾选两张实况照片，取消中间的静态图片"></td>
+    <td align="center"><img src="docs/screenshots/gif.png" width="185" alt="X 混排帖子，使用仅 GIF 筛选出两张动图"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>首次下载动图</b></sub></td>
+    <td align="center"><sub><b>实况图集挑选</b></sub></td>
+    <td align="center"><sub><b>X 仅存 GIF</b></sub></td>
+  </tr>
+  <tr>
+    <td align="center"><img src="docs/screenshots/share.png" width="185" alt="从其他应用分享后，选择直接下载或先预览"></td>
+    <td align="center"><img src="docs/screenshots/history.png" width="185" alt="深色模式下按媒体类型查看历史记录"></td>
+    <td align="center"><img src="docs/screenshots/settings.png" width="185" alt="深色模式下浏览设置分类与搜索入口"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub><b>系统分享面板</b></sub></td>
+    <td align="center"><sub><b>历史记录</b></sub></td>
+    <td align="center"><sub><b>设置页</b></sub></td>
+  </tr>
+</table>
+</div>
 
-<p align="center"><sub>依次为：首次下载动图 · 实况图集挑选 · X 仅存 GIF（示例数据，点击查看大图）</sub></p>
+<p align="center"><sub>演示与截图均使用示例数据，点击任一卡片可查看大图。</sub></p>
 
 ## 30 秒快速上手
 
@@ -55,29 +61,6 @@
 **从其他应用直接分享**：在作品的「分享 → 更多 / 系统分享」里选择 Su Downloader，点「下载并返回」按默认偏好后台直下，或点「先预览，选择下载内容」自行挑图、选画质。
 
 下载过的作品可在「历史」按类型筛选，下载偏好、保存位置与通知可在「设置」中搜索；随时可在「设置 → 使用帮助 → 快速入门」重看步骤。
-
-<details>
-<summary>查看系统分享与深色模式界面</summary>
-
-<p align="center">
-  <a href="docs/screenshots/share.png"><picture>
-    <source media="(max-width: 767px)" width="213" srcset="docs/screenshots/share.png">
-    <img src="docs/screenshots/share.png" width="185" alt="从其他应用分享后，选择直接下载或先预览">
-  </picture></a>
-  &nbsp;
-  <a href="docs/screenshots/history.png"><picture>
-    <source media="(max-width: 767px)" width="213" srcset="docs/screenshots/history.png">
-    <img src="docs/screenshots/history.png" width="185" alt="深色模式下按媒体类型查看历史记录">
-  </picture></a>
-  &nbsp;
-  <a href="docs/screenshots/settings.png"><picture>
-    <source media="(max-width: 767px)" width="213" srcset="docs/screenshots/settings.png">
-    <img src="docs/screenshots/settings.png" width="185" alt="深色模式下浏览设置分类与搜索入口">
-  </picture></a>
-</p>
-<p align="center"><sub>依次为：系统分享快捷面板 · 历史记录（深色） · 设置页（深色）</sub></p>
-
-</details>
 
 [Android 使用指南](android/README.md) · [隐私说明](PRIVACY.md) · [私密安全报告](SECURITY.md)
 
