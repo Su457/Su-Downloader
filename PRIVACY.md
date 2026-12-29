@@ -1,6 +1,6 @@
 # 隐私说明
 
-适用于 Su Downloader Android 2.0 开发版和 Windows 源码版。两个客户端各自保存数据。项目没有用于同步账号和下载历史的服务器。
+适用于 [Su Downloader Android 2.0.0 正式版](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0) 和 Windows 源码版。两个客户端各自保存数据。项目没有用于同步账号和下载历史的服务器。
 
 ## 哪些数据会离开设备
 
@@ -26,4 +26,6 @@
 
 ## 反馈问题
 
-公开提交前检查截图、路径、标题和网址参数。请勿提交真实 Cookie、代理密码、备份、完整日志或私人媒体。发现敏感信息泄露时请按[安全反馈说明](SECURITY.md)处理。
+普通问题可通过 [Issues](https://github.com/Su457/Su-Downloader/issues/new/choose) 反馈。Android 用户可在「设置 → 关于与反馈 → 复制脱敏诊断信息」获取摘要，提交前仍请检查截图、路径、标题和网址参数。请勿提交真实 Cookie、代理密码、备份、完整日志或私人媒体。
+
+若发现敏感信息泄露，请先撤销相关凭据，再按[安全反馈说明](SECURITY.md)提交[私密报告](https://github.com/Su457/Su-Downloader/security/advisories/new)。

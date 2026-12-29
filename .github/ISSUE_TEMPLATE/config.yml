@@ -1,5 +1,8 @@
 blank_issues_enabled: false
 contact_links:
+  - name: 私密报告安全问题
+    url: https://github.com/Su457/Su-Downloader/security/advisories/new
+    about: 发现凭据泄露、更新校验异常或意外删除文件时，请勿在公开 Issue 中披露细节。
   - name: Android 使用与排障指南
-    url: https://github.com/Su457/Su-Downloader/blob/HEAD/android/README.md
+    url: https://github.com/Su457/Su-Downloader/blob/main/android/README.md
     about: 先查看相册保存、后台下载、登录与代理设置。

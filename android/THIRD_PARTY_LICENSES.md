@@ -26,22 +26,20 @@ Su Downloader 的 [Android 宿主](LICENSE) 和 [Flutter 界面](../flutter_ui/L
 
 ### 2.0.0 原生组件来源
 
-以 `0e923d3e197843a88393f645b3df1def9e96b81e` 构建的 ARM64 安装包为核对样本。Gradle 坐标中的 `io.github.junkfood02.youtubedl-android` 是[发布组名](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/buildSrc/src/main/kotlin/Publishing.kt)。APK 中以下文件的内容与本地 AAR 及上游 `0.18.1` 标签逐项一致。
+[2.0.0 正式版](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)对应标签 [v2.0.0](https://github.com/Su457/Su-Downloader/tree/v2.0.0)，提交为 `13e6cb4d768086324d5a68c755dacf505aa6dea0`。Gradle 坐标中的 `io.github.junkfood02.youtubedl-android` 是[发布组名](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/buildSrc/src/main/kotlin/Publishing.kt)。ARM64 正式包中以下文件的内容与本地 AAR 及上游 `0.18.1` 标签逐项一致。
 
 | AAR | 已核对的上游文件 |
 | --- | --- |
 | `library` | [ARM64 目录](https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760/library/src/main/jniLibs/arm64-v8a) 中的 `libpython.so`、`libpython.zip.so`、`libqjs.so`，以及 [yt-dlp 资源](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/library/src/main/res/raw/ytdlp)。该资源也与 [yt-dlp 2025.11.12](https://github.com/yt-dlp/yt-dlp/releases/tag/2025.11.12) 的同名程序逐字节匹配。 |
 | `ffmpeg` | [ARM64 目录](https://github.com/yausername/youtubedl-android/tree/d725d5c9a18c3a99a13ee0308bf78275dc310760/ffmpeg/src/main/jniLibs/arm64-v8a) 中的 `libffmpeg.so`、`libffprobe.so` 和 `libffmpeg.zip.so`。 |
 
-上游提供 [FFmpeg 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_FFMPEG.md)和 [Python 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_PYTHON.md)，示例使用 Termux。可核对 [FFmpeg 7.1.1 源包](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz)及 [Termux 7.1.1-6 构建脚本和补丁](https://github.com/termux/termux-packages/tree/de5f604e60ba4a9d0d989c8d56e0c307fe6e3a0c/packages/ffmpeg)。此配方为候选版本。发布前仍需确认上游实际使用的 Termux 提交、补丁和随包外部库的对应源码与许可。
+上游提供 [FFmpeg 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_FFMPEG.md)和 [Python 构建说明](https://github.com/yausername/youtubedl-android/blob/d725d5c9a18c3a99a13ee0308bf78275dc310760/BUILD_PYTHON.md)，示例使用 Termux。可核对 [FFmpeg 7.1.1 源包](https://ffmpeg.org/releases/ffmpeg-7.1.1.tar.xz)及 [Termux 7.1.1-6 构建脚本和补丁](https://github.com/termux/termux-packages/tree/de5f604e60ba4a9d0d989c8d56e0c307fe6e3a0c/packages/ffmpeg)。此配方为候选版本。上游实际使用的 Termux 提交、补丁及随包外部库的对应源码与许可仍需确认。
 
 #### 2.0.0 构建核对记录
 
 [原生源码核对指南](native-sources/README.md)列出[源包下载地址及 SHA-256](native-sources/archives.tsv)、[FFmpeg 实际编译参数](native-sources/ffmpeg-configure.txt)、Python 补丁和离线验证方法。上游构建示例使用 32 位 ARM 和旧版 Python，不能直接复现本版。原生库的完整构建过程仍待确认。
 
-以下结果仅适用于提交 `0e923d3` 的 arm64-v8a APK（SHA-256 为 `efa0a39700365f9d8fbc5390a99292c65c03f6a040599d5c99057646b816e26e`）。重新打包或更换依赖后需要复核。
-
-正式包名 `com.su.downloader` 的 2.0.0 本地候选包（SHA-256 为 `86605e97d5056d9353942000b587a3b3d04607f04cc6b5ce9f92eaae95a147f2`）已单独复核，7 个内嵌资源均与上述预览包一致。两份 APK 使用不同应用 ID，安装与迁移方式见 Android 指南。
+正式 APK `SuDownloader-v2.0.0.apk` 的应用 ID 为 `com.su.downloader`，SHA-256 为 `86605e97d5056d9353942000b587a3b3d04607f04cc6b5ce9f92eaae95a147f2`。已复核 [7 个内嵌资源](native-sources/apk.sha256)，结果与早期预览样本一致。更换依赖、架构或重新打包后需重新核对。
 
 - 解开 `lib/arm64-v8a/libpython.zip.so` 后，逐文件比对 `usr/lib/python3.12/site-packages/` 与上表所列 PyPI 源码包。Mutagen 的 57 个和 Cryptodome 的 109 个随包 `.py` 文件均与源码一致。Cryptodome 的 40 个 `.so` 文件仍需核对编译参数及补丁。
 - 随包 Python 标准库中有 27 个文件与 CPython 3.12.11 原版不同，已提供[标准库差异补丁](native-sources/cpython-stdlib.patch)。其中 `Lib/tempfile.py` 第 173 行将临时目录候选列表改为 `['/storage/emulated/0/tmp']`。包内的 `tempfile.py.orig` 已使用 Termux 路径，复现时应根据起始版本选择补丁。
@@ -81,4 +79,4 @@ chmod +x gradlew
 
 在 `android/app/build/outputs/apk/release/` 查看未签名 APK。未签名包需签名后才能安装。上述步骤用于复现构建流程，不保证产物逐字节一致。[GitHub Actions](../.github/workflows/android-ci.yml) 运行测试、Lint 和 `assembleDebug`，使用默认调试签名，仅上传检查报告。
 
-**分发 APK 时**，请在同一 GitHub 发布页标明完整提交并提供可下载的对应源码，包括本地修改、构建脚本、所需的第三方 GPL 源码、补丁及原生构建配置。对预编译 AAR 中的 FFmpeg 和其他原生库，应核实并归档与二进制匹配的源包和构建材料，随分发提供适用的版权声明、许可和 NOTICE。上表的项目主页不能替代对应源码。仓库没有内置这些外部原生源码归档，发布前需另行核齐。
+**分发范围**　GitHub 自动生成的源码压缩包包含该标签下的项目代码、说明和补丁。外部原生源包需按[下载清单](native-sources/archives.tsv)另行获取。当前材料尚无法确认所有预编译库的完整对应源码。再次分发时应逐项核实与二进制匹配的源包、本地修改、必要构建脚本及配置，并提供适用的版权声明、许可证和 NOTICE。

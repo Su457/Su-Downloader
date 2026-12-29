@@ -5,9 +5,9 @@ body:
   - type: markdown
     attributes:
       value: |
-        **请勿粘贴 Cookie、登录令牌、代理账号密码或私人链接。请优先使用应用内『设置 → 隐私与安全 → 复制脱敏诊断信息』。**
+        **安全问题请[私密报告](https://github.com/Su457/Su-Downloader/security/advisories/new)。请勿粘贴 Cookie、登录令牌、代理账号密码或私人链接。**
 
-        Issue 公开可见。请检查截图、文件名和剪贴板内容，不要上传原始日志或备份文件。
+        Issue 公开可见。Android 可在「设置 → 关于与反馈 → 复制脱敏诊断信息」获取摘要。请检查截图、文件名和剪贴板内容，不要上传原始日志或备份文件。
   - type: input
     id: device
     attributes:
@@ -19,7 +19,7 @@ body:
     id: version
     attributes:
       label: 应用版本
-      placeholder: 例如 1.6.3（12），自行构建请附提交号
+      placeholder: 例如 2.0.0（14），自行构建请附提交号
     validations:
       required: true
   - type: dropdown
@@ -27,8 +27,8 @@ body:
     attributes:
       label: 应用包名
       options:
-        - com.su.downloader.preview
         - com.su.downloader
+        - com.su.downloader.preview
         - com.su.downloader.debug
         - 其他 / 不确定 / Windows
     validations:
@@ -37,7 +37,7 @@ body:
     id: engine
     attributes:
       label: yt-dlp 引擎版本
-      description: 在「设置 → 引擎与高级 → yt-dlp 版本与更新」查看。无法查看时请填「未知」。
+      description: Android 请在「设置 → 下载引擎 → yt-dlp 版本与更新」查看。无法查看时请填「未知」。
     validations:
       required: true
   - type: textarea

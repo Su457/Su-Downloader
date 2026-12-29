@@ -1,10 +1,10 @@
 # Su Downloader · Android 版
 
-Android 版支持解析分享链接、批量下载图片和视频、提取音频、保存字幕及管理下载历史。Flutter 提供界面，Kotlin 宿主管理下载和后台服务。[youtubedl-android](https://github.com/yausername/youtubedl-android) 将 yt-dlp、Python 运行时和 FFmpeg 随 APK 分发，手机上无需另装这些工具。
+Android 版可下载视频、图集、GIF 动图和实况照片（Live Photo），也能提取音频、保存字幕及管理下载历史。Flutter 提供界面，Kotlin 宿主管理下载和后台服务。[youtubedl-android](https://github.com/yausername/youtubedl-android) 将 yt-dlp、Python 运行时和 FFmpeg 随 APK 分发，手机上无需另装这些工具。
 
 ## 安装与升级
 
-签名 Release 适用于 Android 7.0（API 24）及以上的 64 位 ARM 设备（`arm64-v8a`）。首次安装时选择 2.0.0 的 APK，核对发布页提供的 SHA-256 后再安装。
+签名 Release 适用于 Android 7.0（API 24）及以上的 64 位 ARM 设备（`arm64-v8a`）。从 [2.0.0 发布页](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0) 下载 `SuDownloader-v2.0.0.apk`，[核对 SHA-256](../README.md#apk-sha-256-校验方法) 后安装。
 
 | 安装包 | 应用 ID | 升级与数据 |
 | --- | --- | --- |
@@ -13,7 +13,7 @@ Android 版支持解析分享链接、批量下载图片和视频、提取音频
 
 升级前请保留原应用及重要文件。出现签名或版本冲突时，先核对应用 ID、签名和版本码，避免卸载或清除数据。Debug 使用独立的 `com.su.downloader.debug`。详见[迁移说明](../docs/decisions/android-flutter-migration.md)。
 
-[应用构建配置](app/build.gradle.kts)和 [Flutter 包配置](../flutter_ui/pubspec.yaml)记录源码版本。以 `2.0.0` / `versionCode 14` 为例，封装成功时会得到 `SuDownloader-Flutter-v2.0.0.apk`。构建配置、实际生成的 APK 和 GitHub 发布资产需分别核实，历史核验见[变更记录](CHANGELOG.md)。
+[应用构建配置](app/build.gradle.kts)和 [Flutter 包配置](../flutter_ui/pubspec.yaml)记录源码版本。2.0.0 的版本码为 14。本地封装脚本生成的文件名为 `SuDownloader-Flutter-v2.0.0.apk`，GitHub 发布附件名为 `SuDownloader-v2.0.0.apk`。校验时请使用与下载文件对应的摘要。
 
 ## 新建下载
 

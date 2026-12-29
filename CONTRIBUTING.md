@@ -2,6 +2,8 @@
 
 请从最新 `main` 创建分支。提交问题时说明客户端、版本、系统和复现步骤。涉及凭据或文件安全的问题请走[私密反馈渠道](SECURITY.md)。
 
+`main` 已禁止删除和强制推送。提交前先同步远端更改，发生冲突时在自己的分支解决。维护者仍可正常快进推送。
+
 ## 按改动选择验证方式
 
 - **Android 宿主**　按 [Android 构建指南](android/README.md)准备环境。在仓库根目录执行 `.\android\build.bat testDebugUnitTest :app:lintDebug :app:assembleDebug`。修改抖音网页解析时再运行 `node --test android/app/src/test/js/DouyinWebResolver.test.cjs`。

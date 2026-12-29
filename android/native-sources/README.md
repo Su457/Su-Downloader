@@ -1,8 +1,8 @@
 # Android 2.0.0 原生源码核对
 
-核对对象为 `0e923d3e197843a88393f645b3df1def9e96b81e` 构建的 arm64-v8a APK，SHA-256 为 `efa0a39700365f9d8fbc5390a99292c65c03f6a040599d5c99057646b816e26e`。本目录记录核查结果，不能单独作为完整对应源码分发。其他版本和历史 APK 需要分别核对。
+[2.0.0 正式版](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0) 的 ARM64 安装包为 `SuDownloader-v2.0.0.apk`，应用 ID 为 `com.su.downloader`，SHA-256 为 `86605e97d5056d9353942000b587a3b3d04607f04cc6b5ce9f92eaae95a147f2`。本目录记录核查结果，不能单独作为完整对应源码分发。
 
-正式包名 `com.su.downloader` 的 2.0.0 本地候选包（SHA-256 为 `86605e97d5056d9353942000b587a3b3d04607f04cc6b5ce9f92eaae95a147f2`）已单独复核，7 个内嵌资源均与上述预览包一致。两份 APK 使用不同应用 ID，安装与迁移方式见 Android 指南。
+初次分析使用的预览样本来自提交 `0e923d3e197843a88393f645b3df1def9e96b81e`，SHA-256 为 `efa0a39700365f9d8fbc5390a99292c65c03f6a040599d5c99057646b816e26e`。正式包与预览包的 7 个内嵌资源相同，但应用 ID 不同。安装与迁移见 [Android 指南](../README.md#安装与升级)。其他版本需要分别核对。
 
 ## 下载和验证
 
@@ -60,4 +60,4 @@ Get-FileHash Lib/tempfile.py -Algorithm SHA256
 
 两种起点的结果都应与 `libpython.zip.so` 内 `usr/lib/python3.12/tempfile.py` 相同，SHA-256 为 `411f8f4a212b350782f7573d4a45e2567e2fa3464782d8d876cf87d63173aea4`。这两个补丁由文件差异生成，只覆盖该文件。
 
-发布前按[第三方许可说明](../THIRD_PARTY_LICENSES.md)核对实际构建材料，并检查对应源码下载入口及许可附件。
+如需再分发，请对照[第三方许可说明](../THIRD_PARTY_LICENSES.md)核实上表的待确认项，并检查实际构建材料、对应源码下载入口及许可附件。

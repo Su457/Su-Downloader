@@ -4,9 +4,11 @@
 
 ## 如何联系维护者
 
-优先使用仓库 Security 页中的 [Report a vulnerability](https://github.com/Su457/Su-Downloader/security/advisories/new)。此入口取决于仓库可见性和 GitHub 的私密报告配置。如果入口不可用，请通过已有的私密协作渠道联系维护者，或在 Issues 中仅请求建立私密联系，省略问题细节。
+本仓库已开启 GitHub 私密漏洞报告。登录 GitHub 后，选择 [Report a vulnerability（私密报告）](https://github.com/Su457/Su-Downloader/security/advisories/new)，填写报告并提交给维护者。请勿把漏洞细节发布到公开 Issue、PR 或讨论区。
 
-请提供客户端、版本、系统版本、影响范围和使用模拟数据的最短复现步骤。涉及文件时请说明操作前后的目录和历史记录状态。用占位符代替链接、账号和文件名。
+请提供客户端、版本、系统版本、影响范围和使用模拟数据的最短复现步骤。涉及文件时请说明操作前后的目录和历史记录状态。用占位符代替私人链接、账号和文件名。即使是私密报告，也请勿附上真实令牌、密钥库、Cookie 或完整备份。
+
+若无法打开报告表单，请通过已有的私密协作渠道联系维护者，或在 Issues 中仅请求建立私密联系，省略问题细节。
 
 ## 如果凭据已经暴露
 

@@ -1,31 +1,43 @@
-# Su Downloader
+# ![Su Downloader · Android 视频、音频、图集、GIF 和实况照片下载管理器](docs/social-preview.png)
 
-Android 视频、音频和图集下载管理器。把分享文本发到 Su Downloader，预览画质、勾选图集中的照片，或提取音频。下载完成后，可以在相册、音乐目录或自己选择的文件夹里找到文件。
+[![Android 正式版](https://img.shields.io/github/v/release/Su457/Su-Downloader?label=Android&color=635BDB)](https://github.com/Su457/Su-Downloader/releases/latest)
+[![2.0.0 APK 下载量](https://img.shields.io/github/downloads/Su457/Su-Downloader/v2.0.0/SuDownloader-v2.0.0.apk?label=APK%20downloads&color=2563EB)](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)
+[![Android CI](https://github.com/Su457/Su-Downloader/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/Su457/Su-Downloader/actions/workflows/android-ci.yml)
+[![GPL-3.0-only](https://img.shields.io/badge/license-GPL--3.0--only-6B55C5)](LICENSE)
 
-**Android 7.0+ · ARM64**　[发布页](https://github.com/Su457/Su-Downloader/releases) · [使用指南](android/README.md) · [2.0 更新说明](docs/releases/v2.0.0.md) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose)
+**[下载 Android 2.0.0 APK](https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SuDownloader-v2.0.0.apk)**　Android 7.0 及以上 · ARM64 · 约 61 MiB　[校验文件](https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SHA256SUMS.txt) · [更新说明](docs/releases/v2.0.0.md)
 
-> **Android 2.0.0**　[下载正式版 APK](https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SuDownloader-v2.0.0.apk) · [SHA-256 校验文件](https://github.com/Su457/Su-Downloader/releases/download/v2.0.0/SHA256SUMS.txt) · [发布说明](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)
+把链接分享到 **Su Downloader**，选择视频画质、单独提取音频，或从图集中挑选图片、GIF 动图和实况照片（Live Photo）。支持批量下载和后台任务。
+
+[使用指南](android/README.md) · [常见问题](#常见问题faq) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose) · [私密安全报告](SECURITY.md)
+
+## Android 安装
+
+1. 下载上方 APK，按[校验方法](#apk-sha-256-校验方法)核对 SHA-256 后安装。已有测试版请先看[升级与数据迁移](docs/decisions/android-flutter-migration.md)。
+2. 从其他应用分享链接到 Su Downloader，或在下载页点「新建下载」并粘贴分享文本。
+3. 选择要保存的内容、画质和目录。首次使用自定义目录时，按系统提示授权。下载完成后可直接打开文件或查看保存位置。
+
+<details>
+<summary>查看下载页、新建任务、历史记录和设置截图</summary>
 
 | 首次使用 | 新建下载 | 历史记录 | 设置 |
 | :---: | :---: | :---: | :---: |
 | ![浅色模式下的下载页](docs/screenshots/download.png) | ![粘贴分享文本并选择解析方式](docs/screenshots/new-task.png) | ![深色模式下按媒体类型查看历史](docs/screenshots/history.png) | ![搜索设置及管理下载偏好](docs/screenshots/settings.png) |
 
-截图由应用的 Flutter 界面渲染，使用示例数据。另有[早期开发中的 Windows 客户端](windows/README.md)，可从源码运行。两端独立保存设置、登录凭据、任务和历史。
+截图由应用的 Flutter 界面渲染，使用示例数据。
 
-## Android 安装
+</details>
 
-- **初次使用**　从发布页下载适合设备的 APK，按下方说明核对 SHA-256。安装后从其他应用分享链接，或在下载页粘贴分享文本。
-
-已有测试版的用户可查看[升级与数据迁移](docs/decisions/android-flutter-migration.md)。
+[Windows 客户端](windows/README.md)处于早期开发阶段，可从源码运行。两端独立保存设置、登录凭据、任务和历史。
 
 ## Android 核心特性
-
-在其他应用里分享链接到 **Su Downloader**，或在「下载 → 新建下载」粘贴分享文本。首次使用可先预览媒体，确认画质和保存位置后再下载。
 
 | 功能 | 使用方式 |
 | --- | --- |
 | 系统分享三模式 | 默认打开快捷确认面板，也可选自动解析预览，或让单条链接极速后台直下。 |
-| 公共相册与实况 | Android 10 起通过 `MediaStore` 写入公共媒体库，无需存储权限。vivo/iQOO 实况按同名 JPG 和 MP4 配对，也可通过系统文件选择器自选目录。 |
+| GIF 动图 | X 混排帖子可选「仅 GIF」。原生 GIF 直接保存，MP4 循环动图可按目标大小转为 GIF。 |
+| 实况照片（Live Photo） | 抖音、小红书的实况图集可用「智能下载」。vivo/iQOO 保存同名 JPG 和 MP4，其他设备尝试生成单文件 Motion Photo。相册识别效果因设备而异。 |
+| 保存位置 | 可选公共媒体库、应用专属目录或自定义目录。Android 10 起保存到公共媒体库无需申请存储权限。 |
 | 精准删除 | 清除历史保留文件。选择同时删除文件时，先预览清单，再仅删除已确认的任务产物。 |
 | 凭据与备份 | Cookie 由 Android Keystore 管理密钥，使用 AES-256-GCM 静态加密。可手动导出和恢复脱敏设置与历史。 |
 | 图集挑选与重试 | 在三列缩略图网格勾选抖音、小红书或 X 集合中的项目。部分失败时可只重试失败项，保留已完成文件。 |
@@ -53,13 +65,13 @@ Android 视频、音频和图集下载管理器。把分享文本发到 Su Downl
 
 ### APK SHA-256 校验方法
 
-在下载目录运行对应命令，把 `app.apk` 换成实际文件名。将输出的 64 位十六进制摘要与可信发布页上**同一附件**的 SHA-256 逐位比对。若不一致，请勿安装。缺少可信参考值时，仅计算摘要无法确认来源。
+在下载目录运行对应命令，将结果与[官方发布页](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)或同一版本的 `SHA256SUMS.txt` 逐位比对。若不一致，请勿安装。
 
 | 环境 | 命令 |
 | --- | --- |
-| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\app.apk` |
-| Linux 或已安装 GNU coreutils 的 macOS | `sha256sum app.apk` |
-| macOS 自带工具 | `shasum -a 256 app.apk` |
+| Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\SuDownloader-v2.0.0.apk` |
+| Linux 或已安装 GNU coreutils 的 macOS | `sha256sum -c SHA256SUMS.txt`（需同时下载校验文件） |
+| macOS 自带工具 | `shasum -a 256 SuDownloader-v2.0.0.apk` |
 
 ## 常见问题（FAQ）
 
@@ -74,12 +86,6 @@ Android 视频、音频和图集下载管理器。把分享文本发到 Su Downl
 ## 快速开始
 
 下面两组 PowerShell 命令均从仓库根目录开始。
-
-### 在 Android 上完成第一次下载
-
-1. 从其他应用分享链接到 Su Downloader，或在下载页点「新建下载」并粘贴分享文本。
-2. 查看解析结果，选择画质和保存位置。首次使用自定义目录时，按系统提示授权。
-3. 下载完成后可直接打开文件。遇到等待网络、登录或保存问题，可从「设置 → 使用帮助」进入对应设置。
 
 ### 构建 Android 客户端
 
