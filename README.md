@@ -9,24 +9,66 @@
 
 把链接分享到 **Su Downloader**，选择视频画质、单独提取音频，或从图集中挑选图片、GIF 动图和实况照片（Live Photo）。支持批量下载和后台任务。
 
-[使用指南](android/README.md) · [常见问题](#常见问题faq) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose) · [私密安全报告](SECURITY.md)
+[新手图文教程](android/README.md#第一次下载) · [常见问题](#常见问题faq) · [隐私说明](PRIVACY.md) · [反馈问题](https://github.com/Su457/Su-Downloader/issues/new/choose) · [私密安全报告](SECURITY.md)
 
-## Android 安装
+## 30 秒快速上手
 
-1. 下载上方 APK，按[校验方法](#apk-sha-256-校验方法)核对 SHA-256 后安装。已有测试版请先看[升级与数据迁移](docs/decisions/android-flutter-migration.md)。
-2. 从其他应用分享链接到 Su Downloader，或在下载页点「新建下载」并粘贴分享文本。
-3. 选择要保存的内容、画质和目录。首次使用自定义目录时，按系统提示授权。下载完成后可直接打开文件或查看保存位置。
+第一次安装只需下载上方的 APK，[核对 SHA-256](#apk-sha-256-校验方法) 后打开安装包。已有测试版请先看[升级与数据迁移](docs/decisions/android-flutter-migration.md)。
+
+1. **复制链接**　在你有权保存的作品下点「分享 → 复制链接」。整段分享文字也可以粘贴。
+2. **新建下载**　打开 Su Downloader，点「新建下载 → 粘贴 → 解析并选择」。
+3. **确认画质**　向上拖动面板顶部的短横条，选好清晰度和格式，点「开始下载」。保留「自动最佳」也可以。
+4. **打开文件**　回到下载页查看进度。首次下载完成后点「打开文件」，默认保存的视频也能在相册找到。
+
+<p align="center">
+  <picture>
+    <source media="(prefers-reduced-motion: reduce)" srcset="docs/screenshots/preview.png">
+    <img src="docs/screenshots/first-download.gif" width="320" alt="首次下载演示：新建下载，粘贴并解析链接，上滑展开画质选项，选择 1080p，开始下载并找到打开文件按钮">
+  </picture>
+</p>
+
+<p align="center">演示使用示例数据，橙色圆圈标出点击和拖动位置。<a href="android/README.md#第一次下载">查看静态图文步骤</a></p>
+
+**从其他应用直接下载**　在作品的「分享 → 更多」或「系统分享」里选择 Su Downloader，点「下载并返回」。想自己选画质或挑图，点「先预览，选择下载内容」。
 
 <details>
-<summary>查看下载页、新建任务、历史记录和设置截图</summary>
+<summary>查看系统分享面板和实况图集</summary>
 
-| 首次使用 | 新建下载 | 历史记录 | 设置 |
-| :---: | :---: | :---: | :---: |
-| ![浅色模式下的下载页](docs/screenshots/download.png) | ![粘贴分享文本并选择解析方式](docs/screenshots/new-task.png) | ![深色模式下按媒体类型查看历史](docs/screenshots/history.png) | ![搜索设置及管理下载偏好](docs/screenshots/settings.png) |
+选择「智能下载（推荐）」后，可以点缩略图取消不需要的项目。图中只勾选了两张实况照片。实况播放效果取决于设备和相册。
 
-截图由应用的 Flutter 界面渲染，使用示例数据。
+<p align="center">
+  <img src="docs/screenshots/share.png" width="320" alt="分享面板中的下载并返回和先预览两个入口">
+  <img src="docs/screenshots/live.png" width="320" alt="小红书图集中选中两张实况照片，取消中间的静态图片">
+</p>
 
 </details>
+
+<details>
+<summary>查看如何只下载 GIF 动图</summary>
+
+解析 X 的混排帖子后，在「下载内容」里选「仅 GIF」，再点「下载所选 2 项」。按钮上的数量会随选择变化。
+
+<p align="center">
+  <img src="docs/screenshots/gif.png" width="320" alt="从三项内容中筛选出两张 GIF 动图">
+</p>
+
+</details>
+
+<details>
+<summary>查看首次启动、新建下载、历史记录和设置</summary>
+
+<p align="center">
+  <img src="docs/screenshots/download.png" width="320" alt="首次启动时可新建下载、查看分享教程或更改保存位置">
+  <img src="docs/screenshots/new-task.png" width="320" alt="新建下载面板可粘贴整段分享文字，解析后选择或按默认设置直接下载">
+</p>
+<p align="center">
+  <img src="docs/screenshots/history.png" width="320" alt="深色模式下按媒体类型查看历史记录">
+  <img src="docs/screenshots/settings.png" width="320" alt="深色模式下搜索设置和调整下载偏好">
+</p>
+
+</details>
+
+首次下载时可以暂不开启通知。关掉欢迎卡片后，仍可在「设置 → 使用帮助 → 快速入门」查看操作步骤。
 
 [Windows 客户端](windows/README.md)处于早期开发阶段，可从源码运行。两端独立保存设置、登录凭据、任务和历史。
 
