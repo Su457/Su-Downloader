@@ -27,8 +27,9 @@ cookies.txt
 .coverage
 htmlcov/
 
-# 旧版 Windows 客户端可能在工作区留下凭据、下载和本地数据库。
+# 已归档的 Windows 客户端与早期实验目录可能在本地工作区留下数据或虚拟环境。
 /windows/
+/experiments/
 
 *.part
 *.ytdl
