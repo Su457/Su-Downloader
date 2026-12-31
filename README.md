@@ -13,7 +13,7 @@
 </p>
 
 <p align="center">
-  把链接分享给 <strong>Su Downloader</strong>，就能下载视频、提取音频，或从图集中挑选图片、GIF 动图和实况照片（Live Photo）。支持批量下载和后台任务。
+  <strong>Su Downloader</strong> 是一款开源 Android 媒体下载工具。分享链接即可下载视频、提取音频，也可以从抖音和小红书图集中挑选实况照片，或只保存 X 帖子中的 GIF。支持批量下载和后台任务。
 </p>
 
 <p align="center">
@@ -63,8 +63,6 @@
 下载过的作品可在「历史」按类型筛选，下载偏好、保存位置与通知可在「设置」中搜索；随时可在「设置 → 使用帮助 → 快速入门」重看步骤。
 
 [Android 使用指南](android/README.md) · [隐私说明](PRIVACY.md) · [私密安全报告](SECURITY.md)
-
-[Windows 客户端](windows/README.md)处于早期开发阶段，可从源码运行。两端独立保存设置、登录凭据、任务和历史。
 
 ## Android 核心特性
 
@@ -121,30 +119,15 @@
 
 **遇到问题如何安全反馈？** 请通过「设置 → 关于与反馈 → 复制脱敏诊断信息」获取环境摘要，检查无误后再粘贴到 Issue。请勿公开 Cookie、令牌、代理密码、私人链接或备份文件（备份中仍可能包含历史标题与本机路径）。
 
-## 从源码构建与运行
+## 从源码构建 Android 客户端
 
-下面两组 PowerShell 命令均从仓库根目录开始。
-
-### 构建 Android 客户端
-
-首次构建先按 [Android 指南](android/README.md) 准备 JDK、Android SDK 和 Gradle，再按 [Flutter 指南](flutter_ui/README.md) 准备锁定版本的 SDK。这些便携工具不随仓库分发。
+首次构建先按 [Android 指南](android/README.md) 准备 JDK、Android SDK 和 Gradle，再按 [Flutter 指南](flutter_ui/README.md) 准备锁定版本的 SDK。这些便携工具不随仓库分发。在仓库根目录用 PowerShell 执行以下命令。
 
 ```powershell
 .\android\build.bat assembleDebug
 ```
 
 准备好原有签名材料并按 [Android 指南](android/README.md#签名和交付) 配置本地 `android/keystore.properties`（或签名环境变量）后，可运行 `.\android\封装.bat` 生成 `android/dist/SuDownloader-Flutter-v<版本名>.apk`。脚本从实际构建结果读取版本名。Debug 使用独立的 `com.su.downloader.debug`，可与正式版和早期预览版并存。
-
-### 从源码运行 Windows 客户端（早期开发）
-
-```powershell
-cd windows
-python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe main.py
-```
-
-FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本机浏览器。依赖、认证及排障见 [Windows 指南](windows/README.md)。
 
 ## 仓库结构与资料
 
@@ -154,14 +137,13 @@ FFmpeg 和 FFprobe 需要另行准备，抖音网页高清解析还会调用本�
 Su Downloader/
 ├── android/       Kotlin 宿主、平台桥接、引擎、后台服务与测试
 ├── flutter_ui/    Flutter 页面、本地组件、界面测试与桥接验证工具
-├── windows/       桌面程序、下载核心、数据库、界面与测试
 ├── experiments/   独立实验和复现工具
 └── docs/          架构、优化、技术决策、设计、发布说明和历史归档
 ```
 
 - [架构说明](docs/架构说明.md) 介绍模块职责、下载与恢复流程、文件操作和凭据边界。界面迁移和升级兼容性见 [Flutter 迁移决策](docs/decisions/android-flutter-migration.md)。
 - [优化记录](docs/优化记录.md) 持续记录改进原因、验证依据和待验证事项。[Android 变更记录](android/CHANGELOG.md) 按版本列出变化。
-- [历史资料索引](docs/archive/README.md) 收录 [Android 开发记录](docs/archive/Android开发记录.md)、[Windows 开发记录](docs/archive/Windows开发记录.md)、[Flutter 迁移记录](docs/archive/development/android-flutter-migration.md)及专项验证。
+- [历史资料索引](docs/archive/README.md) 收录 [Android 开发记录](docs/archive/Android开发记录.md)、[Flutter 迁移记录](docs/archive/development/android-flutter-migration.md)及专项验证。
 - [抖音高清解析实验](experiments/douyin-hd-test/README.md) 可独立复现网页候选选择和无损合并。
 
 ## 免责声明 / Disclaimer
@@ -182,8 +164,8 @@ Su Downloader/
 
 ## 开源许可
 
-本仓库中由 Su Downloader 项目自行编写的代码和文档统一采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`），包括 [Android 宿主](android/LICENSE)、[Flutter 界面](flutter_ui/LICENSE)、[Windows 客户端](windows/LICENSE)、实验代码和项目文档。上文的使用提示不对该许可证授予的权利附加限制。
+本仓库中由 Su Downloader 项目自行编写的代码和文档统一采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`），包括 [Android 宿主](android/LICENSE)、[Flutter 界面](flutter_ui/LICENSE)、实验代码和项目文档。上文的使用提示不对该许可证授予的权利附加限制。
 
 第三方代码、工具和资源保留各自的版权声明与许可。随仓库维护的 [FlClash 公共组件](flutter_ui/packages/flclash_ui/UPSTREAM.md) 和 [dynamic_color](flutter_ui/packages/dynamic_color/UPSTREAM.md) 分别附有上游许可及修改记录。
 
-[Android 第三方许可与对应源码](android/THIRD_PARTY_LICENSES.md) · [Windows 第三方依赖](windows/README.md#许可与第三方依赖)
+[Android 第三方许可与对应源码](android/THIRD_PARTY_LICENSES.md)

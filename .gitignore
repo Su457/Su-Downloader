@@ -6,7 +6,6 @@ __pycache__/
 venv/
 env/
 .env
-windows/cookies/
 cookies.txt
 *.cookies.txt
 
@@ -28,16 +27,9 @@ cookies.txt
 .coverage
 htmlcov/
 
-windows/database/*.db
-windows/database/*.db-shm
-windows/database/*.db-wal
-windows/database/pending_tasks.json
-windows/config/*.tmp
-windows/config/config.json
+# 旧版 Windows 客户端可能在工作区留下凭据、下载和本地数据库。
+/windows/
 
-windows/logs/
-
-windows/downloads/*
 *.part
 *.ytdl
 

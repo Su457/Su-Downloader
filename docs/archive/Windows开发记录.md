@@ -1,6 +1,6 @@
 # Windows 开发记录（归档）
 
-> 本文保留截至 2026-12-22 的实现和验证快照。现行说明见 [Windows 指南](../../windows/README.md)和[架构说明](../架构说明.md)。
+> 本文保留截至 2026-12-22 的实现和验证快照。Windows 客户端于 2027-01-01 移出主分支。以下路径和命令以 [`windows-legacy` 快照](https://github.com/Su457/Su-Downloader/tree/windows-legacy) 为准，参见[源码与运行指南](https://github.com/Su457/Su-Downloader/tree/windows-legacy/windows)和[归档架构说明](https://github.com/Su457/Su-Downloader/blob/windows-legacy/docs/架构说明.md#windows)。
 
 ## 记录基线
 

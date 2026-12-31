@@ -11,8 +11,8 @@ body:
   - type: input
     id: device
     attributes:
-      label: Android 版本与设备 / 系统
-      placeholder: 例如 Android 15，vivo OriginOS / 小米 HyperOS / Pixel。桌面端请填 Windows 版本。
+      label: Android 版本与设备型号
+      placeholder: 例如 Pixel 8，Android 15；如使用 OriginOS 或 HyperOS，请附系统版本。
     validations:
       required: true
   - type: input
@@ -30,7 +30,7 @@ body:
         - com.su.downloader
         - com.su.downloader.preview
         - com.su.downloader.debug
-        - 其他 / 不确定 / Windows
+        - 其他 / 不确定
     validations:
       required: true
   - type: input

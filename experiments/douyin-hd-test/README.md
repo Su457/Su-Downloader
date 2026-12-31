@@ -1,6 +1,6 @@
 # 抖音网页高清解析实验
 
-独立的 Python 命令行实验，用于验证抖音桌面网页播放器的媒体候选、帧率选择与 FFmpeg 无损合并。实验输出不进入生产客户端的队列、历史或配置。Windows 的 Playwright 和 Android 的 WebView 各自独立实现，详见[架构说明](../../docs/架构说明.md)。
+独立的 Python 命令行实验，用于验证抖音桌面网页播放器的媒体候选、帧率选择与 FFmpeg 无损合并。Android 客户端使用独立的 WebView 实现，实验输出不进入应用的队列、历史或配置。详见[架构说明](../../docs/架构说明.md)。
 
 请只下载你有权保存的内容，并遵守平台条款、版权规定及所在地法律。
 
@@ -144,32 +144,19 @@ python -m unittest discover -s test -v
 
 ## 实验建立时的项目结构分析（2026-08-25）
 
-以下记录保留实验建立时的客户端技术栈和调用方式。当前 Android 界面已迁移至 Flutter，现行接入方式见下节。
+以下记录保留实验建立时的客户端技术栈和调用方式。Windows 客户端的路径和命令仅适用于 [`windows-legacy` 归档](https://github.com/Su457/Su-Downloader/tree/windows-legacy/windows)。当前 Android 界面已迁移至 Flutter，现行接入方式见下节。
 
-- Windows：Python 3.10+、PySide6、SQLite；使用虚拟环境和 `pip install -r windows/requirements.txt`，直接运行 `windows/main.py`，目前没有 EXE/安装器构建。
+- Windows 客户端当时使用 Python 3.10+、PySide6 和 SQLite，从源码运行。
 - Android：Kotlin、Jetpack Compose、Gradle；使用 `android/build.bat assembleDebug` 或 `assembleRelease`，目标 JVM 17。
 - Windows 的 yt-dlp：通过 Python API `yt_dlp.YoutubeDL(...).extract_info()` 调用。解析传 `download=False`，下载传 `download=True`；不调用外部 `yt-dlp.exe`。
 - Android 的 yt-dlp：通过 youtubedl-android `YoutubeDLRequest` 与 `YoutubeDL.execute()` 调用。
 - Windows 的 FFmpeg：由 yt-dlp 的合并、音频提取和字幕后处理器调用；程序允许从 `PATH` 或设置中的 FFmpeg 目录查找。
 - Android 的 FFmpeg：使用 youtubedl-android 的 FFmpeg 模块并打包进 APK。
 
-因此本实验选择 Python，放在仓库根目录 `experiments/douyin-hd-test/`，与两个生产客户端并列。提交 `050773fa8c65090558e4a6bf3ee7b5847a110620` 已在 `windows/core/douyin_resolver.py` 建立独立生产实现；当前仍没有生产代码依赖本实验目录。
+Windows 客户端的 Playwright 解析接入和回退策略见[归档开发记录](../../docs/archive/Windows开发记录.md)。
 
-## 生产接入状态与后续边界
+## Android 接入与实验边界
 
-### Windows 已完成的独立接入
+Android 自 `99fbe8c` 起通过原生 `DouyinWebResolver` / `DOUYIN_WEB` 接入 WebView 播放器数据。Flutter 界面通过 Kotlin 桥接调用原生解析器。应用自行处理作品校验、短链预检、画质偏好、超时和备用线路，详见 [Android 指南](../../android/README.md)。
 
-- `050773fa8c65090558e4a6bf3ee7b5847a110620`：在 `windows/core/douyin_resolver.py` 建立生产解析器，接入 `VideoParser`、`DownloadWorker`、画质选择、Cookie 匿名重试、yt-dlp 下载和 FFmpeg 合并；网页路径失败时回退通用 yt-dlp。
-- `b2bd7f1117068e762e3eaf58fd9b373a3b98bee2`：增加解析取消、Playwright 等待检查、FFprobe 子进程终止、音频 `urlList`/`playApi` 与 `size` 字段兼容，并阻止取消后的旧结果回填 UI。
-- Windows 生产实现只复用实验结论和数据结构思路，不导入 `experiments/douyin-hd-test/`；实验输出不进入生产队列、历史或配置。
-
-### 仍然保留的架构边界
-
-1. 通用 `VideoParser` 与 `DownloadWorker` 的 yt-dlp 路径继续存在，抖音网页高清是站点专用增强而不是全局替代。
-2. Windows 在网页解析器报告失败时回退到通用 yt-dlp。网页解析成功后直接使用返回的候选，不会再请求 yt-dlp 比较两条路径的最高画质。
-3. 实验目录继续用于独立复现候选选择、下载和无损合并，不承担生产兼容承诺。
-4. Android 自 `99fbe8c` 起使用原生 `DouyinWebResolver` / `DOUYIN_WEB` 独立接入 WebView 播放器数据；10 月至 12 月陆续完善目标作品校验、桌面优先与移动分享页/yt-dlp 回退、隐藏 WebView 静音、空闲内核预热、分阶段耗时观测、桌面解析稳定性与脱敏诊断、极速优先（720p）与短链逐跳预检复用，以及按需 WebView 代理租约隔离、冷启动代理污染修复和静默验证空壳双采样提前重载（至 `ee86937`）。当前 Flutter 界面通过 Kotlin 桥接使用该原生能力。
-
-2026-08-30 的 Android `v1.6.0` 新增 Pager、历史交互、GIF 压缩和实况合成进度。Windows 随后在 `a1b7bcb` 将生产解析的 Cookie 顺序调整为匿名优先、失败后按需 Cookie 重试。各端最新实现见 [架构说明](../../docs/架构说明.md)，本实验代码仍保持独立。
-
-站点数据、签名 URL、浏览器行为和风控会变化；实验样例与 Windows 生产接入都不能保证任意抖音链接始终提供指定画质或帧率。
+实验目录仅用于独立复现候选选择、下载和无损合并。Android 应用运行时无需加载本实验的 Python 模块。

@@ -1,4 +1,4 @@
-name: 功能建议与平台支持
+name: 功能建议与站点适配
 description: 提出新功能、交互改进或站点与设备适配需求
 title: "[Feature] "
 body:
@@ -6,17 +6,6 @@ body:
     attributes:
       value: |
         **请勿提交 Cookie、令牌、代理凭据、私人链接或未脱敏截图。** 站点适配只需说明公开站点名称和内容类型。
-  - type: dropdown
-    id: client
-    attributes:
-      label: 适用客户端
-      options:
-        - Android
-        - Windows
-        - 两端
-        - 新平台
-    validations:
-      required: true
   - type: input
     id: platform
     attributes:

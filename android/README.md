@@ -142,10 +142,6 @@
 
 请只下载有权保存的内容并遵守平台条款和当地法律。不要分享含 Cookie、令牌、私人链接的日志、配置或应用数据目录。
 
-## 与 Windows 版的区别
-
-两端各自维护队列、配置、凭据和 SQLite 历史，不自动同步。Windows 通过 Qt 工作线程等待来暂停，支持读取浏览器或文件中的 Cookie，使用外部 FFmpeg 和 Playwright。Android 使用前台服务、内置运行时和 WebView。跨平台排障时请区分各自的解析器、输出目录及恢复文件。
-
 ## 本机构建和测试
 
 Flutter 提供界面，Kotlin 宿主管理下载和后台服务。[youtubedl-android](https://github.com/yausername/youtubedl-android) 将 yt-dlp、Python 运行时和 FFmpeg 随 APK 分发。
