@@ -266,6 +266,33 @@ class _LoginPickerPageState extends State<LoginPickerPage> {
   );
 }
 
+String? _sitePurpose(BuildContext context, Data site) {
+  if (site.flag('custom')) return null;
+  return switch (site.text('name')) {
+    '抖音' => context.tr(
+      '解锁高清优先 1080p / 2K / 4K 画质，减少网页验证',
+      'Unlocks 1080p / 2K / 4K in HD mode and reduces verification',
+    ),
+    'Bilibili' => context.tr(
+      '解锁 1080p 高码率与 4K 视频画质',
+      'Unlocks high-bitrate 1080p and 4K video quality',
+    ),
+    'YouTube' => context.tr(
+      '通过身份校验，访问受限视频',
+      'Passes sign-in checks for restricted videos',
+    ),
+    'X' => context.tr(
+      '访问需登录可见的帖子与媒体',
+      'Accesses sign-in-only posts and media',
+    ),
+    '小红书' => context.tr(
+      '访问需登录可见的图文与实况作品',
+      'Accesses sign-in-only notes and Live Photos',
+    ),
+    _ => null,
+  };
+}
+
 class _SiteStatus extends StatelessWidget {
   const _SiteStatus({required this.site});
   final Data site;
@@ -290,6 +317,13 @@ class _SiteStatus extends StatelessWidget {
       spacing: 5,
       children: [
         Text(siteLabel(context, site.text('name')), style: AppTextStyle.headline.of(context)),
+        if (_sitePurpose(context, site) case final purpose?)
+          Text(
+            purpose,
+            style: AppTextStyle.caption1
+                .of(context)
+                .copyWith(color: colors.onSurfaceVariant),
+          ),
         Row(
           spacing: 5,
           children: [

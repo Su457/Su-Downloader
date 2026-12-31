@@ -799,8 +799,8 @@ class _SettingsGroupPageState extends State<SettingsGroupPage> {
           items: group.value,
           footer: switch (group.key ?? widget.group) {
             '默认下载选项' => context.tr(
-              '抖音高清优先最高可达 4K。极速优先通常最高 720p，可在新建任务时单次切换高清解析。图集与实况图不受影响。',
-              'Douyin quality mode supports up to 4K. Fast mode usually tops out at 720p. Retry in HD for individual videos. Galleries and Live Photos are unaffected.',
+              '抖音高清优先最高可达 4K（通常需先在「账号与登录」中登录抖音）。极速优先通常最高 720p，可在新建任务时单次切换高清解析。图集与实况图不受影响。',
+              'Douyin HD mode supports up to 4K (usually requires signing in under Accounts & Sign-in). Fast mode usually tops out at 720p, with per-video HD retry. Galleries and Live Photos are unaffected.',
             ),
             '备份与恢复' => backupNoticeFor(context),
             '隐私' => context.tr(

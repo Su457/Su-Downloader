@@ -48,6 +48,8 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('1 个已过期 · 1 个即将到期'), findsOneWidget);
     expect(find.text('抖音自动获取 Cookie'), findsNothing);
+    expect(find.textContaining('解锁高清优先'), findsOneWidget);
+    expect(find.textContaining('解锁 1080p 高码率'), findsOneWidget);
     expect(find.text('凭证已过期'), findsOneWidget);
     expect(find.text('7 天内到期'), findsOneWidget);
     expect(find.text('凭证不完整'), findsOneWidget);
@@ -253,6 +255,7 @@ void main() {
       await tester.tap(find.text('下载偏好'));
       await tester.pumpAndSettle();
       expect(find.text('抖音视频解析'), findsOneWidget);
+      expect(find.textContaining('登录抖音'), findsOneWidget);
       await tester.tap(find.text('极速优先（720p）'));
       await tester.pumpAndSettle();
       await tester.tap(find.text('高清优先').last);

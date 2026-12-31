@@ -55,8 +55,8 @@ const helpSections = <(String, String), List<HelpTopic>>{
     HelpTopic(
       '如何选择高清画质？',
       'How do I get higher quality?',
-      '解析后选择清晰度。实际画质受片源和站点限制。\n抖音极速解析通常最高 720p，可点「用高清重解析」，也可将默认解析方式改为高清优先。',
-      'Choose a quality after parsing. Availability depends on the source.\nDouyin fast mode usually stops at 720p. Tap Try HD or change the default parsing mode.',
+      '解析后选择清晰度。实际画质受片源、站点与登录状态限制。\n抖音极速解析通常最高 720p，可点「用高清重解析」或将默认解析改为高清优先；抖音高清画质与哔哩哔哩 1080p+/4K 通常需先在「账号与登录」登录对应站点。',
+      'Choose a quality after parsing. Availability depends on the source, site and sign-in status.\nDouyin fast mode usually stops at 720p—tap Try HD or switch the default mode to HD. Higher quality on Douyin and 1080p+/4K on Bilibili usually require signing in under Accounts & Sign-in.',
       '下载偏好',
       'douyinParseMode',
     ),
@@ -97,8 +97,8 @@ const helpSections = <(String, String), List<HelpTopic>>{
     HelpTopic(
       '为什么需要登录？',
       'Why am I asked to sign in?',
-      '部分站点限制访客访问或画质。仅在需要时登录对应站点。\n凭证过期时重新登录。备份不会转移登录凭证。',
-      'Some sites limit guest access or quality. Sign in to the relevant site when needed.\nSign in again if your session expires. Backups exclude credentials.',
+      '抖音高清视频、哔哩哔哩高码率/4K 及部分受限作品需要站点登录凭证；仅在需要时登录对应站点即可。\n凭证过期时重新登录。备份不会转移登录凭证。',
+      'Douyin HD videos, Bilibili 1080p+/4K and restricted posts require site credentials. Sign in only to the sites you need.\nSign in again if your session expires. Backups exclude credentials.',
       '账号与登录',
       'login',
     ),
