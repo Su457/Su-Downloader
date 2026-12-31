@@ -1,4 +1,6 @@
-# ![Su Downloader · Android 视频、音频、图集、GIF 和实况照片下载管理器](docs/social-preview.png)
+<p align="center">
+  <img src="docs/social-preview.png" alt="Su Downloader · Android 实况图集、GIF 动图与音视频下载工具" width="100%">
+</p>
 
 <p align="center">
   <a href="https://github.com/Su457/Su-Downloader/releases/latest"><img alt="Android 正式版" src="https://img.shields.io/github/v/release/Su457/Su-Downloader?label=Android&amp;color=635BDB"></a>
@@ -13,7 +15,8 @@
 </p>
 
 <p align="center">
-  <strong>Su Downloader</strong> 是一款开源 Android 媒体下载工具。分享链接即可下载视频、提取音频，也可以从抖音和小红书图集中挑选实况照片，或只保存 X 帖子中的 GIF。支持批量下载和后台任务。
+  <strong>Su Downloader</strong> 针对 <strong>抖音 / 小红书无水印实况图集挑选</strong>（兼容 vivo/iQOO 双文件与标准 Motion Photo）和 <strong>X 混排帖子仅存 GIF</strong> 深度定制；<br>
+  同时内置 <code>yt-dlp</code> 与 FFmpeg，支持 <strong>哔哩哔哩、YouTube、TikTok</strong> 等主流站点的音视频下载、音频提取、字幕合并与系统分享后台直下。
 </p>
 
 <p align="center">
@@ -62,12 +65,15 @@
 
 下载过的作品可在「历史」按类型筛选，下载偏好、保存位置与通知可在「设置」中搜索；随时可在「设置 → 使用帮助 → 快速入门」重看步骤。
 
-[Android 使用指南](android/README.md) · [隐私说明](PRIVACY.md) · [私密安全报告](SECURITY.md)
+**后续更新**：可在应用内「设置 → 关于与反馈 → 检查更新」获取新版本（双阶段校验包名、签名与 SHA-256），也可在 **Obtainium** 中订阅 `https://github.com/Su457/Su-Downloader`。
+
+[Android 使用指南](android/README.md) · [隐私说明](PRIVACY.md) · [私密安全报告](.github/SECURITY.md)
 
 ## Android 核心特性
 
 | 功能 | 使用方式 |
 | --- | --- |
+| 多平台覆盖 | 深度定制抖音、小红书、X 图集/实况/GIF 解析；支持哔哩哔哩、YouTube、抖音内置登录解锁更高清画质；兼容 TikTok、Instagram、Reddit 等 `yt-dlp` 支持站点并自动按站点分目录。 |
 | 系统分享三模式 | 默认弹出快捷确认面板；也可设为自动解析预览，或单条链接极速后台直下。 |
 | GIF 动图 | X 混排帖子可选「仅 GIF」。原生 GIF 直接保存，MP4 循环动图可按目标大小转为 GIF。 |
 | 实况照片（Live Photo） | 抖音、小红书的实况图集可用「智能下载」。vivo/iQOO 保存同名 JPG 和 MP4，其他设备尝试生成单文件 Motion Photo，识别效果取决于系统与相册版本。 |
@@ -85,7 +91,10 @@
 
 ## Android 权限与隐私说明
 
-已移除 `MANAGE_EXTERNAL_STORAGE`（所有文件访问权限）。以下用途对应[应用权限清单](android/app/src/main/AndroidManifest.xml)。
+已移除 `MANAGE_EXTERNAL_STORAGE`（所有文件访问权限），Android 10+ 保存至公共媒体库无需申请存储权限。以下用途对应[应用权限清单](android/app/src/main/AndroidManifest.xml)。
+
+<details>
+<summary>展开查看 7 项应用权限用途</summary>
 
 | 权限 | 用途与触发条件 |
 | --- | --- |
@@ -97,15 +106,22 @@
 | `REQUEST_INSTALL_PACKAGES` | 用户选择安装应用更新时调用系统安装器，授权与安装由用户确认。 |
 | `WRITE_EXTERNAL_STORAGE` | 仅 Android 9 及以下（API ≤ 28）写入公共目录时按需申请。 |
 
+</details>
+
 ### APK SHA-256 校验方法
 
 在下载目录运行对应命令，将结果与[官方发布页](https://github.com/Su457/Su-Downloader/releases/tag/v2.0.0)或同一版本的 `SHA256SUMS.txt` 逐位比对。若不一致，请勿安装。
+
+<details>
+<summary>展开查看 Windows / Linux / macOS 校验命令</summary>
 
 | 环境 | 命令 |
 | --- | --- |
 | Windows PowerShell | `Get-FileHash -Algorithm SHA256 .\SuDownloader-v2.0.0.apk` |
 | Linux 或已安装 GNU coreutils 的 macOS | `sha256sum -c SHA256SUMS.txt`（需同时下载校验文件） |
 | macOS 自带工具 | `shasum -a 256 SuDownloader-v2.0.0.apk` |
+
+</details>
 
 ## 常见问题（FAQ）
 
@@ -131,22 +147,25 @@
 
 ## 仓库结构与资料
 
-[参与开发](CONTRIBUTING.md) · [版本索引](CHANGELOG.md) · [安全反馈](SECURITY.md) · [Flutter 界面](flutter_ui/README.md)
+[参与开发](.github/CONTRIBUTING.md) · [版本索引](CHANGELOG.md) · [安全反馈](.github/SECURITY.md) · [Flutter 界面](flutter_ui/README.md)
 
 ```text
 Su Downloader/
 ├── android/       Kotlin 宿主、平台桥接、引擎、后台服务与测试
 ├── flutter_ui/    Flutter 页面、本地组件、界面测试与桥接验证工具
-├── experiments/   独立实验和复现工具
 └── docs/          架构、优化、技术决策、设计、发布说明和历史归档
 ```
 
 - [架构说明](docs/架构说明.md) 介绍模块职责、下载与恢复流程、文件操作和凭据边界。界面迁移和升级兼容性见 [Flutter 迁移决策](docs/decisions/android-flutter-migration.md)。
 - [优化记录](docs/优化记录.md) 持续记录改进原因、验证依据和待验证事项。[Android 变更记录](android/CHANGELOG.md) 按版本列出变化。
 - [历史资料索引](docs/archive/README.md) 收录 [Android 开发记录](docs/archive/Android开发记录.md)、[Flutter 迁移记录](docs/archive/development/android-flutter-migration.md)及专项验证。
-- [抖音高清解析实验](experiments/douyin-hd-test/README.md) 可独立复现网页候选选择和无损合并。
 
 ## 免责声明 / Disclaimer
+
+本项目为开源的本地媒体下载管理工具，仅限个人合法内容管理与技术学习，不托管任何第三方资源；请仅下载本人拥有版权、已获合法授权或平台明确允许保存的内容。
+
+<details>
+<summary>展开阅读完整中英文免责声明 / Full Disclaimer</summary>
 
 1. **工具定位**：本项目（Su Downloader）为开源的本地媒体下载管理工具，仅用于技术学习与个人合法内容管理，不托管、不分发任何第三方媒体资源，与任何内容平台均无隶属或合作关系。
 2. **合法使用**：请仅使用本软件下载您本人拥有版权、已获得合法授权或平台明确允许保存的内容。严禁将本软件用于侵犯他人知识产权、绕过数字版权管理（DRM）或付费限制，以及任何违反内容平台服务条款或当地法律法规的用途。
@@ -162,9 +181,11 @@ Su Downloader/
 > 4. **No Warranty & Liability**: This software is provided "AS IS", without warranty of any kind, express or implied. Users bear sole responsibility for all consequences and legal liabilities arising from their use or misuse of this software.
 > 5. **Rights Holders**: If you believe any code or documentation in this repository affects your legal rights, please open a GitHub Issue or contact the maintainer for prompt review.
 
+</details>
+
 ## 开源许可
 
-本仓库中由 Su Downloader 项目自行编写的代码和文档统一采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`），包括 [Android 宿主](android/LICENSE)、[Flutter 界面](flutter_ui/LICENSE)、实验代码和项目文档。上文的使用提示不对该许可证授予的权利附加限制。
+本仓库中由 Su Downloader 项目自行编写的代码和文档统一采用 [GNU 通用公共许可证第 3 版](LICENSE)（`GPL-3.0-only`），包括 [Android 宿主](android/LICENSE)、[Flutter 界面](flutter_ui/LICENSE) 和项目文档。上文的使用提示不对该许可证授予的权利附加限制。
 
 第三方代码、工具和资源保留各自的版权声明与许可。随仓库维护的 [FlClash 公共组件](flutter_ui/packages/flclash_ui/UPSTREAM.md) 和 [dynamic_color](flutter_ui/packages/dynamic_color/UPSTREAM.md) 分别附有上游许可及修改记录。
 
