@@ -70,6 +70,21 @@ class AppUpdaterTest {
         assertNull(checksumFor("$hash  other.apk", "app.apk", allowBare = true))
     }
 
+    @Test fun recognizesStandardSha256SumsManifests() {
+        val apkName = "SuDownloader-v2.0.0.apk"
+        for (manifest in listOf("SHA256SUMS.txt", "SHA256SUMS")) {
+            val manifestUrl = "$repo/releases/download/v2.0.0/$manifest"
+            val releases = """[{"tag_name":"2.0.0","body":"","assets":[
+                {"name":"$apkName","browser_download_url":"$repo/releases/download/v2.0.0/$apkName"},
+                {"name":"$manifest","browser_download_url":"$manifestUrl"}
+            ]}]"""
+            val selected = requireNotNull(selectAppRelease(releases, "1.6.3", "stable"))
+            assertNull(selected.expectedSha256)
+            assertEquals(manifestUrl, selected.checksumUrl)
+            assertEquals(hash, checksumFor("$hash  $apkName\n", apkName, allowBare = true))
+        }
+    }
+
     @Test fun rejectsUntrustedAssetsAndProjectLookalikes() {
         for (url in listOf("http://github.com", "https://github.com.evil.test", "https://github.com@evil.test")) {
             val releases = """[{"tag_name":"2.0.0","assets":[${apk.replace(repo, url)}]}]"""

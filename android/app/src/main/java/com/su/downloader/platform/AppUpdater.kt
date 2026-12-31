@@ -93,6 +93,7 @@ internal data class AppReleaseInfo(
 
 private val shaHex = Regex("""(?i)\b[0-9a-f]{64}\b""")
 private val labelledSha = Regex("""(?i)\bSHA-?256[:：\s]+([0-9a-f]{64})\b""")
+private val checksumManifests = setOf("sha256sums.txt", "sha256sums", "checksums.txt")
 
 internal fun checksumFor(text: String, name: String, allowBare: Boolean = false): String? {
     val filename = Regex("""(?<![\w.-])${Regex.escape(name)}(?![\w.-])""")
@@ -141,7 +142,7 @@ internal fun selectAppRelease(
         ?: checksumFor(notes, name)
     val checksum = assets.firstOrNull { it.optString("name").equals("$name.sha256", true) }
         ?: assets.firstOrNull { it.optString("name").equals(name.dropLast(4) + ".sha256", true) }
-        ?: assets.firstOrNull { it.optString("name").equals("checksums.txt", true) }
+        ?: assets.firstOrNull { it.optString("name").lowercase() in checksumManifests }
         ?: assets.singleOrNull { it.optString("name").endsWith(".sha256", true) }
             ?.takeIf { assets.count { item -> item.optString("name").endsWith(".apk", true) } == 1 }
     AppReleaseInfo(
